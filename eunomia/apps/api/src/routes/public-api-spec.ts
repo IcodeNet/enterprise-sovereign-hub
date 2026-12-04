@@ -1,0 +1,56 @@
+/**
+ * The published specification, built from the same schemas the routes
+ * validate with, so it cannot drift from the code. Regenerate with
+ * `pnpm --filter @eunomia/api public-openapi`; a test fails if the committed
+ * file is stale or a route is missing from it.
+ */
+import { z } from "zod";
+import { PUBLIC_ROUTES, PublicErrorBody } from "./public-api-schemas.js";
+
+const schemaOf = (schema: z.ZodType) => {
+  const { $schema: _dialect, ...rest } = z.toJSONSchema(schema, { io: "input" });
+  return rest;
+};
+
+const json = (schema: z.ZodType) => ({ "application/json": { schema: schemaOf(schema) } });
+
+export function publicOpenApi() {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const route of PUBLIC_ROUTES) {
+    paths[route.path] ??= {};
+    const parameters: Array<Record<string, unknown>> = route.path.includes("{id}")
+      ? [{ name: "id", in: "path", required: true, schema: { type: "string" } }]
+      : [];
+    if ("query" in route) {
+      for (const [name, field] of Object.entries(route.query.shape)) {
+        parameters.push({
+          name,
+          in: "query",
+          required: !field.safeParse(undefined).success,
+          schema: schemaOf(field),
+        });
+      }
+    }
+    paths[route.path]![route.method] = {
+      summary: route.summary,
+      security: [{ platformKey: [] }],
+      parameters,
+      ...("body" in route ? { requestBody: { required: true, content: json(route.body) } } : {}),
+      responses: {
+        [route.success]: { description: "Success", content: json(route.response) },
+        default: { description: "Any failure, in one shape", content: json(PublicErrorBody) },
+      },
+    };
+  }
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "Agent public API",
+      version: "1.0.0",
+      description:
+        "See docs/public-api.md. New fields may appear at any time; ignore what you do not know.",
+    },
+    components: { securitySchemes: { platformKey: { type: "http", scheme: "bearer" } } },
+    paths,
+  };
+}

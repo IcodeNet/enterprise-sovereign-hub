@@ -1,0 +1,93 @@
+import { NextResponse } from "next/server";
+
+const UPSTREAM_APPROVAL_ROUTE_PREFIX = "/v1/approvals/";
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
+
+function resolveApprovalTimeoutMs(): number {
+  const raw = process.env.EUNOMIA_WEB_APPROVAL_UPSTREAM_TIMEOUT_MS;
+  if (!raw) return DEFAULT_UPSTREAM_TIMEOUT_MS;
+
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 100 || parsed > 30_000) {
+    return DEFAULT_UPSTREAM_TIMEOUT_MS;
+  }
+
+  return parsed;
+}
+
+function resolveApiBaseUrl(): string {
+  return (
+    process.env.EUNOMIA_API_URL ??
+    process.env.NEXT_PUBLIC_EUNOMIA_API_URL ??
+    "http://localhost:8787"
+  );
+}
+
+async function fetchWithTimeout(url: URL, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutHandle = setTimeout(() => {
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
+}
+
+/**
+ * Same-origin approval adapter used by polling hooks in the chat UI.
+ */
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ approvalId: string }> },
+): Promise<Response> {
+  const { approvalId } = await context.params;
+  if (!approvalId) {
+    return NextResponse.json({ error: "Missing approval id." }, { status: 400 });
+  }
+
+  const safeApprovalId = encodeURIComponent(approvalId);
+  const upstreamUrl = new URL(
+    `${UPSTREAM_APPROVAL_ROUTE_PREFIX}${safeApprovalId}`,
+    resolveApiBaseUrl(),
+  );
+  const authorization = request.headers.get("authorization");
+  const accept = request.headers.get("accept") ?? "application/json";
+
+  try {
+    const upstream = await fetchWithTimeout(
+      upstreamUrl,
+      {
+        method: "GET",
+        headers: {
+          accept,
+          ...(authorization ? { authorization } : {}),
+        },
+        cache: "no-store",
+      },
+      resolveApprovalTimeoutMs(),
+    );
+
+    const payload = await upstream.text();
+    const responseHeaders = new Headers();
+    const upstreamContentType = upstream.headers.get("content-type");
+    if (upstreamContentType) {
+      responseHeaders.set("content-type", upstreamContentType);
+    }
+
+    return new Response(payload, {
+      status: upstream.status,
+      headers: responseHeaders,
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Approval upstream unavailable.", upstreamUnavailable: true },
+      { status: 502 },
+    );
+  }
+}

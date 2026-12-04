@@ -1,0 +1,137 @@
+{
+  "_note": "Fictional accounts of the test customers (the same people as domains/savings/customers.json), read by the savings tools in packages/tools (docs/installation-extraction.md, fix 6). Balances in pence. A joint account lists every holder. Banks and figures are invented.",
+  "accounts": [
+    {
+      "holderIds": ["customer-001"],
+      "bankGroup": "northfield-bank",
+      "accountId": "acc-1001",
+      "productId": "easy-access-saver",
+      "balanceMinorUnits": 1250000,
+      "currency": "GBP",
+      "openedOn": "2024-06-10",
+      "annualRatePercent": 3.6,
+      "rateHistory": [
+        {
+          "from": "2024-06-10",
+          "ratePercent": 4.1
+        },
+        {
+          "from": "2026-08-01",
+          "ratePercent": 3.6
+        }
+      ],
+      "_note": "The provider cut this account's rate on 1 August 2026; the platform's easy-access product did not."
+    },
+    {
+      "holderIds": ["customer-001"],
+      "bankGroup": "northfield-bank",
+      "accountId": "acc-1002",
+      "productId": "one-year-fixed",
+      "balanceMinorUnits": 8000000,
+      "currency": "GBP",
+      "openedOn": "2026-03-15"
+    },
+    {
+      "holderIds": ["customer-001"],
+      "bankGroup": "harborview-savings",
+      "accountId": "acc-2001",
+      "productId": "notice-90",
+      "balanceMinorUnits": 6500000,
+      "currency": "GBP",
+      "openedOn": "2025-09-01",
+      "annualRatePercent": 4,
+      "rateHistory": [
+        {
+          "from": "2025-09-01",
+          "ratePercent": 4.35
+        },
+        {
+          "from": "2026-06-15",
+          "ratePercent": 4
+        }
+      ],
+      "_note": "Cut on 15 June 2026; a move needs 90 days' notice, so the money could have arrived 13 September."
+    },
+    {
+      "holderIds": ["customer-002"],
+      "bankGroup": "northfield-bank",
+      "accountId": "acc-3001",
+      "productId": "easy-access-saver",
+      "balanceMinorUnits": 400000,
+      "currency": "GBP",
+      "openedOn": "2025-02-20"
+    },
+    {
+      "holderIds": ["customer-003"],
+      "bankGroup": "northfield-bank",
+      "accountId": "acc-4001",
+      "productId": "cash-isa",
+      "balanceMinorUnits": 2000000,
+      "currency": "GBP",
+      "openedOn": "2026-04-06"
+    },
+    {
+      "holderIds": ["customer-003"],
+      "bankGroup": "northfield-bank",
+      "accountId": "acc-4002",
+      "productId": "easy-access-saver",
+      "balanceMinorUnits": 800000,
+      "currency": "GBP",
+      "openedOn": "2024-11-01"
+    },
+    {
+      "holderIds": ["customer-004", "customer-005"],
+      "bankGroup": "northfield-bank",
+      "accountId": "acc-5001",
+      "productId": "easy-access-saver",
+      "balanceMinorUnits": 6000000,
+      "currency": "GBP",
+      "openedOn": "2023-08-14"
+    },
+    {
+      "holderIds": ["customer-004"],
+      "bankGroup": "northfield-bank",
+      "accountId": "acc-5002",
+      "productId": "one-year-fixed",
+      "balanceMinorUnits": 1000000,
+      "currency": "GBP",
+      "openedOn": "2026-07-01"
+    },
+    {
+      "holderIds": ["customer-005"],
+      "bankGroup": "harborview-savings",
+      "accountId": "acc-5003",
+      "productId": "harborview-cash-isa",
+      "balanceMinorUnits": 1500000,
+      "currency": "GBP",
+      "openedOn": "2025-04-07"
+    },
+    {
+      "holderIds": ["customer-006"],
+      "bankGroup": "northfield-bank",
+      "accountId": "acc-6001",
+      "productId": "easy-access-saver",
+      "balanceMinorUnits": 9000000,
+      "currency": "GBP",
+      "openedOn": "2024-01-09"
+    },
+    {
+      "holderIds": ["customer-006"],
+      "bankGroup": "northfield-bank",
+      "accountId": "acc-6002",
+      "productId": "one-year-fixed",
+      "balanceMinorUnits": 6000000,
+      "currency": "GBP",
+      "openedOn": "2026-01-20"
+    },
+    {
+      "holderIds": ["customer-006"],
+      "bankGroup": "harborview-savings",
+      "accountId": "acc-6003",
+      "productId": "notice-90",
+      "balanceMinorUnits": 500000,
+      "currency": "GBP",
+      "openedOn": "2026-08-03"
+    }
+  ]
+}

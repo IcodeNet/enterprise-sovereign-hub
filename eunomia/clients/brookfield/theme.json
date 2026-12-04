@@ -1,0 +1,20 @@
+{
+  "_note": "Brookfield District Council's look (fictional): a civic green over the design tokens' classic theme. Checked at load: known tokens only, WCAG contrast on every reading pair; a failing file is not applied.",
+  "themes": {
+    "classic": {
+      "color": {
+        "accent": "#1f6f43",
+        "accentStrong": "#185a36",
+        "accentSoft": "#e7f3ec",
+        "accentSoftText": "#1a5c38",
+        "focusRing": "#1f6f43",
+        "chartBar": "#1f6f43",
+        "logoAccent": "#3f8f62"
+      },
+      "radius": {
+        "card": "8px",
+        "control": "6px"
+      }
+    }
+  }
+}

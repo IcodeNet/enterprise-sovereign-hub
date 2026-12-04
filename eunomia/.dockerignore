@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+**/.next
+.git
+pnpm-store
+npm-debug.log
+.DS_Store
+# Secrets never go into an image; the deployment sets them.
+**/.env
+**/.env.*
+!**/.env.example
+# Labels and experiments made in the developer view stay on the machine they were made on.
+clients/*/labels
+clients/*/experiments

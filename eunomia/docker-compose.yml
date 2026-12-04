@@ -1,0 +1,35 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      PORT: "8787"
+      EUNOMIA_AUTH_TOKENS_JSON: '{"demo-customer-001":{"customerId":"customer-001","role":"customer"},"demo-customer-002":{"customerId":"customer-002","role":"customer"},"demo-customer-003":{"customerId":"customer-003","role":"customer"},"demo-customer-004":{"customerId":"customer-004","role":"customer"},"demo-customer-005":{"customerId":"customer-005","role":"customer"},"demo-customer-006":{"customerId":"customer-006","role":"customer"},"demo-reviewer-001":{"customerId":"reviewer-001","role":"reviewer"}}'
+      EUNOMIA_ALLOWED_ORIGINS: "http://localhost:3000"
+    ports:
+      - "8787:8787"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8787/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      NEXT_PUBLIC_EUNOMIA_API_URL: http://api:8787
+      NEXT_PUBLIC_EUNOMIA_BEARER_TOKEN: demo-customer-001
+      NEXT_PUBLIC_EUNOMIA_DEMO_PROFILE_TOKENS: "demo-customer-001,demo-customer-002,demo-customer-003,demo-customer-004,demo-customer-005,demo-customer-006"
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/chat >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15

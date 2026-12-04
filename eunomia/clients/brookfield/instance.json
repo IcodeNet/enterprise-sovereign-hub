@@ -1,0 +1,18 @@
+{
+  "clientId": "brookfield",
+  "_note": "A fictional district council, the first installation outside savings (roadmap 15, M8). Not a real council; only the shape is borrowed from local government. Its FAQ is written for Eunomia's tests.",
+  "domain": "councils",
+  "placeholders": {
+    "council": "Brookfield District Council",
+    "area": "Brookfield",
+    "phone": "01632 960 000",
+    "website": "the council website"
+  },
+  "segments": ["resident"],
+  "tone": "warm, plain, short sentences",
+  "branding": {
+    "_note": "What residents see; anything not set here comes from the councils domain's defaults (domains/councils/pack.json).",
+    "assistantName": "Eunomia",
+    "platformName": "Brookfield District Council"
+  }
+}

@@ -1,0 +1,121 @@
+/**
+ * Platform keys: how a platform's server signs in to the public API
+ * (docs/public-api.md). The secret is long and random and is shown once;
+ * only its SHA-256 hash is stored, because a slow password hash adds nothing
+ * to a secret that cannot be guessed. A key belongs to the instance it was
+ * made on: each client has its own.
+ */
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
+export type KeyScope = "runtime" | "config";
+
+export interface PlatformKey {
+  keyId: string;
+  name: string;
+  scope: KeyScope;
+  secretHash: string;
+  createdAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  lastUsedAt: string | null;
+}
+
+export interface PlatformKeyStore {
+  insert(key: PlatformKey): Promise<void>;
+  findByHash(secretHash: string): Promise<PlatformKey | null>;
+  find(keyId: string): Promise<PlatformKey | null>;
+  list(): Promise<PlatformKey[]>;
+  /** False when there is no such key. */
+  revoke(keyId: string, at: string): Promise<boolean>;
+  setExpiry(keyId: string, at: string): Promise<boolean>;
+  touch(keyId: string, at: string): Promise<void>;
+}
+
+export const hashSecret = (secret: string) => createHash("sha256").update(secret).digest("hex");
+
+/** A new key; the secret exists only in this return value and is never stored. */
+export function newPlatformKey(input: {
+  name: string;
+  scope: KeyScope;
+  now: string;
+  expiresAt?: string | null;
+}): { key: PlatformKey; secret: string } {
+  const secret = `eu_pk_${randomBytes(32).toString("base64url")}`;
+  return {
+    secret,
+    key: {
+      keyId: randomUUID(),
+      name: input.name,
+      scope: input.scope,
+      secretHash: hashSecret(secret),
+      createdAt: input.now,
+      expiresAt: input.expiresAt ?? null,
+      revokedAt: null,
+      lastUsedAt: null,
+    },
+  };
+}
+
+export function keyIsLive(key: PlatformKey, nowMs: number): boolean {
+  return key.revokedAt === null && (key.expiresAt === null || Date.parse(key.expiresAt) > nowMs);
+}
+
+/** A rotation's new key takes over at once; the old one keeps working for the overlap only. */
+export async function rotateKey(
+  store: PlatformKeyStore,
+  keyId: string,
+  options: { now: Date; overlapHours: number },
+): Promise<{ key: PlatformKey; secret: string } | null> {
+  const old = await store.find(keyId);
+  if (!old || old.revokedAt !== null) return null;
+  const next = newPlatformKey({
+    name: old.name,
+    scope: old.scope,
+    now: options.now.toISOString(),
+    expiresAt: old.expiresAt,
+  });
+  await store.insert(next.key);
+  const ends = new Date(options.now.getTime() + options.overlapHours * 3_600_000);
+  await store.setExpiry(keyId, ends.toISOString());
+  return next;
+}
+
+/** Tests, and nowhere else: a key must survive a restart. */
+export class MemoryPlatformKeyStore implements PlatformKeyStore {
+  private readonly keys = new Map<string, PlatformKey>();
+
+  public async insert(key: PlatformKey): Promise<void> {
+    this.keys.set(key.keyId, { ...key });
+  }
+
+  public async findByHash(secretHash: string): Promise<PlatformKey | null> {
+    return [...this.keys.values()].find((key) => key.secretHash === secretHash) ?? null;
+  }
+
+  public async find(keyId: string): Promise<PlatformKey | null> {
+    return this.keys.get(keyId) ?? null;
+  }
+
+  public async list(): Promise<PlatformKey[]> {
+    return [...this.keys.values()];
+  }
+
+  public async revoke(keyId: string, at: string): Promise<boolean> {
+    const key = this.keys.get(keyId);
+    if (!key) return false;
+    key.revokedAt ??= at;
+    return true;
+  }
+
+  public async setExpiry(keyId: string, at: string): Promise<boolean> {
+    const key = this.keys.get(keyId);
+    if (!key) return false;
+    key.expiresAt = at;
+    return true;
+  }
+
+  public async touch(keyId: string, at: string): Promise<void> {
+    const key = this.keys.get(keyId);
+    if (key) key.lastUsedAt = at;
+  }
+}

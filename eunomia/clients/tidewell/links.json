@@ -1,0 +1,17 @@
+{
+  "_note": "Reviewed links between Tidewell FAQ units (roadmap 9, FAQ plan part 7). Each link says why it exists; the setup check refuses a link to a unit that does not exist.",
+  "links": [
+    {
+      "from": "personal-savings/maturity/what-happens-when-a-fixed-term-account-matures",
+      "to": "personal-savings/holding-account/what-is-the-holding-account",
+      "type": "depends_on",
+      "reason": "The maturity answer sends the money to the holding account, which it does not explain."
+    },
+    {
+      "from": "personal-savings/withdrawals/how-does-a-notice-account-work",
+      "to": "personal-savings/maturity/can-i-withdraw-from-a-fixed-term-account-early",
+      "type": "contrasts_with",
+      "reason": "Both are about getting money out before a date; they look alike and answer differently."
+    }
+  ]
+}

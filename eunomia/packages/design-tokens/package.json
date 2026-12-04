@@ -1,0 +1,30 @@
+{
+  "name": "@eunomia/design-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "files": [
+    "dist/theme.css",
+    "controls.css",
+    "theme-check.mjs",
+    "theme-check.d.mts",
+    "tokens.json",
+    "figma-flow.md"
+  ],
+  "type": "module",
+  "exports": {
+    "./theme.css": "./dist/theme.css",
+    "./controls.css": "./controls.css",
+    "./theme-check": {
+      "types": "./theme-check.d.mts",
+      "default": "./theme-check.mjs"
+    },
+    "./tokens.json": "./tokens.json",
+    "./figma-flow.md": "./figma-flow.md"
+  },
+  "scripts": {
+    "build": "node ./scripts/build-theme.mjs",
+    "prepack": "pnpm run build",
+    "typecheck": "node -e \"process.exit(0)\"",
+    "test": "node --test ./scripts/build-theme.test.mjs ./scripts/theme-check.test.mjs"
+  }
+}

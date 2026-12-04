@@ -1,0 +1,11 @@
+{
+  "_note": "Brookfield's mark: a civic hall, a pediment over three columns on a base. Drawn from shapes so it takes the theme's logo colours; checked by apps/api/src/domain/platform-logo.ts.",
+  "viewBox": [-4, -6, 96, 96],
+  "shapes": [
+    { "shape": "path", "d": "M0 26 L44 0 L88 26 Z", "paint": "accent" },
+    { "shape": "rect", "x": 6, "y": 34, "width": 14, "height": 34, "paint": "ink" },
+    { "shape": "rect", "x": 37, "y": 34, "width": 14, "height": 34, "paint": "ink" },
+    { "shape": "rect", "x": 68, "y": 34, "width": 14, "height": 34, "paint": "ink" },
+    { "shape": "rect", "x": 0, "y": 72, "width": 88, "height": 12, "paint": "ink" }
+  ]
+}

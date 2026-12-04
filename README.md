@@ -3,7 +3,7 @@
 A single, continuously-growing portfolio project built one 15-minute lesson ("Day") at a time, in both Python and TypeScript, with every claim backed by real, executed evidence rather than a description of what the code should do.
 
 📖 **[Read the book: Building Trustworthy AI Agents](https://icodenet.github.io/enterprise-sovereign-hub/)** — currently 64 days compiled into a single-file field guide, plus a Part X capstone chapter ("Eunomia") that assembles them into one architecture. Published via GitHub Pages (also readable offline at [`book/building-trustworthy-ai-agents.html`](book/building-trustworthy-ai-agents.html)). Tagged `book` (`git checkout book` pins the exact commit).
-The capstone itself, Eunomia, is described in Part X of the book; its implementation is not part of this repository.
+The capstone itself, Eunomia, is described in Part X of the book, and its implementation lives in [`eunomia/`](eunomia/): a customer assistant for savings platforms and councils, with its own README, tests and evals. Everything in it (platforms, banks, councils, customers, datasets) is fictional.
 
 ## Goal
 
@@ -79,7 +79,8 @@ enterprise-sovereign-hub/
 │           ├── observability/
 │           ├── security/
 │           └── mcp/
-└── docs/                      # One "Day N" doc per lesson (plus a TS Port doc where a language differs)
+├── docs/                      # One "Day N" doc per lesson (plus a TS Port doc where a language differs)
+└── eunomia/                   # The capstone: a customer assistant (API, web chat, tools, knowledge, evals) - see eunomia/README.md
 ```
 
 ## Git Strategy: Tag Per Day
@@ -147,7 +148,7 @@ git push origin day-65
 
 Two independent, secret-gated GitHub Actions workflows check the repository. They are started by hand from the Actions tab for now, to avoid model spend on every commit; their push/PR triggers can be switched back on:
 
-- `.github/workflows/ci.yml` - type-check, lint, build, and (with `OPENAI_API_KEY` set) real smoke-test runs.
+- `.github/workflows/ci.yml` - type-check, lint, build, and (with `OPENAI_API_KEY` set) real smoke-test runs. Its `verify-eunomia` job checks `eunomia/` on its own: type-check, lint, format, build, unit tests, the offline eval gate, browser tests, the .NET end-to-end suite and both container builds; it needs no secret.
 - `.github/workflows/ai-eval-gate.yml` - the Day 25 regression gate, in both languages: a fixed benchmark dataset scored by an LLM-as-a-judge metric, blocking the merge if answer quality drops below threshold.
 
 A fresh clone without the `OPENAI_API_KEY` secret configured skips the AI-dependent steps cleanly instead of failing.

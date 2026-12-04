@@ -1,0 +1,98 @@
+/**
+ * The policy audit log in Postgres (roadmap 11a), still a hash chain: each
+ * entry carries the hash of the one before it, so a removed or changed
+ * entry shows. An append takes a lock, reads the last hash and inserts in
+ * one transaction, so two servers cannot fork the chain.
+ */
+import type { Pool } from "pg";
+import type { PolicyAuditRecord, PolicyAuditStore, PolicyAuditStoredRecord } from "./contracts.js";
+import { computePolicyAuditEntryHash } from "./chain-helpers.js";
+
+export const POLICY_AUDIT_SCHEMA = `
+create table if not exists policy_audit (
+  seq bigserial primary key,
+  trace_id text not null,
+  customer_id text not null,
+  decision text not null,
+  previous_entry_hash text,
+  entry_hash text not null unique,
+  -- Text, not jsonb: the hash is over the exact JSON, and jsonb reorders keys.
+  record text not null,
+  recorded_at timestamptz not null
+);
+`;
+
+/** A lock id for the chain's appends (any fixed number; one chain per database). */
+const CHAIN_LOCK = 4_242_006;
+
+export class PostgresPolicyAuditStore implements PolicyAuditStore {
+  private migrated: Promise<void> | null = null;
+
+  public constructor(private readonly pool: Pool) {}
+
+  public ready(): Promise<void> {
+    this.migrated ??= this.pool
+      .query(POLICY_AUDIT_SCHEMA)
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        this.migrated = null;
+        throw error;
+      });
+    return this.migrated;
+  }
+
+  public async append(record: PolicyAuditRecord): Promise<PolicyAuditStoredRecord> {
+    await this.ready();
+    const client = await this.pool.connect();
+    try {
+      await client.query("begin");
+      await client.query("select pg_advisory_xact_lock($1)", [CHAIN_LOCK]);
+      const last = await client.query<{ entry_hash: string }>(
+        "select entry_hash from policy_audit order by seq desc limit 1",
+      );
+      const previousEntryHash = last.rows[0]?.entry_hash ?? null;
+      const entryHash = computePolicyAuditEntryHash(record, previousEntryHash);
+      const stored: PolicyAuditStoredRecord = { ...record, previousEntryHash, entryHash };
+      await client.query(
+        `insert into policy_audit (trace_id, customer_id, decision, previous_entry_hash, entry_hash, record, recorded_at)
+         values ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          record.traceId,
+          record.customerId,
+          record.decision,
+          previousEntryHash,
+          entryHash,
+          JSON.stringify(stored),
+          record.timestamp,
+        ],
+      );
+      await client.query("commit");
+      return stored;
+    } catch (error) {
+      await client.query("rollback").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /** Walks the chain in order; the first entry whose links or hash do not match, if any. */
+  public async verify(): Promise<{ entries: number; brokenAt: number | null }> {
+    await this.ready();
+    const result = await this.pool.query<{ seq: string; record: string }>(
+      "select seq, record from policy_audit order by seq",
+    );
+    let previous: string | null = null;
+    for (const row of result.rows) {
+      const { previousEntryHash, entryHash, ...record } = JSON.parse(
+        row.record,
+      ) as PolicyAuditStoredRecord;
+      const expected = computePolicyAuditEntryHash(record as PolicyAuditRecord, previous);
+      if (previousEntryHash !== previous || entryHash !== expected) {
+        return { entries: result.rows.length, brokenAt: Number(row.seq) };
+      }
+      previous = entryHash;
+    }
+    return { entries: result.rows.length, brokenAt: null };
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "_note": "Where Tidewell's savings data and writes go (docs/platform-tools.md). The host is fictional (.example never resolves): locally, EUNOMIA_TOOLS_LOCAL_HOSTS=platform.tidewell.example=127.0.0.1:8791 sends it to the local fictional platform (pnpm records:tidewell). The secret's value is set in the environment only, at least 32 characters. Without it nothing is bound: the tools read the sample data and no write is offered.",
+  "version": 1,
+  "secret": "TIDEWELL_TOOLS_SIGNING_KEY",
+  "hosts": ["platform.tidewell.example"],
+  "tools": {
+    "listAccounts": {
+      "url": "https://platform.tidewell.example/v1/accounts"
+    },
+    "listProducts": {
+      "url": "https://platform.tidewell.example/v1/products"
+    },
+    "giveNotice": {
+      "url": "https://platform.tidewell.example/v1/accounts/notice",
+      "undoable": false
+    }
+  }
+}

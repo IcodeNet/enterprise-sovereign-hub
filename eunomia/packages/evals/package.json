@@ -1,0 +1,46 @@
+{
+  "name": "@eunomia/evals",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test src/**/*.test.ts",
+    "preflight": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/preflight-probe.ts",
+    "eval": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/offline-gate-runner.ts",
+    "gate": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/full-gate-runner.ts",
+    "dashboards:report": "eval-dashboards report --input=${EUNOMIA_EVAL_DASHBOARDS_ARTIFACT_DIR:-./data/eval-report-artifacts} --reporter=html --reporter=text --report-dir=${EUNOMIA_EVAL_DASHBOARDS_REPORT_DIR:-./data/eval-dashboard}",
+    "dashboards:check": "eval-dashboards check --input=${EUNOMIA_EVAL_DASHBOARDS_ARTIFACT_DIR:-./data/eval-report-artifacts} --min-pass-rate=0.9 --zero-critical",
+    "online": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/online-drift-monitor.ts",
+    "eval:divergence": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/reviewer-divergence-monitor.ts",
+    "eval:target": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/changed-path-eval-target-cli.ts",
+    "eval:route-review-queues": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/route-review-queues-cli.ts",
+    "online:sanitize": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/online-events-sanitizer-cli.ts",
+    "online:check": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/online-events-sanitizer-cli.ts --dry-run --strict",
+    "eval:jev-compare": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/jev-paradigm-compare.ts",
+    "eval:fscs-grounding": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/fscs-grounding-runner.ts",
+    "eval:fscs-gate": "pnpm eval:fscs-grounding --gate --models=qwen3.5:latest,mistral:latest,gemma4:12b",
+    "eval:fscs-gate-red": "pnpm eval:fscs-grounding --gate --models=qwen3.5:latest,mistral:latest,gemma4:12b --withhold='FSCS limit,Joint account,At'",
+    "degradation": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/degradation-cli.ts",
+    "eval:faq-answers": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/faq-answer-runner.ts",
+    "eval:promote-turn": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/promote-turn-cli.ts",
+    "eval:adversarial": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/adversarial-cli.ts",
+    "eval:coverage": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/question-coverage-cli.ts",
+    "eval:routing": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/routing-figures-cli.ts",
+    "eval:faq-turns": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/faq-turn-cli.ts",
+    "eval:record-turns": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/record-turn-cli.ts",
+    "eval:conversations": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/conversation-cli.ts",
+    "eval:rows-from-labels": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/rows-from-labels-cli.ts"
+  },
+  "dependencies": {
+    "@eunomia/api": "workspace:*",
+    "@eunomia/knowledge": "workspace:*",
+    "@eunomia/tools": "workspace:*"
+  },
+  "devDependencies": {
+    "@icodenet/eval-dashboards": "0.10.0",
+    "@types/node": "^22.9.0",
+    "tsx": "^4.20.6",
+    "typescript": "^5.6.0"
+  }
+}

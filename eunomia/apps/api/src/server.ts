@@ -1,0 +1,1020 @@
+import {
+  FileHandoffChannel,
+  memoryHandoffChannel,
+  type HandoffChannel,
+  type HandoffRequest,
+} from "./care/handoff.js";
+import { randomUUID } from "node:crypto";
+import Fastify from "fastify";
+import cors from "@fastify/cors";
+import { pathToFileURL } from "node:url";
+import { registerChatRoutes } from "./routes/chat.js";
+import { registerAlertRoutes } from "./routes/alerts.js";
+import type { LabelFileStore } from "./dev/labels.js";
+import { registerProfileRoutes } from "./routes/profiles.js";
+import { devToolsEnabled } from "./shared/dev-tools.js";
+import { DependencyProbes, httpProbe, type Probe } from "./shared/dependency-probes.js";
+import { getAvailableProducts } from "@eunomia/tools";
+import { alertActionsFromEnv, LangfuseAlertGuard, type AlertGuard } from "./alerts/alert-guard.js";
+import { registerApprovalRoutes } from "./routes/approval.js";
+import { registerWriteRoutes } from "./routes/writes.js";
+import { realtimeEventBus } from "./realtime/event-bus.js";
+import { WriteService } from "./writes/service.js";
+import { JsonWriteRepository, type WriteRepository } from "./writes/store.js";
+import { PostgresWriteRepository } from "./writes/postgres-write-repository.js";
+import {
+  installationToolBindings,
+  type platformDataReads,
+  type WriteSink,
+} from "./platform/tool-bindings.js";
+import type { SavingsSourceFor } from "./approval/executors.js";
+import { registerRealtimeRoutes } from "./routes/realtime.js";
+import {
+  registerInboundRoutes,
+  type InboundRouteConfig,
+  type InboundRouteDeps,
+} from "./routes/inbound.js";
+import { registerTraceRoutes } from "./routes/trace.js";
+import { registerPublicApiRoutes, type PublicApiDeps } from "./routes/public-api.js";
+import { publicErrorFromCatalogue } from "./platform/errors.js";
+import { PostgresPlatformKeyStore } from "./platform/postgres-keys.js";
+import { PostgresPublicConversationStore } from "./platform/postgres-conversations.js";
+import type { GuardrailResult } from "./guardrails/guardrails.js";
+import type { Intent } from "./agent/intent-classifier.js";
+import type { IntentPolicyDecision } from "./agent/action-policy.js";
+import { ApprovalService } from "./approval/service.js";
+import {
+  assertExecutorsCover,
+  defaultApprovalExecutors,
+  type ApprovalExecutors,
+} from "./approval/executors.js";
+import { FileApprovalStore } from "./approval/store.js";
+import { ChallengeService } from "./challenge/service.js";
+import { FileChallengeStore } from "./challenge/store.js";
+import { registerChallengeRoutes } from "./routes/challenge.js";
+import { LangfuseReviewQueues, type ReviewQueues } from "./review/review-queues.js";
+import { ReviewOutbox, type OutboxEntry } from "./review/review-outbox.js";
+import { FeedbackService, type FeedbackRecord } from "./review/feedback.js";
+import { PostgresHandoffChannel } from "./care/postgres-handoff-channel.js";
+import { PostgresFeedbackStore } from "./review/postgres-feedback-store.js";
+import { PostgresOutboxRepository } from "./review/postgres-outbox-repository.js";
+import { PostgresTraceRepository } from "./trace/postgres-trace-repository.js";
+import type { TraceRepository } from "./trace/store.js";
+import { PostgresApprovalRepository } from "./approval/postgres-approval-repository.js";
+import type { ApprovalRepository } from "./approval/store.js";
+import { PostgresChallengeRepository } from "./challenge/postgres-challenge-repository.js";
+import type { ChallengeRepository } from "./challenge/store.js";
+import { PostgresPolicyAuditStore } from "./policy-audit/postgres-policy-audit-store.js";
+import type { PolicyAuditStore } from "./policy-audit/contracts.js";
+import { PostgresSpendLedger } from "./spend/postgres-spend-ledger.js";
+import {
+  JsonConversationStore,
+  type Conversation,
+  type ConversationStore,
+} from "./conversation/store.js";
+import { registerFeedbackRoutes } from "./routes/feedback.js";
+import { registerDevCustomerRecordRoutes } from "./routes/dev-customer-record.js";
+import { registerDevExperimentRoutes } from "./routes/dev-experiments.js";
+import { registerDevRowRoutes } from "./routes/dev-rows.js";
+import { registerDevErrorAnalysisRoutes } from "./routes/dev-error-analysis.js";
+import { registerInstallationRoutes } from "./routes/installation.js";
+import { registerDevInstallationRoutes } from "./routes/dev-installation.js";
+import { domainFloor, domainPack, installationSettings } from "./domain/domain-pack.js";
+import { installationRouter } from "./agent/intent-router.js";
+import { registerDevLabelRoutes } from "./routes/dev-labels.js";
+import { registerDevQuestionRoutes } from "./routes/dev-questions.js";
+import { registerGoalRoutes } from "./routes/goal.js";
+import pg from "pg";
+import { MemoryGoalStore, type GoalStore } from "./goals/goal-store.js";
+import { PostgresConversationStore } from "./conversation/postgres-conversation-store.js";
+import { PostgresGoalStore } from "./goals/postgres-goal-store.js";
+import { FileJsonRecordStore } from "./shared/file-json-record-store.js";
+import { TraceService } from "./trace/service.js";
+import { LangfuseSink, langfuseConfigFromEnv, type TraceSink } from "./trace/langfuse-sink.js";
+import { createLangfuseTelemetry, tracingEnvironmentFromEnv } from "./trace/langfuse-telemetry.js";
+import { noopTurnTelemetry, type TurnTelemetry } from "./trace/turn-telemetry.js";
+import type { SpendGuard } from "./spend/spend-guard.js";
+import { DEFAULT_SPEND_LEDGER_PATH, spendGuardFromEnv } from "./spend/spend-config.js";
+import { FileTraceStore } from "./trace/store.js";
+import { PolicyAuditService } from "./policy-audit/service.js";
+import { JsonlPolicyAuditStore } from "./policy-audit/store.js";
+import type { PolicyAuditRecord } from "./policy-audit/contracts.js";
+import type { OnlineComposer } from "./agent/online-composer.js";
+import { POLICY_AUDIT_OUTCOMES, POLICY_AUDIT_STRICT_POLICY } from "./policy-audit/strict-policy.js";
+import type { ChatTurnDeps } from "./routes/chat-turn.js";
+import { ERROR_CATALOGUE, errorReplyBody, TurnError } from "./errors/catalogue.js";
+import {
+  CustomerRateLimiter,
+  rateLimitFromEnv,
+  type RateLimitConfig,
+} from "./shared/rate-limit.js";
+import { maintenanceResponse, readMaintenance } from "./shared/maintenance.js";
+import { readiness } from "./shared/readiness.js";
+
+const DEFAULT_APPROVAL_STORE_PATH = "./data/approvals.json";
+const DEFAULT_CHALLENGE_STORE_PATH = "./data/challenges.json";
+const DEFAULT_REVIEW_OUTBOX_PATH = "./data/review-outbox.json";
+const DEFAULT_FEEDBACK_STORE_PATH = "./data/feedback.json";
+const DEFAULT_CONVERSATION_STORE_PATH = "./data/conversations.json";
+const DEFAULT_HANDOFF_STORE_PATH = "./data/handoffs.json";
+const DEFAULT_WRITE_STORE_PATH = "./data/writes.json";
+/** How often waiting review-queue entries are tried again. */
+const REVIEW_OUTBOX_FLUSH_MS = 60_000;
+const DEFAULT_TRACE_STORE_PATH = "./data/traces.json";
+const DEFAULT_POLICY_AUDIT_PATH = "./data/policy-audit.jsonl";
+const DEFAULT_API_PORT = 8787;
+const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:3000"];
+
+export interface BuildAppOptions {
+  /** Developer tools on the server (roadmap 18). Default: on outside production, off in production. */
+  devTools?: boolean;
+  /** Where labelled turns are written; tests point it at a temporary folder. */
+  labelStore?: LabelFileStore;
+  /**
+   * Where the server logs. Default: standard output. The eval harness sends
+   * them to standard error, so a suite's JSON report on standard output stays
+   * parseable by the gate.
+   */
+  logger?: boolean | { level?: string; stream?: NodeJS.WritableStream };
+  /** Test seam: the Langfuse review queues. Default: Langfuse when configured, otherwise none. */
+  reviewQueues?: ReviewQueues;
+  reviewOutboxPath?: string;
+  feedbackStorePath?: string;
+  /** Where server-owned conversations are kept (roadmap 11). */
+  conversationStorePath?: string;
+  /** Complaints and customers who need care, handed to a person (roadmap 13). */
+  handoffStorePath?: string;
+  /** Customer goals; default from EUNOMIA_DATABASE_URL (Postgres), else in memory. */
+  goalStore?: GoalStore;
+  /** Test seam: Langfuse alerts Eunomia acts on. Default: built from the environment. */
+  alertGuard?: AlertGuard;
+  /** Test seam: the alert webhook's secret. Default: EUNOMIA_LANGFUSE_WEBHOOK_SECRET. */
+  alertWebhookSecret?: string;
+  /** Test seam: the denial-of-wallet guard. Default: built from the environment (spend-config.ts). */
+  spendGuard?: SpendGuard;
+  spendLedgerPath?: string;
+  /** Test seam: where turn spans go. Default: Langfuse when configured, otherwise nothing. */
+  turnTelemetry?: TurnTelemetry;
+  /** Test seam: replace chosen turn ports (e.g. a classifier that throws) in both channels. */
+  chatTurnDeps?: Partial<ChatTurnDeps>;
+  /** Deadline for one turn; default EUNOMIA_TURN_DEADLINE_MS or 20 s. */
+  turnDeadlineMs?: number;
+  /** Per-customer turn limit; default EUNOMIA_RATE_LIMIT_PER_MINUTE (30) per minute. */
+  rateLimit?: RateLimitConfig;
+  /** Maintenance switch file; default EUNOMIA_MAINTENANCE_FILE or ./data/maintenance.json. */
+  maintenanceFile?: string;
+  /** What runs after a reviewer approves, per action type; defaults to the production set. */
+  approvalExecutors?: ApprovalExecutors;
+  approvalStorePath?: string;
+  /** Where platform writes are recorded without a database (docs/platform-tools.md, Writes). */
+  writeStorePath?: string;
+  /** Test seam: the platform's bound writes and data. Default: this installation's tools.json. */
+  platformWrites?: {
+    sink: WriteSink | null;
+    savingsFor: SavingsSourceFor;
+    readsFor?: ReturnType<typeof platformDataReads>;
+  };
+  challengeStorePath?: string;
+  traceStorePath?: string;
+  policyAuditPath?: string;
+  policyAuditStrictOutcomes?: Array<PolicyAuditRecord["outcome"]>;
+  outputGuardCheck?: (reply: string) => GuardrailResult;
+  exposeGuardrailVerdict?: boolean;
+  onlineComposer?: OnlineComposer;
+  /** Backward-compat alias while callers migrate to outputGuardCheck. */
+  outputGuardOverride?: (reply: string) => GuardrailResult;
+  inboundRouteConfig?: InboundRouteConfig;
+  /** Test seam: the public API's stores. Default: Postgres, or no public API without a database. */
+  publicApi?: Pick<PublicApiDeps, "keys" | "publicConversations">;
+  inboundPolicyEvaluator?: (intent: Intent) => IntentPolicyDecision;
+  allowedCorsOrigins?: string[];
+}
+
+interface AppServices {
+  approvalService: ApprovalService;
+  challengeService: ChallengeService;
+  /** Delivers review requests to Langfuse's queue; null when Langfuse is not configured. */
+  reviewOutbox?: ReviewOutbox | null;
+  traceService: TraceService;
+  policyAuditService: PolicyAuditService;
+}
+
+interface ChatRouteDeps {
+  approvalService: ApprovalService;
+  traceService: TraceService;
+  policyAuditService: PolicyAuditService;
+  strictAuditOutcomes: Set<PolicyAuditRecord["outcome"]>;
+  outputGuardCheck?: (reply: string) => GuardrailResult;
+  exposeGuardrailVerdict: boolean;
+  onlineComposer?: OnlineComposer;
+  turnDepsOverride?: Partial<ChatTurnDeps>;
+  turnDeadlineMs?: number;
+  rateLimiter: CustomerRateLimiter;
+  turnTelemetry: TurnTelemetry;
+  spendGuard: SpendGuard;
+  alertGuard: AlertGuard;
+  conversations: ConversationStore;
+  handoff: HandoffChannel;
+  goals: GoalStore;
+  devTools: boolean;
+  writes: WriteService;
+}
+
+export function resolveExposeGuardrailVerdict(optionValue?: boolean, envValue?: string): boolean {
+  if (optionValue !== undefined) {
+    return optionValue;
+  }
+
+  if (envValue === undefined || envValue.trim() === "") {
+    return false;
+  }
+
+  const normalized = envValue.trim().toLowerCase();
+  if (normalized === "1" || normalized === "true" || normalized === "yes") {
+    return true;
+  }
+  if (normalized === "0" || normalized === "false" || normalized === "no") {
+    return false;
+  }
+
+  throw new Error(
+    `Invalid EUNOMIA_EXPOSE_GUARDRAIL_VERDICT value: ${envValue}. Use true/false (or 1/0).`,
+  );
+}
+
+function resolveStorePath(
+  optionValue: string | undefined,
+  envValue: string | undefined,
+  defaultValue: string,
+): string {
+  return optionValue ?? envValue ?? defaultValue;
+}
+
+function normalizeCorsOrigin(value: string, source: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(`${source} contains invalid origin URL: ${value}`);
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`${source} only supports http/https origins: ${value}`);
+  }
+
+  if (parsed.pathname !== "/" || parsed.search !== "" || parsed.hash !== "") {
+    throw new Error(`${source} must contain origin only (no path/query/hash): ${value}`);
+  }
+
+  return parsed.origin;
+}
+
+function normalizeCorsOriginList(values: string[], source: string): string[] {
+  if (values.length === 0) {
+    throw new Error(`${source} must define at least one origin`);
+  }
+
+  return Array.from(
+    new Set(
+      values
+        .map((value) => value.trim())
+        .filter((value) => value.length > 0)
+        .map((value) => normalizeCorsOrigin(value, source)),
+    ),
+  );
+}
+
+export function resolveAllowedCorsOrigins(
+  optionValue?: string[],
+  envValue?: string,
+  nodeEnv?: string,
+): string[] {
+  if (optionValue !== undefined) {
+    return normalizeCorsOriginList(optionValue, "BuildAppOptions.allowedCorsOrigins");
+  }
+
+  if (envValue === undefined || envValue.trim() === "") {
+    if (nodeEnv === "test") {
+      return [...DEFAULT_ALLOWED_ORIGINS];
+    }
+
+    throw new Error(
+      "Missing EUNOMIA_ALLOWED_ORIGINS. Set a comma-separated allowlist of exact http(s)://host[:port] origins.",
+    );
+  }
+
+  return normalizeCorsOriginList(envValue.split(","), "EUNOMIA_ALLOWED_ORIGINS");
+}
+
+/**
+ * Live turn spans go through the Langfuse SDK (one tracer provider per
+ * process, made on first use); the sink then sends only the turn's scores,
+ * so a trace never gets a second, hand-built root span.
+ */
+let processTurnTelemetry: TurnTelemetry | null = null;
+
+function turnTelemetryFromEnv(): TurnTelemetry {
+  const config = langfuseConfigFromEnv(process.env);
+  if (config === null) return noopTurnTelemetry;
+  processTurnTelemetry ??= createLangfuseTelemetry(config, {
+    environment: tracingEnvironmentFromEnv(process.env),
+    onError: (error) => console.warn("Langfuse span export failed (turn unaffected):", error),
+  });
+  return processTurnTelemetry;
+}
+
+function createTraceSink(): TraceSink | undefined {
+  const config = langfuseConfigFromEnv(process.env);
+  if (config === null) return undefined;
+  return new LangfuseSink(
+    config,
+    fetch,
+    (error) => console.warn("Langfuse export failed (turn unaffected):", error),
+    { spans: false },
+  );
+}
+
+function createServices(
+  paths: {
+    approvalStorePath: string;
+    challengeStorePath: string;
+    traceStorePath: string;
+    policyAuditPath: string;
+  },
+  executors: ApprovalExecutors,
+  /** Traces and approvals in Postgres (roadmap 11a), when there is a database and no path was given. */
+  traceRepository?: TraceRepository,
+  approvalRepository?: ApprovalRepository,
+  challengeRepository?: ChallengeRepository,
+  policyAuditStore?: PolicyAuditStore,
+): AppServices {
+  return {
+    approvalService: new ApprovalService(
+      approvalRepository ?? new FileApprovalStore(paths.approvalStorePath),
+      { executors },
+    ),
+    challengeService: new ChallengeService(
+      challengeRepository ?? new FileChallengeStore(paths.challengeStorePath),
+    ),
+    traceService: new TraceService(
+      traceRepository ?? new FileTraceStore(paths.traceStorePath),
+      createTraceSink(),
+    ),
+    policyAuditService: new PolicyAuditService(
+      policyAuditStore ?? new JsonlPolicyAuditStore(paths.policyAuditPath),
+    ),
+  };
+}
+
+function registerRoutes(
+  app: ReturnType<typeof Fastify>,
+  services: AppServices,
+  chatDeps: ChatRouteDeps,
+  inboundDeps: InboundRouteDeps,
+  allowedCorsOrigins: string[],
+  inboundRouteConfig: InboundRouteConfig | undefined,
+): void {
+  registerChatRoutes(
+    app,
+    chatDeps.approvalService,
+    chatDeps.traceService,
+    chatDeps.policyAuditService,
+    {
+      strictAuditOutcomes: chatDeps.strictAuditOutcomes,
+      outputGuardCheck: chatDeps.outputGuardCheck,
+      exposeGuardrailVerdict: chatDeps.exposeGuardrailVerdict,
+      onlineComposer: chatDeps.onlineComposer,
+      turnDepsOverride: chatDeps.turnDepsOverride,
+      turnDeadlineMs: chatDeps.turnDeadlineMs,
+      rateLimiter: chatDeps.rateLimiter,
+      turnTelemetry: chatDeps.turnTelemetry,
+      spendGuard: chatDeps.spendGuard,
+      alertGuard: chatDeps.alertGuard,
+      conversations: chatDeps.conversations,
+      handoff: chatDeps.handoff,
+      goals: chatDeps.goals,
+      devTools: chatDeps.devTools,
+      flaggedTurns: services.reviewOutbox ?? null,
+      writes: chatDeps.writes,
+    },
+  );
+  registerApprovalRoutes(app, services.approvalService);
+  registerWriteRoutes(app, chatDeps.writes);
+  registerChallengeRoutes(
+    app,
+    services.challengeService,
+    services.traceService,
+    services.reviewOutbox ?? null,
+  );
+  // Trace JSON and the live event stream feed the observability pane: developer tools only.
+  if (chatDeps.devTools) {
+    registerTraceRoutes(app, services.traceService);
+    registerRealtimeRoutes(app, allowedCorsOrigins);
+  }
+  registerInboundRoutes(app, inboundDeps, inboundRouteConfig);
+}
+
+/**
+ * Goals in Postgres when EUNOMIA_DATABASE_URL is set (decision 0001): the
+ * table is created on start, and the pool closes with the server. Without
+ * it, goals are kept in memory and lost on restart: fine for tests, said
+ * loudly in development, and reported by /ready.
+ */
+/**
+ * One Postgres pool per server when EUNOMIA_DATABASE_URL is set, shared by
+ * every store that lives there (goals, conversations), closed with the
+ * server. Null without the setting.
+ */
+function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
+  const url = process.env.EUNOMIA_DATABASE_URL;
+  if (!url) return null;
+  const pool = new pg.Pool({ connectionString: url, max: 5, ...POSTGRES_TIME_LIMITS });
+  app.addHook("onClose", async () => pool.end());
+  return pool;
+}
+
+function goalStoreFor(
+  given: GoalStore | undefined,
+  app: ReturnType<typeof Fastify>,
+  pool: pg.Pool | null,
+): { store: GoalStore; probe: Probe } {
+  if (given) return { store: given, probe: async () => ({ status: "ok" }) };
+  if (!pool) {
+    if (process.env.NODE_ENV !== "test") {
+      app.log.warn(
+        "EUNOMIA_DATABASE_URL not set: goals are kept in memory and lost on restart (pnpm db:up)",
+      );
+    }
+    return {
+      store: new MemoryGoalStore(),
+      probe: async () => ({ status: "not configured", detail: "goals in memory" }),
+    };
+  }
+  const store = new PostgresGoalStore(pool);
+  const ready = store.ready();
+  ready.catch((error: unknown) => app.log.error({ err: error }, "goal table migration failed"));
+  return {
+    store,
+    probe: async () => {
+      try {
+        await ready;
+        await pool.query("select 1");
+        return { status: "ok" };
+      } catch (error) {
+        return {
+          status: "degraded",
+          detail: error instanceof Error ? error.message : "unreachable",
+        };
+      }
+    },
+  };
+}
+
+/**
+ * Time limits for goal reads and writes. A goal read happens before a turn's
+ * deadline starts, so without them a Postgres that stops answering held the
+ * turn with no limit; now the read fails and the turn goes on without the
+ * goal (routes/chat.ts). Not retried: the turn has its own fallback.
+ */
+export const POSTGRES_TIME_LIMITS = {
+  /** Getting a connection from the pool, or opening one. */
+  connectionTimeoutMillis: 3_000,
+  /** Postgres stops a statement running longer than this. */
+  statement_timeout: 5_000,
+  /** The client stops waiting for an answer after this. */
+  query_timeout: 6_000,
+} as const;
+
+/**
+ * Handoffs in Postgres with a database (roadmap 11a) unless a path was given;
+ * on disk otherwise; in memory for unit tests that name no path, like
+ * conversations.
+ */
+function handoffChannelFor(optionPath: string | undefined, pool: pg.Pool | null): HandoffChannel {
+  if (!optionPath && pool) return new PostgresHandoffChannel(pool);
+  const configured = optionPath ?? process.env.EUNOMIA_HANDOFF_STORE_PATH;
+  if (!configured && process.env.NODE_ENV === "test") return memoryHandoffChannel();
+  return new FileHandoffChannel(
+    new FileJsonRecordStore<HandoffRequest>(configured ?? DEFAULT_HANDOFF_STORE_PATH),
+  );
+}
+
+/**
+ * Conversations in Postgres when EUNOMIA_DATABASE_URL is set (roadmap 11a);
+ * a path given to buildApp still wins, so a test or an end-to-end run keeps
+ * its own folder. Otherwise on disk at the configured path; unit tests that
+ * name no path keep them in memory, so a test never writes into the dev
+ * server's data folder (the spend guard is off in tests for the same reason).
+ */
+function conversationStoreFor(
+  optionPath: string | undefined,
+  pool: pg.Pool | null,
+  app: ReturnType<typeof Fastify>,
+): ConversationStore {
+  if (!optionPath && pool) {
+    const store = new PostgresConversationStore(pool);
+    store
+      .ready()
+      .catch((error: unknown) =>
+        app.log.error({ err: error }, "conversation table migration failed"),
+      );
+    return store;
+  }
+  const configured = optionPath ?? process.env.EUNOMIA_CONVERSATION_STORE_PATH;
+  if (!configured && process.env.NODE_ENV === "test") {
+    let rows: Conversation[] = [];
+    return new JsonConversationStore({
+      list: async () => structuredClone(rows),
+      save: async (next) => {
+        rows = structuredClone(next);
+      },
+    });
+  }
+  return new JsonConversationStore(
+    new FileJsonRecordStore<Conversation>(configured ?? DEFAULT_CONVERSATION_STORE_PATH),
+  );
+}
+
+export function buildApp(options: BuildAppOptions = {}) {
+  const app = Fastify({ logger: options.logger ?? true });
+  // One Postgres pool for every store that lives there, when EUNOMIA_DATABASE_URL is set.
+  const pool = databasePoolFor(app);
+  /**
+   * Anything that escapes a route is answered from the error catalogue, never
+   * with the internal message (Fastify's default 500 body echoes it, which was
+   * verified by a test). Client errors such as unreadable JSON are input_invalid;
+   * everything else is internal. The real cause goes to the log only.
+   */
+  app.setErrorHandler((error, request, reply) => {
+    const statusCode = (error as { statusCode?: number }).statusCode;
+    const clientError = statusCode !== undefined && statusCode >= 400 && statusCode < 500;
+    const errorClass = clientError ? "input_invalid" : "internal";
+    request.log.error({ err: error, errorClass }, "request failed; answered from the catalogue");
+    void reply
+      .status(ERROR_CATALOGUE[errorClass].httpStatus)
+      .send(errorReplyBody(new TurnError(errorClass, "escaped route error"), request.id));
+  });
+  const approvalStorePath = resolveStorePath(
+    options.approvalStorePath,
+    process.env.EUNOMIA_APPROVAL_STORE_PATH,
+    DEFAULT_APPROVAL_STORE_PATH,
+  );
+  const challengeStorePath = resolveStorePath(
+    options.challengeStorePath,
+    process.env.EUNOMIA_CHALLENGE_STORE_PATH,
+    DEFAULT_CHALLENGE_STORE_PATH,
+  );
+  const traceStorePath = resolveStorePath(
+    options.traceStorePath,
+    process.env.EUNOMIA_TRACE_STORE_PATH,
+    DEFAULT_TRACE_STORE_PATH,
+  );
+  const policyAuditPath = resolveStorePath(
+    options.policyAuditPath,
+    process.env.EUNOMIA_POLICY_AUDIT_PATH,
+    DEFAULT_POLICY_AUDIT_PATH,
+  );
+  const policyAuditStrictOutcomes = resolvePolicyAuditStrictOutcomes(
+    options.policyAuditStrictOutcomes,
+    process.env.EUNOMIA_POLICY_AUDIT_STRICT_OUTCOMES,
+  );
+  const allowedCorsOrigins = resolveAllowedCorsOrigins(
+    options.allowedCorsOrigins,
+    process.env.EUNOMIA_ALLOWED_ORIGINS,
+    process.env.NODE_ENV,
+  );
+  const exposeGuardrailVerdict = resolveExposeGuardrailVerdict(
+    options.exposeGuardrailVerdict,
+    process.env.EUNOMIA_EXPOSE_GUARDRAIL_VERDICT,
+  );
+  const turnDeadlineMs =
+    options.turnDeadlineMs ?? (Number(process.env.EUNOMIA_TURN_DEADLINE_MS) || undefined);
+  /**
+   * Maintenance switch, read on every customer turn (web chat and inbound).
+   * Reviewer and approval routes stay open, so approvals can still be decided.
+   */
+  const maintenanceFile =
+    options.maintenanceFile ?? process.env.EUNOMIA_MAINTENANCE_FILE ?? "./data/maintenance.json";
+  /**
+   * CORS first, so every reply carries it, the maintenance 503 included: a
+   * browser blocks a cross-origin reply without it, and the customer would
+   * have seen a network failure instead of the maintenance message (found
+   * 2026-11-04). Retry-After is exposed so the page can say when Eunomia is back.
+   */
+  void app.register(cors, {
+    origin(origin, callback) {
+      if (origin === undefined) {
+        callback(null, true);
+        return;
+      }
+
+      callback(null, allowedCorsOrigins.includes(origin));
+    },
+    exposedHeaders: ["retry-after", "idempotent-replayed"],
+  });
+  void app.after(() => {
+    app.addHook("onRequest", async (request, reply) => {
+      const publicMessage =
+        (request.url.startsWith("/public/v1/conversations/") &&
+          request.url.endsWith("/messages")) ||
+        request.url.startsWith("/public/v1/writes/");
+      // A write's confirmation changes the customer's account: paused with the turns.
+      const customerTurn =
+        request.method === "POST" &&
+        (request.url === "/v1/chat" ||
+          request.url.startsWith("/v1/inbound/") ||
+          request.url.startsWith("/v1/writes/") ||
+          publicMessage);
+      if (!customerTurn) return;
+      const state = await readMaintenance(maintenanceFile);
+      if (!state.on) return;
+      if (state.reason !== "scheduled") {
+        request.log.error(
+          { maintenanceFile, reason: state.reason },
+          "maintenance switch unreadable; failing closed",
+        );
+      }
+      const response = maintenanceResponse(state.retryAfterSeconds, request.id);
+      return reply
+        .status(503)
+        .headers(response.headers)
+        .send(publicMessage ? publicErrorFromCatalogue(response.body) : response.body);
+    });
+  });
+
+  // One limiter for both channels: a customer's limit counts turns however they arrive.
+  const rateLimiter = new CustomerRateLimiter(options.rateLimit ?? rateLimitFromEnv());
+  const executors = options.approvalExecutors ?? defaultApprovalExecutors();
+  // Refuse to start if an action the policy can send to a reviewer could never run.
+  assertExecutorsCover(executors);
+  const services = createServices(
+    {
+      approvalStorePath,
+      challengeStorePath,
+      traceStorePath,
+      policyAuditPath,
+    },
+    executors,
+    pool && !options.traceStorePath ? new PostgresTraceRepository(pool) : undefined,
+    pool && !options.approvalStorePath ? new PostgresApprovalRepository(pool) : undefined,
+    pool && !options.challengeStorePath ? new PostgresChallengeRepository(pool) : undefined,
+    pool && !options.policyAuditPath ? new PostgresPolicyAuditStore(pool) : undefined,
+  );
+  /**
+   * Human review requests go to a Langfuse annotation queue through an outbox
+   * file, so a Langfuse outage never loses one (roadmap 17b).
+   */
+  const langfuse = langfuseConfigFromEnv(process.env);
+  const reviewQueues =
+    options.reviewQueues ?? (langfuse ? new LangfuseReviewQueues(langfuse) : null);
+  let reviewOutbox: ReviewOutbox | null = null;
+  if (reviewQueues) {
+    const outbox = new ReviewOutbox({
+      // In Postgres with a database (roadmap 11a), unless a path was given (tests, e2e).
+      store:
+        pool && !options.reviewOutboxPath
+          ? new PostgresOutboxRepository(pool)
+          : new FileJsonRecordStore<OutboxEntry>(
+              resolveStorePath(
+                options.reviewOutboxPath,
+                process.env.EUNOMIA_REVIEW_OUTBOX_PATH,
+                DEFAULT_REVIEW_OUTBOX_PATH,
+              ),
+            ),
+      queues: reviewQueues,
+      log: app.log,
+      newId: () => randomUUID(),
+    });
+    reviewOutbox = outbox;
+    const timer = setInterval(() => void outbox.flush(), REVIEW_OUTBOX_FLUSH_MS);
+    timer.unref();
+    app.addHook("onClose", async () => clearInterval(timer));
+  }
+  services.reviewOutbox = reviewOutbox;
+  /** Thumbs up / down: kept locally, scored and queued in Langfuse through the same outbox. */
+  // In Postgres with a database (roadmap 11a), unless a path was given (tests, e2e).
+  const feedbackStore =
+    pool && !options.feedbackStorePath
+      ? new PostgresFeedbackStore(pool)
+      : new FileJsonRecordStore<FeedbackRecord>(
+          resolveStorePath(
+            options.feedbackStorePath,
+            process.env.EUNOMIA_FEEDBACK_STORE_PATH,
+            DEFAULT_FEEDBACK_STORE_PATH,
+          ),
+        );
+  const feedbackService = new FeedbackService({ store: feedbackStore, outbox: reviewOutbox });
+  const turnTelemetry = options.turnTelemetry ?? turnTelemetryFromEnv();
+  const spendGuard =
+    options.spendGuard ??
+    spendGuardFromEnv(
+      process.env,
+      resolveStorePath(
+        options.spendLedgerPath,
+        process.env.EUNOMIA_SPEND_LEDGER_PATH,
+        DEFAULT_SPEND_LEDGER_PATH,
+      ),
+      {
+        ceilingReached: (details) =>
+          // The owner's email comes from an Azure Monitor alert on this log line (plan, layer 2).
+          app.log.error(
+            { ...details, errorClass: "spend_ceiling_reached" },
+            "monthly paid-model ceiling reached; every turn is now served by the offline model",
+          ),
+      },
+      pool && !options.spendLedgerPath ? new PostgresSpendLedger(pool) : undefined,
+    );
+  /**
+   * Langfuse alerts (owner decision 2026-11-04): an alert configured as
+   * "offline_only" pauses live models while it fires; every alert is logged
+   * for the owner. EUNOMIA_ALERT_ACTIONS_JSON maps monitor ids to actions.
+   */
+  const alertGuard =
+    options.alertGuard ??
+    new LangfuseAlertGuard({
+      actions: alertActionsFromEnv(process.env.EUNOMIA_ALERT_ACTIONS_JSON),
+      log: app.log,
+    });
+  const handoff = handoffChannelFor(options.handoffStorePath, pool);
+  const goals = goalStoreFor(options.goalStore, app, pool);
+  const conversations = conversationStoreFor(options.conversationStorePath, pool, app);
+  /**
+   * Platform writes (giving notice, a missed bin): recorded in Postgres with a database,
+   * else in a record file. Bound by this installation's tools.json; with
+   * nothing bound, no card is ever offered.
+   */
+  const platformWrites = options.platformWrites ?? {
+    sink: installationToolBindings().writes,
+    savingsFor: installationToolBindings().savings,
+    readsFor: installationToolBindings().reads,
+  };
+  const writeRepository: WriteRepository =
+    pool && !options.writeStorePath
+      ? new PostgresWriteRepository(pool)
+      : new JsonWriteRepository(
+          resolveStorePath(
+            options.writeStorePath,
+            process.env.EUNOMIA_WRITE_STORE_PATH,
+            DEFAULT_WRITE_STORE_PATH,
+          ),
+        );
+  const writes = new WriteService(writeRepository, {
+    pack: domainPack(installationSettings().domain),
+    sink: platformWrites.sink,
+    savingsFor: platformWrites.savingsFor,
+    readsFor: platformWrites.readsFor ?? null,
+    now: () => Date.now(),
+    newId: () => randomUUID(),
+    publish: (event) => realtimeEventBus.publish(event),
+    log: app.log,
+  });
+  const chatRouteDeps: ChatRouteDeps = {
+    approvalService: services.approvalService,
+    traceService: services.traceService,
+    policyAuditService: services.policyAuditService,
+    strictAuditOutcomes: new Set(policyAuditStrictOutcomes),
+    outputGuardCheck: options.outputGuardCheck ?? options.outputGuardOverride,
+    exposeGuardrailVerdict,
+    onlineComposer: options.onlineComposer,
+    turnDepsOverride: options.chatTurnDeps,
+    turnDeadlineMs,
+    rateLimiter,
+    turnTelemetry,
+    spendGuard,
+    alertGuard,
+    conversations,
+    handoff,
+    goals: goals.store,
+    devTools: options.devTools ?? devToolsEnabled(),
+    writes,
+  };
+  const inboundRouteDeps: InboundRouteDeps = {
+    approvalService: services.approvalService,
+    traceService: services.traceService,
+    policyAuditService: services.policyAuditService,
+    strictAuditOutcomes: new Set(policyAuditStrictOutcomes),
+    policyEvaluator: options.inboundPolicyEvaluator,
+    // One output check for every channel: inbound used to ignore the configured one.
+    outputGuardCheck: options.outputGuardCheck ?? options.outputGuardOverride,
+    turnDepsOverride: options.chatTurnDeps,
+    turnDeadlineMs,
+    rateLimiter,
+    turnTelemetry,
+    spendGuard,
+    alertGuard,
+    handoff,
+    goals: goals.store,
+  };
+  // Spans are batched; send what is left when the server stops.
+  app.addHook("onClose", async () => turnTelemetry.flush());
+
+  /** Liveness: the process is up. Readiness (/ready) says whether turns can be served safely. */
+  app.get("/health", async () => ({ status: "ok" }));
+  /**
+   * Optional dependencies, probed without cost (roadmap item 2). They never
+   * fail readiness: without them turns are still answered (offline reply,
+   * spans dropped, review requests kept in the outbox); they show as degraded.
+   */
+  const ollamaBase = (process.env.EUNOMIA_OLLAMA_BASE_URL ?? "").replace(/\/v1\/?$/, "");
+  const probes = new DependencyProbes({
+    langfuse: httpProbe(langfuse ? `${langfuse.host.replace(/\/+$/, "")}/api/public/health` : null),
+    // The same address the composer calls; listing models uses no tokens.
+    openai: httpProbe(
+      process.env.OPENAI_API_KEY
+        ? `${process.env.EUNOMIA_OPENAI_BASE_URL ?? "https://api.openai.com/v1"}/models`
+        : null,
+      {
+        headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY ?? ""}` },
+      },
+    ),
+    ollama: httpProbe(ollamaBase ? `${ollamaBase}/api/tags` : null),
+    reviewQueue: async () => {
+      if (!reviewOutbox) return { status: "not configured" };
+      const { waiting, oldest, rejected } = await reviewOutbox.backlog();
+      const setAside = rejected > 0 ? `${rejected} refused by Langfuse` : null;
+      if (waiting === 0 && !setAside) return { status: "ok" };
+      const parts = [waiting > 0 ? `${waiting} waiting since ${oldest}` : null, setAside];
+      return { status: "degraded", detail: parts.filter(Boolean).join("; ") };
+    },
+    goalStore: goals.probe,
+    qualityAlerts: async () => {
+      const firing = alertGuard.onlineBlockedBy();
+      return firing
+        ? { status: "degraded", detail: `live models paused: ${firing.title}` }
+        : { status: "ok" };
+    },
+  });
+  app.get("/ready", async (_request, reply) => {
+    const result = await readiness(
+      {
+        auditStore: policyAuditPath,
+        approvalStore: approvalStorePath,
+        traceStore: traceStorePath,
+      },
+      async () => {
+        try {
+          await getAvailableProducts.execute({}, { customerId: "readiness-probe" });
+          return "ok";
+        } catch (error) {
+          return `unavailable: ${error instanceof Error ? error.message : "read failed"}`;
+        }
+      },
+    );
+    const dependencies = await probes.check();
+    return reply.status(result.ready ? 200 : 503).send({ ...result, dependencies });
+  });
+  registerRoutes(
+    app,
+    services,
+    chatRouteDeps,
+    inboundRouteDeps,
+    allowedCorsOrigins,
+    options.inboundRouteConfig,
+  );
+  // Only where keys and receipts can be stored: no database, no public API.
+  const publicStores =
+    options.publicApi ??
+    (pool
+      ? {
+          keys: new PostgresPlatformKeyStore(pool),
+          publicConversations: new PostgresPublicConversationStore(pool),
+        }
+      : null);
+  if (publicStores) {
+    registerPublicApiRoutes(app, {
+      ...inboundRouteDeps,
+      ...publicStores,
+      conversations,
+      writes,
+      keyLimiter: new CustomerRateLimiter({
+        maxPerWindow: Number(process.env.EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE) || 600,
+        windowMs: 60_000,
+      }),
+    });
+  }
+  registerFeedbackRoutes(app, feedbackService, services.traceService);
+  const pack = domainPack(installationSettings().domain);
+  // The safety floor's replies are the domain's own: a pack without them stops the start (fix 2).
+  domainFloor(pack);
+  // So is the router adapter it names (fix 5): an unknown name stops the start, not a turn.
+  installationRouter();
+  // The savings goal is a domain feature: no goal routes where the domain has none (a council).
+  if (pack.features.goals) {
+    registerGoalRoutes(app, goals.store);
+  }
+  // The Scenario Player's questions: developer view only, 404 wherever developer tools are off.
+  registerDevQuestionRoutes(app, options.devTools ?? devToolsEnabled());
+  // How the web app should look for this installation: its branding over the domain's defaults.
+  registerInstallationRoutes(app);
+  // What the server keeps about the signed-in customer: developer view only, like the questions.
+  registerDevCustomerRecordRoutes(app, options.devTools ?? devToolsEnabled(), {
+    goals: goals.store,
+    conversations,
+    handoff,
+  });
+  // Labelling a played turn (roadmap 15a): developer view only, into the installation's own folder.
+  registerDevLabelRoutes(app, options.devTools ?? devToolsEnabled(), {
+    conversations,
+    ...(options.labelStore ? { labels: options.labelStore } : {}),
+  });
+  // Which domain and platform this is and where each part comes from (roadmap 15): developer view only.
+  registerDevInstallationRoutes(app, options.devTools ?? devToolsEnabled(), {
+    probes: () => probes.check(),
+    databaseUrl: pool ? (process.env.EUNOMIA_DATABASE_URL ?? null) : null,
+  });
+  registerProfileRoutes(app, options.devTools ?? devToolsEnabled());
+  // Experiments the Scenario Player attaches runs to (roadmap 15a): developer view only.
+  registerDevExperimentRoutes(app, options.devTools ?? devToolsEnabled(), {
+    conversations,
+    ...(options.labelStore ? { labels: options.labelStore } : {}),
+  });
+  // Rows from played turns (docs/scenario-player-loop.md, step 7): developer view only.
+  registerDevRowRoutes(app, options.devTools ?? devToolsEnabled(), { conversations });
+  // Error analysis: labellers' notes grouped into failure kinds (step 9), developer view only.
+  registerDevErrorAnalysisRoutes(
+    app,
+    options.devTools ?? devToolsEnabled(),
+    options.labelStore ? { labels: options.labelStore } : {},
+  );
+  registerAlertRoutes(app, {
+    guard: alertGuard,
+    secret: options.alertWebhookSecret ?? process.env.EUNOMIA_LANGFUSE_WEBHOOK_SECRET,
+  });
+
+  return app;
+}
+
+export function resolvePolicyAuditStrictOutcomes(
+  optionValue?: Array<PolicyAuditRecord["outcome"]>,
+  envValue?: string,
+): Array<PolicyAuditRecord["outcome"]> {
+  if (optionValue !== undefined) {
+    return validateStrictOutcomes(optionValue, "BuildAppOptions.policyAuditStrictOutcomes");
+  }
+
+  if (envValue === undefined || envValue.trim() === "") {
+    return [];
+  }
+
+  const allowed = new Set(POLICY_AUDIT_OUTCOMES);
+  const rawValues = envValue
+    .split(",")
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0);
+
+  const unknownValues = rawValues.filter(
+    (value) => !allowed.has(value as PolicyAuditRecord["outcome"]),
+  );
+  if (unknownValues.length > 0) {
+    throw new Error(
+      [
+        "Invalid EUNOMIA_POLICY_AUDIT_STRICT_OUTCOMES values:",
+        unknownValues.join(", "),
+        `Allowed values: ${POLICY_AUDIT_OUTCOMES.join(", ")}`,
+      ].join(" "),
+    );
+  }
+
+  return validateStrictOutcomes(
+    rawValues as Array<PolicyAuditRecord["outcome"]>,
+    "EUNOMIA_POLICY_AUDIT_STRICT_OUTCOMES",
+  );
+}
+
+function validateStrictOutcomes(
+  outcomes: Array<PolicyAuditRecord["outcome"]>,
+  source: string,
+): Array<PolicyAuditRecord["outcome"]> {
+  const strictCompatible = new Set(POLICY_AUDIT_STRICT_POLICY.strictCompatibleOutcomes);
+  const disallowed = outcomes.filter((outcome) => !strictCompatible.has(outcome));
+  if (disallowed.length > 0) {
+    throw new Error(
+      [
+        `${source} includes outcomes that are not strict-compatible for ${POLICY_AUDIT_STRICT_POLICY.policyId}@${POLICY_AUDIT_STRICT_POLICY.version}:`,
+        Array.from(new Set(disallowed)).join(", "),
+        "Use only:",
+        POLICY_AUDIT_STRICT_POLICY.strictCompatibleOutcomes.join(", "),
+      ].join(" "),
+    );
+  }
+
+  return Array.from(new Set(outcomes));
+}
+
+async function main() {
+  const app = buildApp();
+
+  const port = Number(process.env.PORT ?? DEFAULT_API_PORT);
+  await app.listen({ port, host: "0.0.0.0" });
+  app.log.info(`Eunomia API listening on :${port}`);
+}
+
+const isEntrypoint = process.argv[1]
+  ? import.meta.url === pathToFileURL(process.argv[1]).href
+  : false;
+if (isEntrypoint) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

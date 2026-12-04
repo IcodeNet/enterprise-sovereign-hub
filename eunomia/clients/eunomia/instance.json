@@ -1,0 +1,12 @@
+{
+  "clientId": "eunomia",
+  "_note": "Eunomia's own savings platform, the first installation: its branding is configuration like any other platform's, not code (owner, 2026-11-06). Labels and experiments made in the developer view are kept in this folder too.",
+  "domain": "savings",
+  "placeholders": {},
+  "segments": ["personal"],
+  "tone": "warm, plain, short sentences",
+  "branding": {
+    "_note": "What customers see; anything not set here comes from the savings domain's defaults (domains/savings/pack.json).",
+    "assistantName": "Eunomia"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "_note": "Test customers for the picker, the same people as the fictional savings data. A savings platform can bring its own: clients/<id>/customers.json wins over this file.",
+  "people": [
+    {
+      "customerId": "customer-001",
+      "name": "Alex Morgan",
+      "firstName": "Alex",
+      "accounts": "3 savings accounts",
+      "totalBalance": "£157,500",
+      "institutions": "Northfield Bank and Harborview Savings",
+      "traits": "Two banks, No ISA"
+    },
+    {
+      "customerId": "customer-002",
+      "name": "Jamie Chen",
+      "firstName": "Jamie",
+      "accounts": "1 savings account",
+      "totalBalance": "£4,000",
+      "institutions": "Northfield Bank",
+      "traits": "Single account, No ISA"
+    },
+    {
+      "customerId": "customer-003",
+      "name": "Priya Patel",
+      "firstName": "Priya",
+      "accounts": "2 savings accounts",
+      "totalBalance": "£28,000",
+      "institutions": "Northfield Bank",
+      "traits": "Cash ISA, Sole accounts"
+    },
+    {
+      "customerId": "customer-004",
+      "name": "Sam Rivera",
+      "firstName": "Sam",
+      "accounts": "2 savings accounts",
+      "totalBalance": "£70,000",
+      "institutions": "Northfield Bank",
+      "traits": "Joint account, No ISA"
+    },
+    {
+      "customerId": "customer-005",
+      "name": "Jordan Rivera",
+      "firstName": "Jordan",
+      "accounts": "2 savings accounts",
+      "totalBalance": "£75,000",
+      "institutions": "Northfield Bank and Harborview Savings",
+      "traits": "Joint account, Cash ISA"
+    },
+    {
+      "customerId": "customer-006",
+      "name": "Morgan Blake",
+      "firstName": "Morgan",
+      "accounts": "3 savings accounts",
+      "totalBalance": "£155,000",
+      "institutions": "Northfield Bank and Harborview Savings",
+      "traits": "Above protection limit, No ISA"
+    }
+  ]
+}

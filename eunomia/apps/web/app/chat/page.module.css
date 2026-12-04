@@ -1,0 +1,2300 @@
+.shell {
+  box-sizing: border-box;
+  min-height: 100svh;
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: clamp(16px, 3vw, 36px);
+  color: var(--eunomia-color-text-primary);
+}
+
+.shell *,
+.shell *::before,
+.shell *::after {
+  box-sizing: border-box;
+}
+
+/*
+ * Fixed at the top (owner ask 2026-11-04), as the input box is at the bottom:
+ * only the conversation scrolls between them. Sticky rather than fixed, so it
+ * keeps its place in the layout; the page colour behind it hides what scrolls under.
+ */
+.headerBar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 4px 0 12px;
+  background: var(--eunomia-color-canvas);
+}
+
+.brandLockup,
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.brandMark {
+  flex: 0 0 auto;
+}
+
+/* Two-option switch beside the logo: Classic (light) or Teal (dark). */
+.themeSwitch {
+  display: inline-flex;
+  align-self: center;
+  margin-left: 6px;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-pill);
+  padding: 2px;
+  background: var(--eunomia-color-surface);
+}
+
+.themeOption {
+  min-height: 26px;
+  border: 0;
+  border-radius: var(--eunomia-radius-pill);
+  padding: 0 11px;
+  background: transparent;
+  color: var(--eunomia-color-text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.themeOption[aria-checked="true"] {
+  background: var(--eunomia-color-accent);
+  color: var(--eunomia-color-accent-text);
+}
+
+.themeOption:focus-visible {
+  outline: 2px solid var(--eunomia-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.headerEyebrow,
+.sectionEyebrow {
+  margin: 0 0 4px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.045em;
+  white-space: nowrap;
+}
+
+.headerTitle {
+  margin: 0;
+  font-family: var(--eunomia-font-display);
+  font-size: clamp(21px, 2.2vw, 27px);
+  font-weight: var(--eunomia-font-display-weight);
+  letter-spacing: var(--eunomia-font-display-tracking);
+  line-height: 1.15;
+}
+
+.modelPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  border: 1px solid var(--eunomia-color-border-strong);
+  border-radius: var(--eunomia-radius-pill);
+  padding: 0 12px;
+  background: var(--eunomia-color-accent-soft);
+  color: var(--eunomia-color-accent-soft-text);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.modelPill::-webkit-details-marker {
+  display: none;
+}
+
+.modelPill::after {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  content: "";
+  transform: rotate(45deg) translateY(-2px);
+}
+
+.modelPill[data-online="true"] {
+  border-color: var(--eunomia-color-success);
+  background: var(--eunomia-color-success-soft);
+  color: var(--eunomia-color-success-text);
+}
+
+.modelPillDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--eunomia-color-text-subtle);
+}
+
+.modelPill[data-online="true"] .modelPillDot {
+  background: var(--eunomia-color-success);
+}
+
+.modelOption {
+  display: grid;
+  gap: 2px;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-control);
+  padding: 9px 11px;
+  background: var(--eunomia-color-surface);
+  color: var(--eunomia-color-text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.modelOption[aria-pressed="true"] {
+  border-color: var(--eunomia-color-accent);
+  box-shadow: inset 0 0 0 1px var(--eunomia-color-accent);
+}
+
+.modelOptionName {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+/* A model's hover card (owner ask 2026-11-06): beside the list, on hover or keyboard focus. */
+.modelOptionWrap {
+  position: relative;
+}
+
+.modelCostMark {
+  border-radius: var(--eunomia-radius-pill);
+  padding: 0 7px;
+  background: var(--eunomia-color-surface-muted);
+  color: var(--eunomia-color-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.modelCostMark[data-tier="free"] {
+  background: var(--eunomia-color-success-soft);
+  color: var(--eunomia-color-success-text);
+}
+
+.modelCostMark[data-tier="£££"] {
+  background: var(--eunomia-color-warning-soft);
+  color: var(--eunomia-color-warning-text);
+}
+
+.modelWhereMark {
+  font-size: 13px;
+}
+
+.modelFacts {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 10px);
+  z-index: 20;
+  display: none;
+  width: 320px;
+  margin: 0;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-control);
+  padding: 10px 12px;
+  background: var(--eunomia-color-surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+  font-size: 12px;
+}
+
+.modelOptionWrap:hover .modelFacts,
+.modelOptionWrap:focus-within .modelFacts {
+  display: grid;
+  gap: 6px;
+}
+
+.modelFacts dt {
+  color: var(--eunomia-color-text-muted);
+  font-weight: 650;
+}
+
+.modelFacts dd {
+  margin: 0;
+  color: var(--eunomia-color-text-primary);
+}
+
+.modelOptionHelp {
+  color: var(--eunomia-color-text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.modelNotice {
+  margin: 0 0 8px;
+  color: var(--eunomia-color-warning-text);
+  font-size: 13px;
+}
+
+.accessControl {
+  position: relative;
+}
+
+.accessSummary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 38px;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-control);
+  padding: 0 11px;
+  background: var(--eunomia-color-surface);
+  color: var(--eunomia-color-text-primary);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  list-style: none;
+}
+
+.accessSummary::-webkit-details-marker {
+  display: none;
+}
+
+.accessSummary::after {
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  content: "";
+  transform: rotate(45deg) translateY(-2px);
+}
+
+.accessSummaryLabel {
+  color: var(--eunomia-color-text-muted);
+  font-weight: 500;
+}
+
+.profileAvatar {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--eunomia-color-accent);
+  color: var(--eunomia-color-accent-text);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.accessTokenPreview {
+  max-width: 155px;
+  overflow: hidden;
+  color: var(--eunomia-color-text-primary);
+  font-size: 13px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accessPopover {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 8px);
+  right: 0;
+  display: grid;
+  width: min(290px, calc(100vw - 32px));
+  gap: 8px;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-card);
+  padding: 14px;
+  background: var(--eunomia-color-surface);
+}
+
+.accessLabel {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.accessHelp {
+  margin: 0;
+  color: var(--eunomia-color-text-muted);
+  font-size: 12px;
+}
+
+:is(.primaryButton, summary):focus-visible {
+  outline: 2px solid var(--eunomia-color-accent);
+  outline-offset: 2px;
+}
+
+.guideControl {
+  position: relative;
+}
+
+.guideMenuItem {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-control);
+  padding: 0 11px 0 7px;
+  background: var(--eunomia-color-surface);
+  color: var(--eunomia-color-text-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.guideMenuItem:hover,
+.guideMenuItem[aria-expanded="true"] {
+  border-color: var(--eunomia-color-accent);
+  background: var(--eunomia-color-accent-soft);
+}
+
+.guideMenuItem:focus-visible {
+  outline: 3px solid var(--eunomia-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.guideMenuIcon {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: var(--eunomia-radius-small);
+  background: var(--eunomia-color-accent-soft);
+  color: var(--eunomia-color-accent-soft-text);
+}
+
+.guideMenuIcon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.terminologyPanel {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(320px, calc(100vw - 32px));
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-card);
+  padding: 14px;
+  background: var(--eunomia-color-surface);
+  box-shadow: 0 12px 32px var(--eunomia-color-shadow);
+}
+
+.terminologyPanel[hidden] {
+  display: none;
+}
+
+.terminologyTitle {
+  margin: 0 0 12px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.terminologyList {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  color: var(--eunomia-color-text-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  list-style: none;
+}
+
+.terminologyList li {
+  display: grid;
+  gap: 3px;
+}
+
+.terminologyList strong {
+  color: var(--eunomia-color-text-primary);
+  font-size: 13px;
+}
+
+/* Planned maintenance: calm, not an error; says when Eunomia is back. */
+.maintenanceBanner {
+  margin: 0 0 12px;
+  border: 1px solid var(--eunomia-color-warning);
+  border-radius: var(--eunomia-radius-card);
+  padding: 10px 14px;
+  background: var(--eunomia-color-warning-soft);
+  color: var(--eunomia-color-warning-text);
+  font-size: 13.5px;
+}
+
+/* The customer view: the chat alone, centred, as production shows it. */
+.layoutSingle {
+  display: grid;
+  grid-template-columns: minmax(0, 900px);
+  justify-content: center;
+}
+
+/* Developer-only: the switch into the customer view, and the banner to leave it. */
+.previewSwitch {
+  border: 1px solid var(--eunomia-color-border-strong);
+  border-radius: var(--eunomia-radius-pill);
+  padding: 6px 12px;
+  background: var(--eunomia-color-surface);
+  color: var(--eunomia-color-text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.previewBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+  border: 1px dashed var(--eunomia-color-warning);
+  border-radius: var(--eunomia-radius-card);
+  padding: 8px 14px;
+  background: var(--eunomia-color-warning-soft);
+  color: var(--eunomia-color-warning-text);
+  font-size: 12.5px;
+}
+
+.previewBanner button {
+  border: 1px solid currentColor;
+  border-radius: var(--eunomia-radius-pill);
+  padding: 4px 12px;
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.layoutGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 370px);
+  gap: 18px;
+  align-items: start;
+}
+
+.chatColumn {
+  --chat-pad: clamp(16px, 2.5vw, 26px);
+  min-width: 0;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-card);
+  padding: var(--chat-pad);
+  background: var(--eunomia-color-surface);
+}
+
+.adaptivePanel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.adaptiveTitle {
+  margin: 0;
+  color: var(--eunomia-color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hintRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.conversationSection {
+  position: relative;
+  margin-top: 18px;
+  container: conversation / inline-size;
+}
+
+/*
+ * The rail has its own lane, well clear of the centred 720px message column, so
+ * it reads as navigation rather than part of a message. It is pinned near the
+ * top so it stays put as the thread grows. On narrow cards the thread makes
+ * room for it instead (see the container query below).
+ */
+.turnRail {
+  position: absolute;
+  z-index: 2;
+  top: 24px;
+  bottom: 96px;
+  left: calc((100% - 720px) / 2 - 72px);
+  display: flex;
+  width: 32px;
+  align-items: flex-start;
+}
+
+/*
+ * The scrollbar is hidden, so the top and bottom edges fade out instead: a
+ * clipped tick fading away shows there are more turns to scroll to. The 12px
+ * padding keeps the first and last ticks clear of the fade when nothing is
+ * scrolled.
+ */
+.turnRailList {
+  display: flex;
+  max-height: 100%;
+  flex-direction: column;
+  margin: 0;
+  padding: 12px 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 12px,
+    #000 calc(100% - 12px),
+    transparent
+  );
+}
+
+.turnRailItem {
+  position: relative;
+}
+
+/*
+ * The visible tick is a thin 1px line, but the button around it is the full
+ * rail width and 9px tall, so it stays easy to hit. Ticks grow towards the
+ * conversation: the active one is longest, and the hovered one and its two
+ * neighbours swell like a magnifying dock.
+ */
+.turnTick {
+  display: block;
+  width: 100%;
+  height: 9px;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.turnTick::before {
+  display: block;
+  width: 8px;
+  max-width: 100%;
+  height: 1px;
+  margin-top: 4px;
+  border-radius: 1px;
+  background: var(--eunomia-color-text-subtle);
+  content: "";
+  transition:
+    width 120ms ease,
+    height 120ms ease,
+    background-color 120ms ease;
+}
+
+.turnTick[data-distance="2"]::before {
+  width: 12px;
+}
+
+.turnTick[data-distance="1"]::before {
+  width: 16px;
+}
+
+.turnTick[data-distance="0"]::before,
+.turnTick:focus-visible::before {
+  width: 24px;
+  background: var(--eunomia-color-text-primary);
+}
+
+.turnTick[data-active="true"]::before {
+  width: 24px;
+  height: 2px;
+  margin-top: 3.5px;
+  background: var(--eunomia-color-accent);
+}
+
+.turnTick:focus-visible {
+  outline: 2px solid var(--eunomia-color-accent);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+.turnCard {
+  position: absolute;
+  z-index: 3;
+  left: calc(100% + 12px);
+  display: flex;
+  width: min(320px, 60vw);
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-card);
+  padding: 12px 14px;
+  background: var(--eunomia-color-surface);
+  box-shadow: 0 8px 24px var(--eunomia-color-shadow);
+  pointer-events: none;
+  animation: turnCardIn 120ms ease-out;
+}
+
+@keyframes turnCardIn {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+
+.turnCardMeta {
+  color: var(--eunomia-color-text-muted);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+.turnCardQuestion {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13.5px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.turnCardReply {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turnTick::before {
+    transition: none;
+  }
+
+  .turnCard {
+    animation: none;
+  }
+}
+
+/*
+ * 720px column plus an 80px lane each side. Narrower than that there is no
+ * free lane, so the thread steps 48px to the right to make one: the rail takes
+ * the first 24px and the rest stays clear, keeping it apart from the text at
+ * every width. The thread only moves once there is a rail, so the welcome
+ * screen keeps its full width.
+ */
+@container conversation (max-width: 879px) {
+  .turnRail {
+    left: 0;
+    width: 24px;
+  }
+
+  .conversationSection:has(.turnRail) .threadRoot {
+    padding-inline-start: 48px;
+  }
+}
+
+@media (max-width: 760px) {
+  .turnRail {
+    display: none;
+  }
+}
+
+.conversationHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.eventsHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.eventsHeader .eventsStatus {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.sectionEyebrow {
+  margin-bottom: 3px;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.sectionTitle,
+.eventsTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.messageCount {
+  color: var(--eunomia-color-text-muted);
+  font-size: 11px;
+}
+
+.threadRoot {
+  display: flex;
+  min-height: 420px;
+  height: min(76svh, 780px);
+  flex-direction: column;
+}
+
+.threadViewport {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.threadMessages {
+  display: grid;
+  gap: 28px;
+  flex: 1;
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+  align-content: end;
+}
+
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 540px;
+  margin: 0 auto;
+  padding: 24px 0;
+  text-align: center;
+}
+
+/* Before the first message the welcome sits at the top, not pressed against the input. */
+.threadMessages[data-empty="true"] {
+  align-content: start;
+}
+
+.welcomeMark {
+  flex: 0 0 auto;
+  box-shadow: 0 10px 24px var(--eunomia-color-shadow);
+  border-radius: var(--eunomia-radius-card);
+}
+
+/*
+ * The customer's name is the headline; the tagline sits under it in the accent
+ * colour. Scoped under .emptyState so it outranks the generic `.emptyState p`.
+ */
+.emptyState .welcomeTagline {
+  margin: 0 auto 12px;
+  color: var(--eunomia-color-accent);
+  font-family: var(--eunomia-font-display);
+  font-size: clamp(18px, 1.8vw, 22px);
+  font-weight: var(--eunomia-font-display-weight);
+}
+
+.emptyState h3 {
+  margin: 0 0 6px;
+  color: var(--eunomia-color-text-primary);
+  font-family: var(--eunomia-font-display);
+  font-size: clamp(32px, 3.8vw, 44px);
+  font-weight: var(--eunomia-font-display-weight);
+  letter-spacing: var(--eunomia-font-display-tracking);
+  line-height: 1.08;
+}
+
+.emptyState p {
+  max-width: 440px;
+  margin: 0 auto;
+  color: var(--eunomia-color-text-muted);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.messageCard {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.messageCard:last-child {
+  animation: message-arrive 220ms ease-out both;
+}
+
+.messageCard[data-message-role="user"] {
+  justify-self: end;
+  max-width: min(75%, 560px);
+  border-radius: var(--eunomia-radius-card);
+  padding: 10px 16px;
+  background: var(--eunomia-color-panel);
+  color: var(--eunomia-color-text-primary);
+}
+
+/*
+ * A reply is a raised card (owner ask 2026-11-04): a border, a light top edge
+ * and a soft shadow below, so each answer reads as one embossed object. The
+ * customer's own messages stay flat bubbles, so the two never look alike.
+ */
+.messageCard[data-message-role="assistant"] {
+  justify-self: start;
+  width: 100%;
+  border: 1px solid var(--eunomia-color-border-strong);
+  border-radius: var(--eunomia-radius-card);
+  padding: 16px 20px 14px;
+  background: var(--eunomia-color-surface);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 55%, transparent),
+    0 1px 2px var(--eunomia-color-shadow),
+    0 6px 18px var(--eunomia-color-shadow);
+}
+
+.messageHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 5px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 12px;
+}
+
+.messageRole {
+  color: var(--eunomia-color-text-muted);
+  font-weight: 650;
+}
+
+.messageContent {
+  max-width: 68ch;
+  color: var(--eunomia-color-text-primary);
+  font-size: 15.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.messageText {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.metaText {
+  display: block;
+  margin-top: 9px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * A reply reads in clear steps: the answer, then a contained result card, then
+ * follow-ups, then the quiet footer. Each step gets real space, not a hairline.
+ */
+.toolResultCard {
+  margin-top: 16px;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-card);
+  padding: 12px 16px 6px;
+  background: var(--eunomia-color-surface-raised);
+}
+
+.toolResultTitle {
+  margin: 0 0 6px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.toolResultRows {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+.toolResultRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid var(--eunomia-color-border);
+  padding: 8px 0;
+  color: var(--eunomia-color-text-muted);
+  font-size: 12.5px;
+}
+
+.toolResultRow dt,
+.toolResultRow dd {
+  margin: 0;
+}
+
+.toolResultRow:first-child {
+  border-top: 0;
+}
+
+.toolResultRow dd {
+  color: var(--eunomia-color-text-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* A tool result's bar chart: one series in the chart token, recessive baseline, text in text tokens. */
+.barChart {
+  margin: 4px 0 10px;
+}
+
+.barChartSvg {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  overflow: visible;
+}
+
+.barChartBaseline {
+  stroke: var(--eunomia-color-border-strong);
+  stroke-width: 1;
+}
+
+.barChartHit {
+  fill: transparent;
+}
+
+.barChartMark {
+  fill: var(--eunomia-color-chart-bar);
+}
+
+.barChartMarkAlt {
+  fill: var(--eunomia-color-chart-bar-alt);
+}
+
+/* Two series: a legend above the plot; the swatch carries the colour, the name stays in text ink. */
+.barChartLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  color: var(--eunomia-color-text-muted);
+  font-size: 11.5px;
+}
+
+.barChartLegend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.barChartSwatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.barChartSwatch.barChartMark {
+  background: var(--eunomia-color-chart-bar);
+}
+
+.barChartSwatch.barChartMarkAlt {
+  background: var(--eunomia-color-chart-bar-alt);
+}
+
+/* Side by side: the customer's account next to a product of the same type a bank lists. */
+.toolResultTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.toolResultTable th,
+.toolResultTable td {
+  padding: 8px 8px 8px 0;
+  border-top: 1px solid var(--eunomia-color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.toolResultTable thead th {
+  border-top: 0;
+  color: var(--eunomia-color-text-muted);
+  font-weight: 600;
+}
+
+.toolResultTable tbody th {
+  color: var(--eunomia-color-text-muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.toolResultTable td {
+  color: var(--eunomia-color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.barChartValue,
+.barChartLabel {
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+}
+
+.barChartValue {
+  fill: var(--eunomia-color-text-primary);
+  font-weight: 600;
+  opacity: 0;
+}
+
+.barChartLabel {
+  fill: var(--eunomia-color-text-muted);
+}
+
+.barChartBar {
+  outline: none;
+}
+
+.barChartBarLabelled .barChartValue,
+.barChartBar:hover .barChartValue,
+.barChartBar:focus-visible .barChartValue {
+  opacity: 1;
+}
+
+.barChartBar:focus-visible .barChartMark {
+  stroke: var(--eunomia-color-focus-ring);
+  stroke-width: 2;
+}
+
+.barChartCaption {
+  margin-top: 2px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 11.5px;
+}
+
+/* The card's source line (roadmap item 3): quiet, after the figures it explains. */
+.toolResultSource {
+  margin-top: 6px;
+  border-top: 1px solid var(--eunomia-color-border);
+  padding: 8px 0 4px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 11.5px;
+}
+
+.toolResultSource p {
+  margin: 0 0 2px;
+}
+
+/* Thumbs up / down under a reply: quiet until chosen; the chosen one is filled. */
+.feedbackArea {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.feedbackGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.feedbackReasons {
+  display: grid;
+  gap: 6px;
+}
+
+.feedbackPrompt {
+  color: var(--eunomia-color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Follow-ups under a reply: smaller than the composer suggestions, and spaced off the card. */
+.messageCard .hintRow {
+  margin-top: 14px;
+}
+
+.messageFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 16px;
+  margin-top: 16px;
+  border-top: 1px solid var(--eunomia-color-border);
+  padding-top: 9px;
+}
+
+.explanationCard {
+  display: grid;
+  /* Never narrower than its own title: below 180px it moves to a line of its own. */
+  flex: 1 1 180px;
+  min-width: 0;
+  gap: 6px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.explanationCard p {
+  margin: 0;
+}
+
+.explanationTitle {
+  color: var(--eunomia-color-text-primary);
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.evidenceList {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 16px;
+}
+
+/* A quiet text action: always available, never louder than the answer. */
+.challengeButton {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.workingStatus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  color: var(--eunomia-color-text-muted);
+  font-size: 11px;
+}
+
+.typingDots {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.typingDots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--eunomia-color-text-muted);
+  animation: status-pulse 1.2s ease-in-out infinite;
+}
+
+.typingDots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.typingDots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.composerDock {
+  position: sticky;
+  bottom: 0;
+  margin-top: 12px;
+  padding: 12px 0 4px;
+  background: linear-gradient(to top, var(--eunomia-color-surface) 75%, transparent);
+}
+
+.composerForm {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+}
+
+.composerShell {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  border: 1px solid var(--eunomia-color-border-strong);
+  border-radius: var(--eunomia-radius-control);
+  padding: 8px 8px 8px 18px;
+  background: var(--eunomia-color-surface);
+  /*
+   * Raised above the page (owner ask 2026-11-04): a light top edge, a close
+   * shadow and a wide soft one, so the place to type is obvious at a glance.
+   */
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 60%, transparent),
+    0 2px 4px var(--eunomia-color-shadow),
+    0 10px 28px var(--eunomia-color-shadow);
+  transform: translateY(-1px);
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease;
+}
+
+/* Typing lifts it a little further; the accent ring stays, so keyboard focus is always visible. */
+.composerShell:focus-within {
+  border-color: var(--eunomia-color-accent);
+  box-shadow:
+    0 0 0 1px var(--eunomia-color-accent),
+    inset 0 1px 0 color-mix(in srgb, white 60%, transparent),
+    0 4px 8px var(--eunomia-color-shadow),
+    0 14px 34px var(--eunomia-color-shadow);
+  transform: translateY(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composerShell,
+  .composerShell:focus-within {
+    transform: none;
+  }
+}
+
+.composerTextarea {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  max-height: 200px;
+  resize: none;
+  border: 0;
+  padding: 8px 0;
+  background: transparent;
+  color: var(--eunomia-color-text-primary);
+  font: inherit;
+  font-size: 15.5px;
+  line-height: 1.5;
+  outline: none;
+}
+
+.composerTextarea::placeholder {
+  color: var(--eunomia-color-text-subtle);
+}
+
+.primaryButton {
+  display: grid;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid var(--eunomia-color-accent);
+  border-radius: 50%;
+  padding: 0;
+  background: var(--eunomia-color-accent);
+  color: var(--eunomia-color-accent-text);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.primaryButton:hover:not(:disabled) {
+  border-color: var(--eunomia-color-accent-strong);
+  background: var(--eunomia-color-accent-strong);
+}
+
+.primaryButton:disabled {
+  border-color: var(--eunomia-color-border);
+  background: var(--eunomia-color-surface-muted);
+  color: var(--eunomia-color-text-subtle);
+  cursor: not-allowed;
+}
+
+.errorText {
+  margin: 12px 0 0;
+  border-left: 3px solid var(--eunomia-color-danger);
+  padding: 8px 10px;
+  background: var(--eunomia-color-danger-soft);
+  color: var(--eunomia-color-danger-text);
+  font-size: 12px;
+}
+
+.eventsPanel {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100svh - 32px);
+  overflow-y: auto;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-card);
+  padding: 18px;
+  background: var(--eunomia-color-surface);
+}
+
+.eventsDisclosure > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.eventsDisclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.eventsDisclosure > summary:focus-visible {
+  border-radius: var(--eunomia-radius-control);
+  outline: 3px solid var(--eunomia-color-focus-ring);
+  outline-offset: 4px;
+}
+
+.disclosureToggle {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: 50%;
+}
+
+.eventsDisclosure > summary:hover .disclosureToggle {
+  border-color: var(--eunomia-color-accent);
+  background: var(--eunomia-color-accent-soft);
+}
+
+.disclosureChevron {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-right: 1.5px solid var(--eunomia-color-text-muted);
+  border-bottom: 1.5px solid var(--eunomia-color-text-muted);
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 140ms ease;
+}
+
+.eventsDisclosure[open] .disclosureChevron {
+  transform: rotate(225deg) translate(-2px, -1px);
+}
+
+.eventsBody {
+  padding-top: 2px;
+}
+
+.eventsTitle {
+  font-size: 17px;
+}
+
+.eventsStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-pill);
+  padding: 5px 8px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.connectionDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--eunomia-color-text-subtle);
+}
+
+.eventsStatus[data-status="connected"] .connectionDot {
+  background: var(--eunomia-color-success);
+}
+
+.eventsStatus[data-status="retrying"] .connectionDot,
+.eventsStatus[data-status="waiting"] .connectionDot {
+  background: var(--eunomia-color-warning);
+}
+
+.eventsStatus[data-status="auth-failed"] .connectionDot {
+  background: var(--eunomia-color-danger);
+}
+
+.eventsFeedTitle {
+  margin: 21px 0 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.eventsSubtitle,
+.eventsEmptyState {
+  margin: -2px 0 10px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.progressList,
+.eventList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.progressCard {
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-control);
+  padding: 10px;
+  background: var(--eunomia-color-surface-raised);
+  animation: message-arrive 220ms ease-out both;
+}
+
+.progressCard > small {
+  display: block;
+  margin-top: 4px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.progressCard .progressQuery {
+  margin: 0;
+  color: var(--eunomia-color-text-primary);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.stepRail {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stepItem {
+  border-left: 2px solid var(--eunomia-color-border-strong);
+  padding-left: 7px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.stepItem[data-state="done"] {
+  border-left-color: var(--eunomia-color-success);
+  color: var(--eunomia-color-success-text);
+}
+
+.stepItem[data-state="blocked"],
+.stepItem[data-state="error"] {
+  border-left-color: var(--eunomia-color-danger);
+  color: var(--eunomia-color-danger-text);
+}
+
+.stepItem[data-state="awaiting"] {
+  border-left-color: var(--eunomia-color-warning);
+  color: var(--eunomia-color-warning-text);
+}
+
+.stepItem[data-state="skipped"] {
+  border-left-color: var(--eunomia-color-border);
+}
+
+.timeline {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--eunomia-color-border);
+}
+
+.timelineChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.chip {
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-pill);
+  padding: 1px 8px;
+  background: var(--eunomia-color-surface-raised);
+  color: var(--eunomia-color-text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.chip[data-tone="live"] {
+  border-color: var(--eunomia-color-success);
+  background: var(--eunomia-color-success-soft);
+  color: var(--eunomia-color-success-text);
+  font-weight: 650;
+}
+
+.timelineHeading {
+  margin: 10px 0 4px;
+  color: var(--eunomia-color-text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.timelineNote {
+  margin: 4px 0 0;
+  color: var(--eunomia-color-text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.waterfall,
+.llmList {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.waterfallRow {
+  display: grid;
+  grid-template-columns: minmax(0, 9.5em) 1fr 4.6em;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--eunomia-color-success-text);
+}
+
+.waterfallRow[data-status="skipped"] {
+  color: var(--eunomia-color-text-subtle);
+}
+
+.waterfallRow[data-status="blocked"] {
+  color: var(--eunomia-color-danger-text);
+}
+
+.waterfallLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.waterfallTrack {
+  height: 7px;
+  border-radius: var(--eunomia-radius-pill);
+  background: var(--eunomia-color-surface-muted);
+  overflow: hidden;
+}
+
+.waterfallBar {
+  display: block;
+  height: 100%;
+  border-radius: var(--eunomia-radius-pill);
+  background: var(--eunomia-color-success);
+}
+
+.waterfallRow[data-status="blocked"] .waterfallBar {
+  background: var(--eunomia-color-danger);
+}
+
+.waterfallValue {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.llmCall {
+  display: grid;
+  gap: 1px;
+  border-left: 3px solid var(--eunomia-color-success);
+  border-radius: var(--eunomia-radius-small);
+  padding: 4px 8px;
+  background: var(--eunomia-color-surface-raised);
+  font-size: 11px;
+  color: var(--eunomia-color-text-muted);
+}
+
+.llmCall[data-status="error"] {
+  border-left-color: var(--eunomia-color-danger);
+  color: var(--eunomia-color-danger-text);
+}
+
+.llmCall strong {
+  color: var(--eunomia-color-text-primary);
+  font-size: 11.5px;
+}
+
+.eventItem {
+  border-left: 2px solid var(--eunomia-color-border-strong);
+  padding: 2px 0 8px 9px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  animation: message-arrive 220ms ease-out both;
+}
+
+.eventLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.eventType {
+  border-radius: var(--eunomia-radius-pill);
+  padding: 0 7px;
+  background: var(--eunomia-color-accent-soft);
+  color: var(--eunomia-color-accent-soft-text);
+  font-family: var(--eunomia-font-mono);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.eventTime {
+  color: var(--eunomia-color-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.eventMetaText {
+  display: block;
+  margin-top: 5px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.traceExportRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.traceExportError {
+  display: block;
+  margin-top: 5px;
+  color: var(--eunomia-color-danger-text);
+  font-size: 12px;
+}
+
+.traceExportDetails {
+  margin-top: 6px;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-small);
+  padding: 7px;
+  background: var(--eunomia-color-surface-raised);
+}
+
+.traceExportDetails summary {
+  color: var(--eunomia-color-text-primary);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.traceExportDownload {
+  display: inline-block;
+  margin-top: 7px;
+  color: var(--eunomia-color-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.traceExportPayload {
+  max-height: 220px;
+  overflow: auto;
+  margin: 8px 0 0;
+  border-radius: var(--eunomia-radius-small);
+  padding: 9px;
+  background: var(--eunomia-color-code-surface);
+  color: var(--eunomia-color-code-text);
+  font-family: var(--eunomia-font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+@keyframes message-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes status-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (max-width: 1080px) {
+  .layoutGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .eventsPanel {
+    position: static;
+    max-height: none;
+  }
+
+  .threadRoot {
+    max-height: 65svh;
+  }
+}
+
+@media (max-width: 700px) {
+  .shell {
+    padding: 14px;
+  }
+
+  .headerBar {
+    align-items: flex-start;
+  }
+
+  .brandLockup {
+    gap: 10px;
+  }
+
+  .brandMark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .headerActions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .accessSummaryLabel {
+    display: none;
+  }
+
+  .modelPill {
+    min-height: 28px;
+    font-size: 11px;
+  }
+
+  .accessSummary {
+    min-height: 34px;
+  }
+
+  .accessTokenPreview {
+    max-width: 92px;
+  }
+
+  .threadRoot {
+    min-height: 350px;
+    max-height: 62svh;
+  }
+
+  .messageCard {
+    max-width: 96%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .messageCard,
+  .progressCard,
+  .eventItem {
+    animation: none;
+  }
+
+  .workingStatus::before {
+    animation: none;
+  }
+
+  .primaryButton,
+  .disclosureChevron,
+  .guideMenuItem {
+    transition: none;
+  }
+
+  .threadViewport {
+    scroll-behavior: auto;
+  }
+}
+
+/*
+ * On desktop the whole app fits the window: the header and three columns share
+ * the viewport height, the thread scrolls inside the chat card, and the shell
+ * keeps a bottom margin so the composer is never flush with the window edge.
+ */
+@media (min-width: 1081px) {
+  .shell {
+    display: flex;
+    height: 100svh;
+    flex-direction: column;
+    padding-bottom: clamp(20px, 3vw, 36px);
+  }
+
+  /* The customer view's single column fills the height the same way, so its header and input stay put too. */
+  .layoutGrid,
+  .layoutSingle {
+    min-height: 0;
+    flex: 1;
+    align-items: stretch;
+  }
+
+  .layoutGrid > *,
+  .layoutSingle > * {
+    min-height: 0;
+  }
+
+  .eventsPanel {
+    overflow-y: auto;
+  }
+
+  .chatColumn {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .conversationSection {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .threadRoot {
+    min-height: 0;
+    height: auto;
+    flex: 1;
+  }
+}
+
+/*
+ * Consent card: the customer gives consent here, with a ticked box and a
+ * chosen risk profile. Same frame as the tool-result card, so it reads as part
+ * of the answer, with one clear primary action.
+ */
+.consentCard {
+  margin-top: 16px;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-card);
+  padding: 14px 16px;
+  background: var(--eunomia-color-surface-raised);
+  display: grid;
+  gap: 12px;
+}
+
+.consentStatement {
+  margin: 0;
+  color: var(--eunomia-color-text-primary);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.consentProfiles {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.consentProfiles legend {
+  margin-bottom: 6px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.consentOption {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--eunomia-color-text-primary);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.consentOption input {
+  margin-top: 3px;
+  accent-color: var(--eunomia-color-accent);
+}
+
+.consentOption span {
+  display: grid;
+  gap: 1px;
+}
+
+.consentOption small {
+  color: var(--eunomia-color-text-muted);
+  font-size: 12px;
+}
+
+.consentAgree {
+  padding-top: 10px;
+  border-top: 1px solid var(--eunomia-color-border);
+  font-weight: 600;
+}
+
+.consentFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.consentVersion {
+  color: var(--eunomia-color-text-subtle);
+  font-size: 11px;
+}
+
+/* Offered only when the API says trying again can help (error catalogue `retryable`). */
+.retryButton {
+  justify-self: start;
+  margin: 4px 0 8px;
+}
+
+/* The observability card of the turn selected on the rail (or here). */
+.progressCard[data-selected="true"] {
+  border-color: var(--eunomia-color-accent);
+  box-shadow: 0 0 0 1px var(--eunomia-color-accent);
+}
+
+.progressCardSelect {
+  float: right;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--eunomia-color-accent);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/*
+ * The goal card reuses the consent card's frame and options; these add the
+ * text fields, the problem list, the header button and its pop-out.
+ */
+.goalField {
+  display: grid;
+  gap: 4px;
+  color: var(--eunomia-color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.goalField input,
+.goalField select {
+  min-height: 34px;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-control);
+  /* Longhands only: the caret and the room for it come from @eunomia/design-tokens/controls.css. */
+  padding-block: 4px;
+  padding-inline-start: 10px;
+  background-color: var(--eunomia-color-surface);
+  color: var(--eunomia-color-text-primary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 400;
+}
+
+.goalField input {
+  padding-inline-end: 10px;
+}
+
+.goalFieldRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.goalProblems {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--eunomia-color-danger-text);
+  font-size: 13px;
+}
+
+/* Until a goal is saved the header button is the accent colour: Eunomia asks first. */
+.goalButtonAsk {
+  border-color: var(--eunomia-color-accent);
+  background: var(--eunomia-color-accent-soft);
+  color: var(--eunomia-color-accent-soft-text);
+  font-weight: 600;
+}
+
+/* Wider than the other header menus, and scrolls rather than run off a short screen. */
+.goalPanel {
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+
+.goalPanel .consentCard {
+  margin-top: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.goalSaved {
+  display: grid;
+  gap: 12px;
+}
+
+.goalStripActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.goalStripActions button {
+  border: 0;
+  padding: 2px 4px;
+  background: transparent;
+  color: var(--eunomia-color-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/*
+ * The Scenario Player: a left sidebar over the page (developer view only),
+ * so opening it never squeezes the chat; it scrolls on its own.
+ */
+.scenarioPlayer {
+  position: fixed;
+  z-index: 6;
+  top: 16px;
+  bottom: 16px;
+  left: 16px;
+  width: min(400px, calc(100vw - 32px));
+  overflow-y: auto;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-card);
+  padding: 14px 16px;
+  background: var(--eunomia-color-surface);
+  box-shadow: 0 12px 32px var(--eunomia-color-shadow);
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.scenarioPlayer[hidden] {
+  display: none;
+}
+
+.scenarioHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.scenarioHeader h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.scenarioHeader button {
+  border: 0;
+  background: none;
+  color: var(--eunomia-color-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.scenarioControls {
+  display: grid;
+  gap: 10px;
+}
+
+.scenarioTeams {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.scenarioActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scenarioList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.scenarioList li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--eunomia-color-border);
+  padding-top: 8px;
+  font-size: 13px;
+}
+
+.scenarioTurns {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--eunomia-color-text-primary);
+}
+
+.scenarioKind {
+  margin-left: 6px;
+  border-radius: var(--eunomia-radius-pill);
+  padding: 1px 8px;
+  background: var(--eunomia-color-surface-muted);
+  color: var(--eunomia-color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.scenarioKind[data-kind="answered"] {
+  background: var(--eunomia-color-success-soft);
+  color: var(--eunomia-color-success-text);
+}
+
+.scenarioKind[data-kind="not_understood"],
+.scenarioKind[data-kind="failed"] {
+  background: var(--eunomia-color-danger-soft);
+  color: var(--eunomia-color-danger-text);
+}
+
+.scenarioKind[data-kind="declined"],
+.scenarioKind[data-kind="blocked"],
+.scenarioKind[data-kind="handed_to_person"],
+.scenarioKind[data-kind="waits_for_consent_or_review"] {
+  background: var(--eunomia-color-warning-soft);
+  color: var(--eunomia-color-warning-text);
+}
+
+/* A played turn's label (roadmap 15a): closed until opened, so a long list stays readable. */
+.scenarioLabel {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.scenarioLabel > summary {
+  cursor: pointer;
+  color: var(--eunomia-color-text-muted);
+}
+
+.scenarioLabel[open] {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--eunomia-radius-control);
+  background: var(--eunomia-color-surface-muted);
+}
+
+/* A real sidebar on a wide screen: the page moves right, so the chat stays in view while playing. */
+@media (min-width: 1200px) {
+  .shell[data-player-open] {
+    padding-left: 432px;
+  }
+}
+
+.scenarioTab {
+  position: fixed;
+  z-index: 5;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  rotate: 180deg;
+  border: 1px solid var(--eunomia-color-border);
+  /* Rotated half a turn so it reads bottom to top: its flat side, against the edge, is the right side here. */
+  border-right: 0;
+  border-radius: var(--eunomia-radius-control) 0 0 var(--eunomia-radius-control);
+  padding: 12px 6px;
+  background: var(--eunomia-color-surface);
+  color: var(--eunomia-color-text-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.scenarioTab[hidden] {
+  display: none;
+}
+
+/* An implicit goal suggestion under a reply: a quiet question, never louder than the answer. */
+.goalSuggestion {
+  margin-top: 12px;
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-card);
+  padding: 8px 12px;
+  background: var(--eunomia-color-accent-soft);
+  color: var(--eunomia-color-accent-soft-text);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: 13.5px;
+}
+
+.goalSuggestion p {
+  margin: 0;
+}
+
+/* The customer record in the observability pane (developer view). */
+.recordDisclosure {
+  margin-top: 14px;
+}
+
+.recordBody {
+  margin-top: 6px;
+  line-height: 1.45;
+}
+
+.recordHeading {
+  margin: 12px 0 6px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.recordList,
+.recordTurns {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.recordList li[data-current="true"] {
+  font-weight: 600;
+}
+
+.recordList summary {
+  cursor: pointer;
+}
+
+.recordTurns {
+  margin-top: 6px;
+}
+
+.recordTurns p {
+  margin: 0;
+}

@@ -1,0 +1,31 @@
+{
+  "_note": "Fictional council tax accounts for Brookfield's test residents, served by the local records server (apps/api/src/dev/records-server.ts) in development and tests only. Bands match residents.json. Out-of-area residents have none: the out-of-area rule answers them first.",
+  "tool": "getCouncilTaxBalance",
+  "path": "/v1/council-tax/balance",
+  "customers": {
+    "customer-001": {
+      "band": "C",
+      "balance": { "currency": "GBP", "minorUnits": 84250 },
+      "nextInstalmentAmount": { "currency": "GBP", "minorUnits": 16850 },
+      "nextInstalmentDate": "2026-12-01"
+    },
+    "customer-002": {
+      "band": "B",
+      "balance": { "currency": "GBP", "minorUnits": 0 },
+      "nextInstalmentAmount": null,
+      "nextInstalmentDate": null
+    },
+    "customer-003": {
+      "band": "A",
+      "balance": { "currency": "GBP", "minorUnits": 61340 },
+      "nextInstalmentAmount": { "currency": "GBP", "minorUnits": 12268 },
+      "nextInstalmentDate": "2026-12-01"
+    },
+    "customer-005": {
+      "band": "E",
+      "balance": { "currency": "GBP", "minorUnits": 157420 },
+      "nextInstalmentAmount": { "currency": "GBP", "minorUnits": 22489 },
+      "nextInstalmentDate": "2026-12-15"
+    }
+  }
+}

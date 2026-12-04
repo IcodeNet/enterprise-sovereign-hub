@@ -1,0 +1,92 @@
+# Eunomia demo auth model
+
+This document explains auth in plain terms for a senior engineer who is new to AI-agent stacks.
+
+Problem
+- AI demos often hide identity and scope rules in prompt text.
+- That is unsafe and hard to reason about.
+- We need explicit, inspectable auth at HTTP boundary.
+
+Current model
+- Header: `Authorization: Bearer demo-customer-001`
+- API resolves token with a static map from env.
+- Mapping rule at the HTTP boundary: `tokenId -> { customerId, role }`.
+- Resolved identity is attached to request as:
+  - `customerId`
+  - `role` (`customer` or `reviewer`)
+- Downstream agent/tool calls use this resolved scope, not user-provided body fields.
+
+Important behavior
+- If request body includes `customerId`, API ignores it.
+- Missing/invalid token returns `401`.
+- Role controls approval actions (reviewer-only decisions).
+- Realtime SSE requires bearer header auth. Query-string token auth is not accepted.
+- Browser requests are origin-allowlisted through CORS.
+- Outside tests, API startup fails closed when token-map env config is missing or invalid.
+
+Environment variables
+
+Preferred:
+- `EUNOMIA_AUTH_TOKENS_JSON`
+- `EUNOMIA_ALLOWED_ORIGINS` (comma-separated exact `http(s)://host[:port]` origins)
+
+Compatibility alias:
+- `EUNOMIA_DEMO_TOKENS`
+
+Origin allowlist rule
+- `EUNOMIA_ALLOWED_ORIGINS` must contain origins only.
+- Paths, query strings, or hash fragments are rejected at startup.
+- Outside tests, startup fails closed when `EUNOMIA_ALLOWED_ORIGINS` is unset.
+- Test runs (`NODE_ENV=test`) use `http://localhost:3000` as a local default.
+
+Auth startup rule
+- Outside tests, API requires `EUNOMIA_AUTH_TOKENS_JSON` (or legacy `EUNOMIA_DEMO_TOKENS`).
+- Missing/invalid token-map config stops startup (fail closed).
+- Demo-token fallback is allowed only in tests (`NODE_ENV=test`).
+
+Both use this JSON shape:
+
+```json
+{
+  "demo-customer-001": { "customerId": "customer-001", "role": "customer" },
+  "demo-reviewer-001": { "customerId": "reviewer-001", "role": "reviewer" }
+}
+```
+
+Web app default token
+- `NEXT_PUBLIC_EUNOMIA_BEARER_TOKEN`
+- Legacy alias: `NEXT_PUBLIC_EUNOMIA_DEMO_TOKEN`
+
+Why this is good for learning
+- Identity is visible in one place.
+- Scope derivation is deterministic.
+- Security boundary is clear before adding model complexity.
+
+What this is NOT
+- Not OAuth 2.0
+- Not OpenID Connect
+- Not JWT signature verification
+
+Not present in this demo
+1) Signed JWT validation (JWKS).
+2) Token expiry and rotation.
+3) Tenant and capability claims.
+4) Auth decision audit logs.
+5) Per-identity and per-channel rate limits.
+
+Quick smoke check
+
+```sh
+curl -sS -X POST http://localhost:8787/v1/chat \
+  -H "Authorization: Bearer demo-customer-001" \
+  -H "Content-Type: application/json" \
+  -d '{"message":"what is my balance"}'
+```
+
+Expected
+- HTTP 200 with assistant reply.
+
+If you get 401
+- Verify token exists in `EUNOMIA_AUTH_TOKENS_JSON`.
+- If you are testing from the web app, verify `NEXT_PUBLIC_EUNOMIA_BEARER_TOKEN` matches a token key in `EUNOMIA_AUTH_TOKENS_JSON`.
+- Restart API after env changes.

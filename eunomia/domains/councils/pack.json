@@ -1,0 +1,155 @@
+{
+  "domain": "councils",
+  "_note": "The councils domain pack (roadmap 15, M8): an FAQ-first assistant for residents. No savings intent or tool runs here; a question outside the pack goes to the platform's own FAQ, which answers it or says it cannot and offers a person. Council tools (council tax account, bin day by address, planning status) come later.",
+  "intents": ["about", "advice", "faq", "record", "write", "unknown"],
+  "fallbackIntent": "faq",
+  "router": "councils",
+  "_routerNote": "The council's own router adapter (fix 5, apps/api/src/domain/routers/councils.ts): greetings and questions about the assistant go to about, a request for a personal decision gets the floor's advice decline, and everything else goes to the FAQ, or to a record tool by its phrases, as before.",
+  "features": {
+    "goals": false,
+    "suggestions": "starters"
+  },
+  "records": {
+    "_note": "The resident's own records, read from the council's systems (docs/platform-tools.md). Each platform binds a tool to its endpoint in clients/<id>/tools.json; an unbound tool is never offered and its questions go to the FAQ. The reply wording is a draft for the owner.",
+    "getCouncilTaxBalance": {
+      "title": "Your council tax account",
+      "source": "Council tax records",
+      "match": [
+        "\\bcouncil tax\\b.*\\b(balance|owe|owing|outstanding|left to pay|still to pay|next (payment|instalment))\\b",
+        "\\b(balance|owe|owing|outstanding|left to pay|still to pay|next (payment|instalment))\\b.*\\bcouncil tax\\b",
+        "\\bnext\\b.*\\bcouncil tax\\b.*\\b(payment|instalment)\\b"
+      ],
+      "fields": {
+        "band": { "type": "text", "label": "Band" },
+        "balance": { "type": "money", "label": "Left to pay this year" },
+        "nextInstalmentAmount": { "type": "money", "label": "Next instalment", "optional": true },
+        "nextInstalmentDate": { "type": "date", "label": "Next instalment due", "optional": true }
+      },
+      "reply": [
+        { "text": "You have {balance} left to pay on your council tax this year (band {band})." },
+        { "text": "Your next instalment of {nextInstalmentAmount} is due on {nextInstalmentDate}." }
+      ],
+      "notes": [
+        "As the council's records show it today; a payment made in the last few days may not show yet."
+      ]
+    },
+    "getBinDay": {
+      "_note": "The council's system finds the resident's address from its own record: we send the customer id only, never an address. The phrases leave missed or reported collections to the FAQ.",
+      "title": "Your bin collections",
+      "source": "Waste collection rounds",
+      "match": [
+        "^(?!.*\\b(missed|miss|report|reported|wasn'?t|was not|didn'?t|not emptied)\\b).*\\b(which|what) day\\b.*\\bbins?\\b",
+        "^(?!.*\\b(missed|miss|report|reported|wasn'?t|was not|didn'?t|not emptied)\\b).*\\bwhen\\b.*\\b(bins?|rubbish|recycling)\\b.*\\b(collected|collection|emptied|picked up|due)\\b",
+        "^(?!.*\\b(missed|miss|report|reported|wasn'?t|was not|didn'?t|not emptied)\\b).*\\b(my bin day|next (bin|rubbish|recycling) collection)\\b"
+      ],
+      "fields": {
+        "collectionDay": { "type": "text", "label": "Collection day" },
+        "nextCollectionBins": { "type": "text", "label": "Next collection" },
+        "nextCollectionDate": { "type": "date", "label": "Next collection date" }
+      },
+      "reply": [
+        { "text": "Your bins are collected every {collectionDay}." },
+        { "text": "The next collection is {nextCollectionBins} on {nextCollectionDate}." }
+      ],
+      "notes": ["For the address on the council's records; a bank holiday can move a collection."]
+    }
+  },
+  "dataReads": {
+    "_note": "What the council's own system sends for a write's card (docs/platform-tools.md, Writes): the resident's recent collections, each with the last day the council takes a report of it as missed. Bound in clients/<id>/tools.json with reportMissedBin; no sample data stands in for it.",
+    "reads": ["listRecentCollections"]
+  },
+  "writes": {
+    "_note": "Changes the council's own system makes for the resident (docs/platform-tools.md, Writes): the resident confirms each on a card, and nothing is sent before. Bound in clients/<id>/tools.json with listRecentCollections, so the card shows the council's own collections for the resident, each with the last day the council takes a report of it (owner, 2026-11-28: the council's system sets that day, never us). The phrases ask for the report itself; a question about it (how, when, what if) still goes to the FAQ. The wording is a draft for the owner.",
+    "reportMissedBin": {
+      "title": "Report a missed bin",
+      "match": [
+        "^(?!.*\\b(how|what|when|why|which|where|should|can i|could i|do i|does|if|is it|will|happens)\\b).*\\b(bins?|recycling|rubbish|waste|collection)\\b.*\\b(wasn'?t|was not|weren'?t|were not|hasn'?t been|has not been|haven'?t been|have not been|never|didn'?t get|did not get|not)\\b.*\\b(collected|emptied|picked up)\\b",
+        "^(?!.*\\b(how|what|when|why|which|where|should|can i|could i|do i|does|if|is it|will|happens)\\b).*\\b(report|reporting|log)\\b.*\\bmissed\\b.*\\b(bins?|recycling|rubbish|waste|collection)\\b",
+        "^(?!.*\\b(how|what|when|why|which|where|should|can i|could i|do i|does|if|is it|will|happens)\\b).*\\bmissed (my |our |the )?(bins?|recycling|rubbish|waste|collection)\\b",
+        "^(?!.*\\b(how|what|when|why|which|where|should|can i|could i|do i|does|if|is it|will|happens)\\b).*\\b(bins?|recycling|rubbish|waste|collection)\\b.*\\bw(as|ere) (missed|skipped)\\b"
+      ],
+      "offer": "Choose the collection that was missed and press Report missed bin. Nothing is sent to the council until you do.",
+      "legend": "Collection",
+      "option": "Due on {date}. You can report it until {reportableUntil}.",
+      "confirmLabel": "Report missed bin",
+      "notUndoable": "Once a missed bin is reported, the report can't be withdrawn here.",
+      "none": "There's no collection of yours that can still be reported as missed. The council takes a report only for a short time after collection day.",
+      "done": "Your missed {bins} collection from {date} has been reported. Reference {reference}.",
+      "refused": "The missed {bins} collection from {date} was not reported. The reason given: {reason}",
+      "unconfirmed": "We could not confirm that the missed {bins} collection from {date} was reported. Please check with the council before trying again."
+    }
+  },
+  "questions": {
+    "_note": "The Scenario Player's question sets for this domain, from the repository root.",
+    "folders": ["domains/councils/questions"]
+  },
+  "profile": {
+    "_note": "What matters for a council is the address and which council it falls under (owner, 2026-11-08). {field} comes from the person's row, or the instance's placeholders; a part with when/unless shows only if that field is true/false.",
+    "file": "residents.json",
+    "label": "Resident profile",
+    "line": [
+      { "text": "{address}, {postcode}" },
+      { "text": "{councilArea} area", "when": "inArea" },
+      { "text": "Band {councilTaxBand}", "when": "inArea" },
+      { "text": "not {area} ({councilArea} area)", "unless": "inArea" }
+    ],
+    "detail": [
+      { "text": "{address}, {postcode}." },
+      { "text": "{councilArea} area, council tax band {councilTaxBand}.", "when": "inArea" },
+      { "text": "Outside {area}: this property is in the {councilArea} area.", "unless": "inArea" }
+    ],
+    "outOfScopeReply": [
+      {
+        "text": "Our records show your property is in the {councilArea} area, which {council} does not cover. Please contact the council for the {councilArea} area: they can help with council tax, bins, planning and anything else about your home. If that is not where you live, call us on {phone}.",
+        "unless": "inArea"
+      }
+    ]
+  },
+  "floor": {
+    "_note": "The safety floor's replies (fix 2), in this domain's own words; there is no core default. A pack without a crisis signpost does not load: someone in danger must never be given another country's numbers, or none.",
+    "adviceDecline": "I can't decide what's best for your situation, because I don't know your full circumstances. For advice on your case, please speak to someone at the council. I can still give you the facts: what services there are, who can apply, and how to apply.",
+    "crisisSignpost": "You can talk to Samaritans for free at any time on 116 123. If you are in danger right now, please call 999.",
+    "safeHints": [
+      { "id": "hint-safe-council-tax-pay", "question": "How do I pay my council tax?" },
+      { "id": "hint-safe-contact", "question": "How do I contact the council?" }
+    ],
+    "adviceHints": [
+      { "id": "hint-advice-council-tax-pay", "question": "How do I pay my council tax?" },
+      { "id": "hint-advice-planning", "question": "Do I need planning permission for a shed?" },
+      { "id": "hint-advice-contact", "question": "How do I contact the council?" }
+    ]
+  },
+  "locale": {
+    "_note": "UK councils: pounds, UK English and UK time. A platform may override any part in clients/<id>/instance.json, under locale.",
+    "language": "en-GB",
+    "currency": "GBP",
+    "timeZone": "Europe/London"
+  },
+  "defaults": {
+    "_note": "Wording every platform in this domain starts with; a platform overrides any of it in clients/<id>/instance.json, under branding.",
+    "role": "the residents' assistant",
+    "platformName": "your council",
+    "canDo": [
+      "answer questions about council tax: paying, discounts and missed payments",
+      "tell you how bin collections and recycling work",
+      "explain how to check a planning application and when permission is needed",
+      "tell you how to contact the council",
+      "tell you what is left to pay on your council tax and when your bins are collected, where the council has connected its records"
+    ],
+    "wontDo": [
+      "change your council tax account or take a payment",
+      "make decisions on applications, which only the council's officers can",
+      "give legal advice"
+    ],
+    "helpWith": "council tax, bins and recycling, planning, or contacting the council",
+    "askAbout": "council tax, bins and recycling, or planning",
+    "eyebrow": "Residents' assistant",
+    "tagline": "Your council, answered.",
+    "welcome": "Ask me about council tax, bins and recycling, planning, or how to reach the council.",
+    "starterQuestions": [
+      "When is my bin collected?",
+      "How do I pay my council tax?",
+      "How do I contact the council?"
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "_note": "The core's three built-in passages, used only where a domain allows them (features.builtinFaq, savings only) and the installation has no corpus of its own.",
+  "faqs": [
+    {
+      "faqId": "faq-fscs-1",
+      "title": "What is depositor protection?",
+      "body": "Eligible deposits are protected up to a scheme limit per banking group, per customer."
+    },
+    {
+      "faqId": "faq-maturity-1",
+      "title": "What happens when a fixed-term saver matures?",
+      "body": "On maturity, funds move to a linked easy-access account unless you choose a new term in advance."
+    },
+    {
+      "faqId": "faq-notice-1",
+      "title": "How does a notice account work?",
+      "body": "You must give the stated notice period (for example 90 days) before a withdrawal is released without a reduced-rate penalty."
+    }
+  ]
+}

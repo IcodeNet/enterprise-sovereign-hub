@@ -1,0 +1,8 @@
+*.jsonl
+!.gitignore
+# Datasets are versioned inputs to the evals; only run logs and event streams stay local.
+!datasets/
+!datasets/*.jsonl
+# Question sets for the Scenario Player and the coverage run, anonymised (2026-11-04).
+!questions/
+!questions/*.jsonl

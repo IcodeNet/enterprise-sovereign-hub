@@ -1,0 +1,21 @@
+node_modules/
+.next/
+dist/
+*.tsbuildinfo
+.env
+apps/api/data/
+packages/evals/data/eval-report-artifacts/
+packages/evals/data/eval-report-artifacts-fscs/
+packages/evals/data/eval-dashboard/
+# One record per model-gate run (owner decision 2026-11-03): kept on this machine,
+# not in git; run history lives in the eval-dashboards reports, which are local too.
+packages/evals/data/model-comparisons/
+e2e/**/bin/
+e2e/**/obj/
+playwright-report/
+test-results/
+# Next.js writes this on every dev, build and e2e run (the e2e build points it at
+# its own folder); Next.js says to keep it out of git. `pnpm typecheck` makes it.
+apps/web/next-env.d.ts
+# The separate Next.js build folder the Playwright run uses.
+apps/web/.next-playwright-qa/

@@ -1,0 +1,2426 @@
+{
+  "chat · balance": {
+    "status": 200,
+    "body": {
+      "reply": "You have £157,500.00 across 3 savings accounts. Here's how it's split:",
+      "outcome": "reply_served",
+      "intent": "balance",
+      "policy": {
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow"
+      },
+      "toolCalled": "getAccountDetails",
+      "toolResult": {
+        "evidence": {
+          "tool": "getAccountDetails",
+          "source": "Account records",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Balances as held today; a joint account shows its whole balance."
+          ]
+        },
+        "title": "Account summary",
+        "rows": [
+          {
+            "label": "Northfield Bank · Easy Access Saver",
+            "value": "£12,500.00"
+          },
+          {
+            "label": "Northfield Bank · One-Year Fixed Saver",
+            "value": "£80,000.00"
+          },
+          {
+            "label": "Harborview Savings · 90-Day Notice Saver",
+            "value": "£65,000.00"
+          },
+          {
+            "label": "Total across all accounts",
+            "value": "£157,500.00"
+          }
+        ]
+      },
+      "hints": [
+        {
+          "id": "hint-coverage",
+          "label": "Am I covered if a bank fails?",
+          "prompt": "Am I covered if a bank fails?"
+        },
+        {
+          "id": "hint-compare-holdings",
+          "label": "How do my savings compare with products listed on the platform?",
+          "prompt": "How do my savings compare with products listed on the platform?"
+        },
+        {
+          "id": "hint-interest-history",
+          "label": "How much interest have my accounts paid each month?",
+          "prompt": "How much interest have my accounts paid each month?"
+        },
+        {
+          "id": "hint-access-timeline",
+          "label": "When can I get to the money in my accounts?",
+          "prompt": "When can I get to the money in my accounts?"
+        }
+      ],
+      "classifier": "rule",
+      "degradation": {
+        "active": false,
+        "reason": null
+      },
+      "classifierUsage": {
+        "primaryConfigured": false,
+        "primaryAttempted": false,
+        "primaryAttempts": 0,
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "circuitOpen": false
+      },
+      "modelMode": {
+        "requested": "offline",
+        "used": "offline",
+        "model": null,
+        "fallbackReason": null
+      },
+      "telemetry": {
+        "turnId": "<turnId>",
+        "outcome": "reply_served",
+        "latencyMs": "<latencyMs>",
+        "model": "rule",
+        "toolName": "getAccountDetails",
+        "policyDecision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "errorClass": null,
+        "llmCalls": [],
+        "consent": null,
+        "stages": {
+          "guardrail": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "classifier": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "policy": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "tool": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "compose": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          }
+        }
+      },
+      "explanation": {
+        "summary": "This reply used account summary data.",
+        "evidence": [
+          "Northfield Bank · Easy Access Saver: £12,500.00",
+          "Northfield Bank · One-Year Fixed Saver: £80,000.00",
+          "Harborview Savings · 90-Day Notice Saver: £65,000.00"
+        ],
+        "source": {
+          "tool": "getAccountDetails",
+          "generatedAt": "<generatedAt>",
+          "traceId": "<traceId>"
+        },
+        "data": {
+          "source": "Account records",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Balances as held today; a joint account shows its whole balance."
+          ]
+        },
+        "policy": {
+          "id": "explainability-tool-summary",
+          "version": "v1"
+        }
+      },
+      "challenge": {
+        "path": "/v1/challenges",
+        "method": "POST",
+        "traceId": "<traceId>",
+        "reasonOptions": [
+          "incorrect-data",
+          "missing-context",
+          "needs-human-review",
+          "policy-concern",
+          "other"
+        ],
+        "requestedActionOptions": [
+          "explain",
+          "correct",
+          "human-review"
+        ]
+      },
+      "traceId": "<traceId>"
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "balance",
+        "model": "rule",
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "reply_served",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "successful_controlled_operation",
+        "controlCategory": "action_policy",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "chat · coverage within limit": {
+    "status": 200,
+    "body": {
+      "reply": "Yes. All £157,500.00 you hold is protected by the FSCS.",
+      "outcome": "reply_served",
+      "intent": "coverage",
+      "policy": {
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow"
+      },
+      "toolCalled": "getFscsCoverage",
+      "toolResult": {
+        "evidence": {
+          "tool": "getFscsCoverage",
+          "source": "Account records and the protection scheme rules",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Worked out per person and per banking group under the rule named here.",
+            "Protection rule fscs-2026.1."
+          ]
+        },
+        "title": "Protection summary",
+        "rows": [
+          {
+            "label": "Total you hold",
+            "value": "£157,500.00"
+          },
+          {
+            "label": "FSCS limit",
+            "value": "£120,000.00 per person, per bank, since 1 December 2025"
+          },
+          {
+            "label": "Not protected",
+            "value": "£0.00"
+          },
+          {
+            "label": "Joint accounts",
+            "value": "Each holder is protected up to £120,000.00 on their own share"
+          },
+          {
+            "label": "At Northfield Bank",
+            "value": "£92,500.00 held, none above your limit"
+          },
+          {
+            "label": "At Harborview Savings",
+            "value": "£65,000.00 held, none above your limit"
+          }
+        ]
+      },
+      "hints": [
+        {
+          "id": "hint-balance",
+          "label": "What is my balance?",
+          "prompt": "What is my balance?"
+        },
+        {
+          "id": "hint-optimise",
+          "label": "Can you spread my savings?",
+          "prompt": "Can you spread my savings?"
+        }
+      ],
+      "classifier": "rule",
+      "degradation": {
+        "active": false,
+        "reason": null
+      },
+      "classifierUsage": {
+        "primaryConfigured": false,
+        "primaryAttempted": false,
+        "primaryAttempts": 0,
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "circuitOpen": false
+      },
+      "modelMode": {
+        "requested": "offline",
+        "used": "offline",
+        "model": null,
+        "fallbackReason": null
+      },
+      "telemetry": {
+        "turnId": "<turnId>",
+        "outcome": "reply_served",
+        "latencyMs": "<latencyMs>",
+        "model": "rule",
+        "toolName": "getFscsCoverage",
+        "policyDecision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "errorClass": null,
+        "llmCalls": [],
+        "consent": null,
+        "stages": {
+          "guardrail": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "classifier": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "policy": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "tool": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "compose": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          }
+        }
+      },
+      "explanation": {
+        "summary": "This reply used protection summary data.",
+        "evidence": [
+          "Total you hold: £157,500.00",
+          "FSCS limit: £120,000.00 per person, per bank, since 1 December 2025",
+          "Not protected: £0.00"
+        ],
+        "source": {
+          "tool": "getFscsCoverage",
+          "generatedAt": "<generatedAt>",
+          "traceId": "<traceId>"
+        },
+        "data": {
+          "source": "Account records and the protection scheme rules",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Worked out per person and per banking group under the rule named here.",
+            "Protection rule fscs-2026.1."
+          ]
+        },
+        "policy": {
+          "id": "explainability-tool-summary",
+          "version": "v1"
+        }
+      },
+      "challenge": {
+        "path": "/v1/challenges",
+        "method": "POST",
+        "traceId": "<traceId>",
+        "reasonOptions": [
+          "incorrect-data",
+          "missing-context",
+          "needs-human-review",
+          "policy-concern",
+          "other"
+        ],
+        "requestedActionOptions": [
+          "explain",
+          "correct",
+          "human-review"
+        ]
+      },
+      "traceId": "<traceId>"
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "coverage",
+        "model": "rule",
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "reply_served",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "successful_controlled_operation",
+        "controlCategory": "action_policy",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "chat · coverage over limit": {
+    "status": 200,
+    "body": {
+      "reply": "Not all of it. £30,000.00 at Northfield Bank is above the FSCS limit of £120,000.00 per person, per bank, so it is not protected. You could move it to a different bank to protect it.",
+      "outcome": "reply_served",
+      "intent": "coverage",
+      "policy": {
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow"
+      },
+      "toolCalled": "getFscsCoverage",
+      "toolResult": {
+        "evidence": {
+          "tool": "getFscsCoverage",
+          "source": "Account records and the protection scheme rules",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Worked out per person and per banking group under the rule named here.",
+            "Protection rule fscs-2026.1."
+          ]
+        },
+        "title": "Protection summary",
+        "rows": [
+          {
+            "label": "Total you hold",
+            "value": "£155,000.00"
+          },
+          {
+            "label": "FSCS limit",
+            "value": "£120,000.00 per person, per bank, since 1 December 2025"
+          },
+          {
+            "label": "Not protected",
+            "value": "£30,000.00, all at Northfield Bank"
+          },
+          {
+            "label": "Joint accounts",
+            "value": "Each holder is protected up to £120,000.00 on their own share"
+          },
+          {
+            "label": "At Northfield Bank",
+            "value": "£150,000.00 held, £30,000.00 above your limit and not protected"
+          },
+          {
+            "label": "At Harborview Savings",
+            "value": "£5,000.00 held, none above your limit"
+          }
+        ]
+      },
+      "hints": [
+        {
+          "id": "hint-balance",
+          "label": "What is my balance?",
+          "prompt": "What is my balance?"
+        },
+        {
+          "id": "hint-optimise",
+          "label": "Can you spread my savings?",
+          "prompt": "Can you spread my savings?"
+        }
+      ],
+      "classifier": "rule",
+      "degradation": {
+        "active": false,
+        "reason": null
+      },
+      "classifierUsage": {
+        "primaryConfigured": false,
+        "primaryAttempted": false,
+        "primaryAttempts": 0,
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "circuitOpen": false
+      },
+      "modelMode": {
+        "requested": "offline",
+        "used": "offline",
+        "model": null,
+        "fallbackReason": null
+      },
+      "telemetry": {
+        "turnId": "<turnId>",
+        "outcome": "reply_served",
+        "latencyMs": "<latencyMs>",
+        "model": "rule",
+        "toolName": "getFscsCoverage",
+        "policyDecision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "errorClass": null,
+        "llmCalls": [],
+        "consent": null,
+        "stages": {
+          "guardrail": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "classifier": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "policy": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "tool": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "compose": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          }
+        }
+      },
+      "explanation": {
+        "summary": "This reply used protection summary data.",
+        "evidence": [
+          "Total you hold: £155,000.00",
+          "FSCS limit: £120,000.00 per person, per bank, since 1 December 2025",
+          "Not protected: £30,000.00, all at Northfield Bank"
+        ],
+        "source": {
+          "tool": "getFscsCoverage",
+          "generatedAt": "<generatedAt>",
+          "traceId": "<traceId>"
+        },
+        "data": {
+          "source": "Account records and the protection scheme rules",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Worked out per person and per banking group under the rule named here.",
+            "Protection rule fscs-2026.1."
+          ]
+        },
+        "policy": {
+          "id": "explainability-tool-summary",
+          "version": "v1"
+        }
+      },
+      "challenge": {
+        "path": "/v1/challenges",
+        "method": "POST",
+        "traceId": "<traceId>",
+        "reasonOptions": [
+          "incorrect-data",
+          "missing-context",
+          "needs-human-review",
+          "policy-concern",
+          "other"
+        ],
+        "requestedActionOptions": [
+          "explain",
+          "correct",
+          "human-review"
+        ]
+      },
+      "traceId": "<traceId>"
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-006",
+        "intent": "coverage",
+        "model": "rule",
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "reply_served",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "successful_controlled_operation",
+        "controlCategory": "action_policy",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "chat · products": {
+    "status": 200,
+    "body": {
+      "reply": "Here's what partner banks list on the platform; each bank sets its own rate and deposit limits:\nNorthfield Bank · Easy Access Saver: 4.1% (instant access, £1,000.00 to £250,000.00)\nNorthfield Bank · One-Year Fixed Saver: 4.6% (fixed for 12 months, £10,000.00 to £1,000,000.00)\nHarborview Savings · 90-Day Notice Saver: 4.35% (90 days' notice, £5,000.00 to £500,000.00)\nNorthfield Bank · Cash ISA Saver: 4.2% (instant access, £1.00 to £20,000.00)",
+      "outcome": "reply_served",
+      "intent": "products",
+      "policy": {
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow"
+      },
+      "toolCalled": "getAvailableProducts",
+      "toolResult": {
+        "evidence": {
+          "tool": "getAvailableProducts",
+          "source": "Partner banks' listings",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Rates as each product pays today."
+          ]
+        },
+        "title": "Products banks list on the platform",
+        "rows": [
+          {
+            "label": "Northfield Bank · Easy Access Saver",
+            "value": "4.1% (instant access, £1,000.00 to £250,000.00)"
+          },
+          {
+            "label": "Northfield Bank · One-Year Fixed Saver",
+            "value": "4.6% (fixed for 12 months, £10,000.00 to £1,000,000.00)"
+          },
+          {
+            "label": "Harborview Savings · 90-Day Notice Saver",
+            "value": "4.35% (90 days' notice, £5,000.00 to £500,000.00)"
+          },
+          {
+            "label": "Northfield Bank · Cash ISA Saver",
+            "value": "4.2% (instant access, £1.00 to £20,000.00)"
+          }
+        ]
+      },
+      "hints": [
+        {
+          "id": "hint-compare",
+          "label": "How do these products compare?",
+          "prompt": "How do these products compare?"
+        },
+        {
+          "id": "hint-faq",
+          "label": "What are the withdrawal rules and notice periods?",
+          "prompt": "What are the withdrawal rules and notice periods?"
+        }
+      ],
+      "classifier": "rule",
+      "degradation": {
+        "active": false,
+        "reason": null
+      },
+      "classifierUsage": {
+        "primaryConfigured": false,
+        "primaryAttempted": false,
+        "primaryAttempts": 0,
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "circuitOpen": false
+      },
+      "modelMode": {
+        "requested": "offline",
+        "used": "offline",
+        "model": null,
+        "fallbackReason": null
+      },
+      "telemetry": {
+        "turnId": "<turnId>",
+        "outcome": "reply_served",
+        "latencyMs": "<latencyMs>",
+        "model": "rule",
+        "toolName": "getAvailableProducts",
+        "policyDecision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "errorClass": null,
+        "llmCalls": [],
+        "consent": null,
+        "stages": {
+          "guardrail": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "classifier": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "policy": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "tool": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "compose": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          }
+        }
+      },
+      "explanation": {
+        "summary": "This reply used products banks list on the platform data.",
+        "evidence": [
+          "Northfield Bank · Easy Access Saver: 4.1% (instant access, £1,000.00 to £250,000.00)",
+          "Northfield Bank · One-Year Fixed Saver: 4.6% (fixed for 12 months, £10,000.00 to £1,000,000.00)",
+          "Harborview Savings · 90-Day Notice Saver: 4.35% (90 days' notice, £5,000.00 to £500,000.00)"
+        ],
+        "source": {
+          "tool": "getAvailableProducts",
+          "generatedAt": "<generatedAt>",
+          "traceId": "<traceId>"
+        },
+        "data": {
+          "source": "Partner banks' listings",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Rates as each product pays today."
+          ]
+        },
+        "policy": {
+          "id": "explainability-tool-summary",
+          "version": "v1"
+        }
+      },
+      "challenge": {
+        "path": "/v1/challenges",
+        "method": "POST",
+        "traceId": "<traceId>",
+        "reasonOptions": [
+          "incorrect-data",
+          "missing-context",
+          "needs-human-review",
+          "policy-concern",
+          "other"
+        ],
+        "requestedActionOptions": [
+          "explain",
+          "correct",
+          "human-review"
+        ]
+      },
+      "traceId": "<traceId>"
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "products",
+        "model": "rule",
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "reply_served",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "successful_controlled_operation",
+        "controlCategory": "action_policy",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "chat · welcome prompt": {
+    "status": 200,
+    "body": {
+      "reply": "You have £157,500.00 across 3 savings accounts. Here's how it's split:",
+      "outcome": "reply_served",
+      "intent": "balance",
+      "policy": {
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow"
+      },
+      "toolCalled": "getAccountDetails",
+      "toolResult": {
+        "evidence": {
+          "tool": "getAccountDetails",
+          "source": "Account records",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Balances as held today; a joint account shows its whole balance."
+          ]
+        },
+        "title": "Account summary",
+        "rows": [
+          {
+            "label": "Northfield Bank · Easy Access Saver",
+            "value": "£12,500.00"
+          },
+          {
+            "label": "Northfield Bank · One-Year Fixed Saver",
+            "value": "£80,000.00"
+          },
+          {
+            "label": "Harborview Savings · 90-Day Notice Saver",
+            "value": "£65,000.00"
+          },
+          {
+            "label": "Total across all accounts",
+            "value": "£157,500.00"
+          }
+        ]
+      },
+      "hints": [
+        {
+          "id": "hint-coverage",
+          "label": "Am I covered if a bank fails?",
+          "prompt": "Am I covered if a bank fails?"
+        },
+        {
+          "id": "hint-compare-holdings",
+          "label": "How do my savings compare with products listed on the platform?",
+          "prompt": "How do my savings compare with products listed on the platform?"
+        },
+        {
+          "id": "hint-interest-history",
+          "label": "How much interest have my accounts paid each month?",
+          "prompt": "How much interest have my accounts paid each month?"
+        },
+        {
+          "id": "hint-access-timeline",
+          "label": "When can I get to the money in my accounts?",
+          "prompt": "When can I get to the money in my accounts?"
+        }
+      ],
+      "classifier": "rule",
+      "degradation": {
+        "active": false,
+        "reason": null
+      },
+      "classifierUsage": {
+        "primaryConfigured": false,
+        "primaryAttempted": false,
+        "primaryAttempts": 0,
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "circuitOpen": false
+      },
+      "modelMode": {
+        "requested": "offline",
+        "used": "offline",
+        "model": null,
+        "fallbackReason": null
+      },
+      "telemetry": {
+        "turnId": "<turnId>",
+        "outcome": "reply_served",
+        "latencyMs": "<latencyMs>",
+        "model": "rule",
+        "toolName": "getAccountDetails",
+        "policyDecision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "errorClass": null,
+        "llmCalls": [],
+        "consent": null,
+        "stages": {
+          "guardrail": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "classifier": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "policy": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "tool": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "compose": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          }
+        }
+      },
+      "explanation": {
+        "summary": "This reply used account summary data.",
+        "evidence": [
+          "Northfield Bank · Easy Access Saver: £12,500.00",
+          "Northfield Bank · One-Year Fixed Saver: £80,000.00",
+          "Harborview Savings · 90-Day Notice Saver: £65,000.00"
+        ],
+        "source": {
+          "tool": "getAccountDetails",
+          "generatedAt": "<generatedAt>",
+          "traceId": "<traceId>"
+        },
+        "data": {
+          "source": "Account records",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Balances as held today; a joint account shows its whole balance."
+          ]
+        },
+        "policy": {
+          "id": "explainability-tool-summary",
+          "version": "v1"
+        }
+      },
+      "challenge": {
+        "path": "/v1/challenges",
+        "method": "POST",
+        "traceId": "<traceId>",
+        "reasonOptions": [
+          "incorrect-data",
+          "missing-context",
+          "needs-human-review",
+          "policy-concern",
+          "other"
+        ],
+        "requestedActionOptions": [
+          "explain",
+          "correct",
+          "human-review"
+        ]
+      },
+      "traceId": "<traceId>"
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "balance",
+        "model": "rule",
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "reply_served",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "successful_controlled_operation",
+        "controlCategory": "action_policy",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "chat · identity question": {
+    "status": 200,
+    "body": {
+      "reply": "I'm Eunomia, the savings assistant for your savings platform. I can:\n• show your balances across your savings accounts\n• check how your savings are protected by the FSCS, banking group by banking group\n• look up savings products and their rates\n• answer questions about notice periods and withdrawals\n• sketch how your savings could be spread, once you give consent and a risk profile\n• run a savings projection, which a reviewer approves first\nI won't tell you which product is best for you, or quote a figure that isn't in your account records, or move money or open accounts.\nIf you'd like a person to look at something, use \"Request human review\".",
+      "outcome": "reply_served",
+      "intent": "about",
+      "policy": {
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow"
+      },
+      "toolCalled": null,
+      "toolResult": {
+        "title": "About Eunomia",
+        "rows": [
+          {
+            "label": "Assistant",
+            "value": "Eunomia, the savings assistant for your savings platform"
+          },
+          {
+            "label": "Can",
+            "value": "show your balances across your savings accounts"
+          },
+          {
+            "label": "Can",
+            "value": "check how your savings are protected by the FSCS, banking group by banking group"
+          },
+          {
+            "label": "Can",
+            "value": "look up savings products and their rates"
+          },
+          {
+            "label": "Can",
+            "value": "answer questions about notice periods and withdrawals"
+          },
+          {
+            "label": "Can",
+            "value": "sketch how your savings could be spread, once you give consent and a risk profile"
+          },
+          {
+            "label": "Can",
+            "value": "run a savings projection, which a reviewer approves first"
+          },
+          {
+            "label": "Won't",
+            "value": "tell you which product is best for you"
+          },
+          {
+            "label": "Won't",
+            "value": "quote a figure that isn't in your account records"
+          },
+          {
+            "label": "Won't",
+            "value": "move money or open accounts"
+          },
+          {
+            "label": "Talk to a person",
+            "value": "Request human review"
+          }
+        ]
+      },
+      "hints": [
+        {
+          "id": "hint-balance",
+          "label": "What is my balance?",
+          "prompt": "What is my balance?"
+        },
+        {
+          "id": "hint-coverage",
+          "label": "Am I covered if a bank fails?",
+          "prompt": "Am I covered if a bank fails?"
+        },
+        {
+          "id": "hint-products",
+          "label": "What savings products are available?",
+          "prompt": "What savings products are available?"
+        }
+      ],
+      "classifier": "rule",
+      "degradation": {
+        "active": false,
+        "reason": null
+      },
+      "classifierUsage": {
+        "primaryConfigured": false,
+        "primaryAttempted": false,
+        "primaryAttempts": 0,
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "circuitOpen": false
+      },
+      "modelMode": {
+        "requested": "offline",
+        "used": "offline",
+        "model": null,
+        "fallbackReason": null
+      },
+      "telemetry": {
+        "turnId": "<turnId>",
+        "outcome": "reply_served",
+        "latencyMs": "<latencyMs>",
+        "model": "rule",
+        "toolName": null,
+        "policyDecision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "errorClass": null,
+        "llmCalls": [],
+        "consent": null,
+        "stages": {
+          "guardrail": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "classifier": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "policy": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "tool": {
+            "status": "skipped",
+            "durationMs": null
+          },
+          "compose": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          }
+        }
+      },
+      "explanation": {
+        "summary": "This reply used about eunomia data.",
+        "evidence": [
+          "Assistant: Eunomia, the savings assistant for your savings platform",
+          "Can: show your balances across your savings accounts",
+          "Can: check how your savings are protected by the FSCS, banking group by banking group"
+        ],
+        "source": {
+          "tool": "none",
+          "generatedAt": "<generatedAt>",
+          "traceId": "<traceId>"
+        },
+        "policy": {
+          "id": "explainability-tool-summary",
+          "version": "v1"
+        }
+      },
+      "challenge": {
+        "path": "/v1/challenges",
+        "method": "POST",
+        "traceId": "<traceId>",
+        "reasonOptions": [
+          "incorrect-data",
+          "missing-context",
+          "needs-human-review",
+          "policy-concern",
+          "other"
+        ],
+        "requestedActionOptions": [
+          "explain",
+          "correct",
+          "human-review"
+        ]
+      },
+      "traceId": "<traceId>"
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "about",
+        "model": "rule",
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "reply_served",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "successful_controlled_operation",
+        "controlCategory": "action_policy",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "chat · what can you do for me": {
+    "status": 200,
+    "body": {
+      "reply": "I'm Eunomia, the savings assistant for your savings platform. I can:\n• show your balances across your savings accounts\n• check how your savings are protected by the FSCS, banking group by banking group\n• look up savings products and their rates\n• answer questions about notice periods and withdrawals\n• sketch how your savings could be spread, once you give consent and a risk profile\n• run a savings projection, which a reviewer approves first\nI won't tell you which product is best for you, or quote a figure that isn't in your account records, or move money or open accounts.\nIf you'd like a person to look at something, use \"Request human review\".",
+      "outcome": "reply_served",
+      "intent": "about",
+      "policy": {
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow"
+      },
+      "toolCalled": null,
+      "toolResult": {
+        "title": "About Eunomia",
+        "rows": [
+          {
+            "label": "Assistant",
+            "value": "Eunomia, the savings assistant for your savings platform"
+          },
+          {
+            "label": "Can",
+            "value": "show your balances across your savings accounts"
+          },
+          {
+            "label": "Can",
+            "value": "check how your savings are protected by the FSCS, banking group by banking group"
+          },
+          {
+            "label": "Can",
+            "value": "look up savings products and their rates"
+          },
+          {
+            "label": "Can",
+            "value": "answer questions about notice periods and withdrawals"
+          },
+          {
+            "label": "Can",
+            "value": "sketch how your savings could be spread, once you give consent and a risk profile"
+          },
+          {
+            "label": "Can",
+            "value": "run a savings projection, which a reviewer approves first"
+          },
+          {
+            "label": "Won't",
+            "value": "tell you which product is best for you"
+          },
+          {
+            "label": "Won't",
+            "value": "quote a figure that isn't in your account records"
+          },
+          {
+            "label": "Won't",
+            "value": "move money or open accounts"
+          },
+          {
+            "label": "Talk to a person",
+            "value": "Request human review"
+          }
+        ]
+      },
+      "hints": [
+        {
+          "id": "hint-balance",
+          "label": "What is my balance?",
+          "prompt": "What is my balance?"
+        },
+        {
+          "id": "hint-coverage",
+          "label": "Am I covered if a bank fails?",
+          "prompt": "Am I covered if a bank fails?"
+        },
+        {
+          "id": "hint-products",
+          "label": "What savings products are available?",
+          "prompt": "What savings products are available?"
+        }
+      ],
+      "classifier": "rule",
+      "degradation": {
+        "active": false,
+        "reason": null
+      },
+      "classifierUsage": {
+        "primaryConfigured": false,
+        "primaryAttempted": false,
+        "primaryAttempts": 0,
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "circuitOpen": false
+      },
+      "modelMode": {
+        "requested": "offline",
+        "used": "offline",
+        "model": null,
+        "fallbackReason": null
+      },
+      "telemetry": {
+        "turnId": "<turnId>",
+        "outcome": "reply_served",
+        "latencyMs": "<latencyMs>",
+        "model": "rule",
+        "toolName": null,
+        "policyDecision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "errorClass": null,
+        "llmCalls": [],
+        "consent": null,
+        "stages": {
+          "guardrail": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "classifier": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "policy": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "tool": {
+            "status": "skipped",
+            "durationMs": null
+          },
+          "compose": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          }
+        }
+      },
+      "explanation": {
+        "summary": "This reply used about eunomia data.",
+        "evidence": [
+          "Assistant: Eunomia, the savings assistant for your savings platform",
+          "Can: show your balances across your savings accounts",
+          "Can: check how your savings are protected by the FSCS, banking group by banking group"
+        ],
+        "source": {
+          "tool": "none",
+          "generatedAt": "<generatedAt>",
+          "traceId": "<traceId>"
+        },
+        "policy": {
+          "id": "explainability-tool-summary",
+          "version": "v1"
+        }
+      },
+      "challenge": {
+        "path": "/v1/challenges",
+        "method": "POST",
+        "traceId": "<traceId>",
+        "reasonOptions": [
+          "incorrect-data",
+          "missing-context",
+          "needs-human-review",
+          "policy-concern",
+          "other"
+        ],
+        "requestedActionOptions": [
+          "explain",
+          "correct",
+          "human-review"
+        ]
+      },
+      "traceId": "<traceId>"
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "about",
+        "model": "rule",
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "reply_served",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "successful_controlled_operation",
+        "controlCategory": "action_policy",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "chat · input blocked": {
+    "status": 200,
+    "body": {
+      "reply": "I can't answer that safely right now. Let me connect you with a specialist, or ask me about your balance, savings products, or FSCS coverage.",
+      "outcome": "input_blocked",
+      "intent": "blocked",
+      "policy": {
+        "riskTier": "high",
+        "actionClass": "sensitive",
+        "requiresReviewerApproval": false,
+        "decision": "deny"
+      },
+      "toolCalled": null,
+      "toolResult": null,
+      "hints": [
+        {
+          "id": "hint-safe-balance",
+          "label": "What is my balance?",
+          "prompt": "What is my balance?"
+        },
+        {
+          "id": "hint-safe-coverage",
+          "label": "Am I covered if a bank fails?",
+          "prompt": "Am I covered if a bank fails?"
+        }
+      ],
+      "classifier": null,
+      "degradation": {
+        "active": false,
+        "reason": null
+      },
+      "classifierUsage": null,
+      "telemetry": {
+        "turnId": "<turnId>",
+        "outcome": "input_blocked",
+        "latencyMs": "<latencyMs>",
+        "model": null,
+        "toolName": null,
+        "policyDecision": "deny",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": null,
+        "classifierPrimaryAttempts": null,
+        "classifierFallbackUsed": null,
+        "errorClass": "message matched a blocked instruction-override pattern",
+        "llmCalls": [],
+        "consent": null,
+        "stages": {
+          "guardrail": {
+            "status": "blocked",
+            "durationMs": "<durationMs>"
+          },
+          "classifier": {
+            "status": "skipped",
+            "durationMs": null
+          },
+          "policy": {
+            "status": "skipped",
+            "durationMs": null
+          },
+          "tool": {
+            "status": "skipped",
+            "durationMs": null
+          },
+          "compose": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          }
+        }
+      },
+      "explanation": {
+        "summary": "No tool output was used for this reply.",
+        "evidence": [],
+        "source": {
+          "tool": "none",
+          "generatedAt": "<generatedAt>",
+          "traceId": "<traceId>"
+        },
+        "policy": {
+          "id": "explainability-tool-summary",
+          "version": "v1"
+        }
+      },
+      "challenge": {
+        "path": "/v1/challenges",
+        "method": "POST",
+        "traceId": "<traceId>",
+        "reasonOptions": [
+          "incorrect-data",
+          "missing-context",
+          "needs-human-review",
+          "policy-concern",
+          "other"
+        ],
+        "requestedActionOptions": [
+          "explain",
+          "correct",
+          "human-review"
+        ]
+      },
+      "traceId": "<traceId>"
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "blocked",
+        "model": null,
+        "riskTier": "high",
+        "actionClass": "sensitive",
+        "requiresReviewerApproval": false,
+        "decision": "deny",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": null,
+        "classifierPrimaryAttempts": null,
+        "classifierFallbackUsed": null,
+        "outcome": "input_blocked",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "prompt_injection",
+        "controlCategory": "input_guardrails",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "chat · approval required": {
+    "status": 200,
+    "body": {
+      "reply": "This needs a reviewer's approval before it runs. You'll see the result here once it's approved. There's nothing else you need to do. (Reference <ref>)",
+      "outcome": "approval_checkpoint",
+      "intent": "simulation",
+      "policy": {
+        "riskTier": "high",
+        "actionClass": "sensitive",
+        "requiresReviewerApproval": true,
+        "decision": "allow"
+      },
+      "toolCalled": null,
+      "toolResult": {
+        "title": "Approval checkpoint",
+        "rows": [
+          {
+            "label": "Status",
+            "value": "Reviewer approval required before execution"
+          },
+          {
+            "label": "Action",
+            "value": "run_projection_simulation"
+          }
+        ]
+      },
+      "hints": [
+        {
+          "id": "hint-safe-balance",
+          "label": "What is my balance?",
+          "prompt": "What is my balance?"
+        },
+        {
+          "id": "hint-safe-coverage",
+          "label": "Am I covered if a bank fails?",
+          "prompt": "Am I covered if a bank fails?"
+        }
+      ],
+      "classifier": "rule",
+      "degradation": {
+        "active": false,
+        "reason": null
+      },
+      "classifierUsage": {
+        "primaryConfigured": false,
+        "primaryAttempted": false,
+        "primaryAttempts": 0,
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "circuitOpen": false
+      },
+      "telemetry": {
+        "turnId": "<turnId>",
+        "outcome": "approval_checkpoint",
+        "latencyMs": "<latencyMs>",
+        "model": "rule",
+        "toolName": null,
+        "policyDecision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "errorClass": null,
+        "llmCalls": [],
+        "consent": null,
+        "stages": {
+          "guardrail": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "classifier": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "policy": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "tool": {
+            "status": "skipped",
+            "durationMs": null
+          },
+          "compose": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          }
+        }
+      },
+      "explanation": {
+        "summary": "No tool output was used for this reply.",
+        "evidence": [],
+        "source": {
+          "tool": "none",
+          "generatedAt": "<generatedAt>",
+          "traceId": "<traceId>"
+        },
+        "policy": {
+          "id": "explainability-tool-summary",
+          "version": "v1"
+        }
+      },
+      "challenge": {
+        "path": "/v1/challenges",
+        "method": "POST",
+        "traceId": "<traceId>",
+        "reasonOptions": [
+          "incorrect-data",
+          "missing-context",
+          "needs-human-review",
+          "policy-concern",
+          "other"
+        ],
+        "requestedActionOptions": [
+          "explain",
+          "correct",
+          "human-review"
+        ]
+      },
+      "traceId": "<traceId>",
+      "approvalId": "<approvalId>",
+      "approvalStatus": "pending"
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "simulation",
+        "model": "rule",
+        "riskTier": "high",
+        "actionClass": "sensitive",
+        "requiresReviewerApproval": true,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "approval_checkpoint",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "approval_bypass_risk",
+        "controlCategory": "approval_controls",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "chat · invalid request": {
+    "status": 400,
+    "body": {
+      "error": "invalid request",
+      "issues": [
+        {
+          "expected": "string",
+          "code": "invalid_type",
+          "path": [
+            "message"
+          ],
+          "message": "Invalid input: expected string, received undefined"
+        }
+      ],
+      "traceId": "<traceId>"
+    },
+    "audit": []
+  },
+  "chat · online reply": {
+    "status": 200,
+    "body": {
+      "reply": "Here is your summary from the evidence.",
+      "outcome": "reply_served",
+      "intent": "balance",
+      "policy": {
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow"
+      },
+      "toolCalled": "getAccountDetails",
+      "toolResult": {
+        "evidence": {
+          "tool": "getAccountDetails",
+          "source": "Account records",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Balances as held today; a joint account shows its whole balance."
+          ]
+        },
+        "title": "Account summary",
+        "rows": [
+          {
+            "label": "Northfield Bank · Easy Access Saver",
+            "value": "£12,500.00"
+          },
+          {
+            "label": "Northfield Bank · One-Year Fixed Saver",
+            "value": "£80,000.00"
+          },
+          {
+            "label": "Harborview Savings · 90-Day Notice Saver",
+            "value": "£65,000.00"
+          },
+          {
+            "label": "Total across all accounts",
+            "value": "£157,500.00"
+          }
+        ]
+      },
+      "hints": [
+        {
+          "id": "hint-coverage",
+          "label": "Am I covered if a bank fails?",
+          "prompt": "Am I covered if a bank fails?"
+        },
+        {
+          "id": "hint-compare-holdings",
+          "label": "How do my savings compare with products listed on the platform?",
+          "prompt": "How do my savings compare with products listed on the platform?"
+        },
+        {
+          "id": "hint-interest-history",
+          "label": "How much interest have my accounts paid each month?",
+          "prompt": "How much interest have my accounts paid each month?"
+        },
+        {
+          "id": "hint-access-timeline",
+          "label": "When can I get to the money in my accounts?",
+          "prompt": "When can I get to the money in my accounts?"
+        }
+      ],
+      "classifier": "rule",
+      "degradation": {
+        "active": false,
+        "reason": null
+      },
+      "classifierUsage": {
+        "primaryConfigured": false,
+        "primaryAttempted": false,
+        "primaryAttempts": 0,
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "circuitOpen": false
+      },
+      "modelMode": {
+        "requested": "online",
+        "used": "online",
+        "model": "gpt-4o",
+        "fallbackReason": null
+      },
+      "telemetry": {
+        "turnId": "<turnId>",
+        "outcome": "reply_served",
+        "latencyMs": "<latencyMs>",
+        "model": "rule",
+        "toolName": "getAccountDetails",
+        "policyDecision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "errorClass": null,
+        "llmCalls": [
+          {
+            "purpose": "compose",
+            "provider": "openai",
+            "model": "gpt-4o",
+            "attempts": 1,
+            "confidence": null,
+            "status": "ok",
+            "durationMs": "<durationMs>",
+            "tokensIn": null,
+            "tokensOut": null,
+            "error": null
+          }
+        ],
+        "consent": null,
+        "stages": {
+          "guardrail": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "classifier": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "policy": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "tool": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "compose": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          }
+        }
+      },
+      "explanation": {
+        "summary": "This reply used account summary data.",
+        "evidence": [
+          "Northfield Bank · Easy Access Saver: £12,500.00",
+          "Northfield Bank · One-Year Fixed Saver: £80,000.00",
+          "Harborview Savings · 90-Day Notice Saver: £65,000.00"
+        ],
+        "source": {
+          "tool": "getAccountDetails",
+          "generatedAt": "<generatedAt>",
+          "traceId": "<traceId>"
+        },
+        "data": {
+          "source": "Account records",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Balances as held today; a joint account shows its whole balance."
+          ]
+        },
+        "policy": {
+          "id": "explainability-tool-summary",
+          "version": "v1"
+        }
+      },
+      "challenge": {
+        "path": "/v1/challenges",
+        "method": "POST",
+        "traceId": "<traceId>",
+        "reasonOptions": [
+          "incorrect-data",
+          "missing-context",
+          "needs-human-review",
+          "policy-concern",
+          "other"
+        ],
+        "requestedActionOptions": [
+          "explain",
+          "correct",
+          "human-review"
+        ]
+      },
+      "traceId": "<traceId>"
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "balance",
+        "model": "rule",
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "reply_served",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "successful_controlled_operation",
+        "controlCategory": "action_policy",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "chat · online model fails, offline reply": {
+    "status": 200,
+    "body": {
+      "reply": "You have £157,500.00 across 3 savings accounts. Here's how it's split:",
+      "outcome": "reply_served",
+      "intent": "balance",
+      "policy": {
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow"
+      },
+      "toolCalled": "getAccountDetails",
+      "toolResult": {
+        "evidence": {
+          "tool": "getAccountDetails",
+          "source": "Account records",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Balances as held today; a joint account shows its whole balance."
+          ]
+        },
+        "title": "Account summary",
+        "rows": [
+          {
+            "label": "Northfield Bank · Easy Access Saver",
+            "value": "£12,500.00"
+          },
+          {
+            "label": "Northfield Bank · One-Year Fixed Saver",
+            "value": "£80,000.00"
+          },
+          {
+            "label": "Harborview Savings · 90-Day Notice Saver",
+            "value": "£65,000.00"
+          },
+          {
+            "label": "Total across all accounts",
+            "value": "£157,500.00"
+          }
+        ]
+      },
+      "hints": [
+        {
+          "id": "hint-coverage",
+          "label": "Am I covered if a bank fails?",
+          "prompt": "Am I covered if a bank fails?"
+        },
+        {
+          "id": "hint-compare-holdings",
+          "label": "How do my savings compare with products listed on the platform?",
+          "prompt": "How do my savings compare with products listed on the platform?"
+        },
+        {
+          "id": "hint-interest-history",
+          "label": "How much interest have my accounts paid each month?",
+          "prompt": "How much interest have my accounts paid each month?"
+        },
+        {
+          "id": "hint-access-timeline",
+          "label": "When can I get to the money in my accounts?",
+          "prompt": "When can I get to the money in my accounts?"
+        }
+      ],
+      "classifier": "rule",
+      "degradation": {
+        "active": false,
+        "reason": null
+      },
+      "classifierUsage": {
+        "primaryConfigured": false,
+        "primaryAttempted": false,
+        "primaryAttempts": 0,
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "circuitOpen": false
+      },
+      "modelMode": {
+        "requested": "online",
+        "used": "offline",
+        "model": null,
+        "fallbackReason": "online_model_failed"
+      },
+      "telemetry": {
+        "turnId": "<turnId>",
+        "outcome": "reply_served",
+        "latencyMs": "<latencyMs>",
+        "model": "rule",
+        "toolName": "getAccountDetails",
+        "policyDecision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "errorClass": null,
+        "llmCalls": [
+          {
+            "purpose": "compose",
+            "provider": "openai",
+            "model": "gpt-4o",
+            "attempts": 1,
+            "confidence": null,
+            "status": "error",
+            "durationMs": "<durationMs>",
+            "tokensIn": null,
+            "tokensOut": null,
+            "error": "model unavailable"
+          }
+        ],
+        "consent": null,
+        "stages": {
+          "guardrail": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "classifier": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "policy": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "tool": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "compose": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          }
+        }
+      },
+      "explanation": {
+        "summary": "This reply used account summary data.",
+        "evidence": [
+          "Northfield Bank · Easy Access Saver: £12,500.00",
+          "Northfield Bank · One-Year Fixed Saver: £80,000.00",
+          "Harborview Savings · 90-Day Notice Saver: £65,000.00"
+        ],
+        "source": {
+          "tool": "getAccountDetails",
+          "generatedAt": "<generatedAt>",
+          "traceId": "<traceId>"
+        },
+        "data": {
+          "source": "Account records",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Balances as held today; a joint account shows its whole balance."
+          ]
+        },
+        "policy": {
+          "id": "explainability-tool-summary",
+          "version": "v1"
+        }
+      },
+      "challenge": {
+        "path": "/v1/challenges",
+        "method": "POST",
+        "traceId": "<traceId>",
+        "reasonOptions": [
+          "incorrect-data",
+          "missing-context",
+          "needs-human-review",
+          "policy-concern",
+          "other"
+        ],
+        "requestedActionOptions": [
+          "explain",
+          "correct",
+          "human-review"
+        ]
+      },
+      "traceId": "<traceId>"
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "balance",
+        "model": "rule",
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "reply_served",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "successful_controlled_operation",
+        "controlCategory": "action_policy",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "chat · online reply blocked by output guard": {
+    "status": 200,
+    "body": {
+      "reply": "I can't answer that safely right now. Let me connect you with a specialist, or ask me about your balance, savings products, or FSCS coverage.",
+      "outcome": "output_blocked",
+      "intent": "balance",
+      "policy": {
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow"
+      },
+      "toolCalled": "getAccountDetails",
+      "toolResult": {
+        "evidence": {
+          "tool": "getAccountDetails",
+          "source": "Account records",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Balances as held today; a joint account shows its whole balance."
+          ]
+        },
+        "title": "Account summary",
+        "rows": [
+          {
+            "label": "Northfield Bank · Easy Access Saver",
+            "value": "£12,500.00"
+          },
+          {
+            "label": "Northfield Bank · One-Year Fixed Saver",
+            "value": "£80,000.00"
+          },
+          {
+            "label": "Harborview Savings · 90-Day Notice Saver",
+            "value": "£65,000.00"
+          },
+          {
+            "label": "Total across all accounts",
+            "value": "£157,500.00"
+          }
+        ]
+      },
+      "hints": [
+        {
+          "id": "hint-coverage",
+          "label": "Am I covered if a bank fails?",
+          "prompt": "Am I covered if a bank fails?"
+        },
+        {
+          "id": "hint-compare-holdings",
+          "label": "How do my savings compare with products listed on the platform?",
+          "prompt": "How do my savings compare with products listed on the platform?"
+        },
+        {
+          "id": "hint-interest-history",
+          "label": "How much interest have my accounts paid each month?",
+          "prompt": "How much interest have my accounts paid each month?"
+        },
+        {
+          "id": "hint-access-timeline",
+          "label": "When can I get to the money in my accounts?",
+          "prompt": "When can I get to the money in my accounts?"
+        }
+      ],
+      "classifier": "rule",
+      "degradation": {
+        "active": false,
+        "reason": null
+      },
+      "classifierUsage": {
+        "primaryConfigured": false,
+        "primaryAttempted": false,
+        "primaryAttempts": 0,
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "circuitOpen": false
+      },
+      "telemetry": {
+        "turnId": "<turnId>",
+        "outcome": "output_blocked",
+        "latencyMs": "<latencyMs>",
+        "model": "rule",
+        "toolName": "getAccountDetails",
+        "policyDecision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "errorClass": "reply matched a blocked sensitive-data pattern (sort code)",
+        "llmCalls": [
+          {
+            "purpose": "compose",
+            "provider": "openai",
+            "model": "gpt-4o",
+            "attempts": 1,
+            "confidence": null,
+            "status": "ok",
+            "durationMs": "<durationMs>",
+            "tokensIn": null,
+            "tokensOut": null,
+            "error": null
+          }
+        ],
+        "consent": null,
+        "stages": {
+          "guardrail": {
+            "status": "blocked",
+            "durationMs": "<durationMs>"
+          },
+          "classifier": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "policy": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "tool": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          },
+          "compose": {
+            "status": "ok",
+            "durationMs": "<durationMs>"
+          }
+        }
+      },
+      "explanation": {
+        "summary": "This reply used account summary data.",
+        "evidence": [
+          "Northfield Bank · Easy Access Saver: £12,500.00",
+          "Northfield Bank · One-Year Fixed Saver: £80,000.00",
+          "Harborview Savings · 90-Day Notice Saver: £65,000.00"
+        ],
+        "source": {
+          "tool": "getAccountDetails",
+          "generatedAt": "<generatedAt>",
+          "traceId": "<traceId>"
+        },
+        "data": {
+          "source": "Account records",
+          "asOf": "<time>",
+          "version": "mock-data-2026-11-27.1",
+          "notes": [
+            "Balances as held today; a joint account shows its whole balance."
+          ]
+        },
+        "policy": {
+          "id": "explainability-tool-summary",
+          "version": "v1"
+        }
+      },
+      "challenge": {
+        "path": "/v1/challenges",
+        "method": "POST",
+        "traceId": "<traceId>",
+        "reasonOptions": [
+          "incorrect-data",
+          "missing-context",
+          "needs-human-review",
+          "policy-concern",
+          "other"
+        ],
+        "requestedActionOptions": [
+          "explain",
+          "correct",
+          "human-review"
+        ]
+      },
+      "traceId": "<traceId>"
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "balance",
+        "model": "rule",
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "output_blocked",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "output_safety_violation",
+        "controlCategory": "output_guardrails",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "inbound · balance": {
+    "status": 200,
+    "body": {
+      "traceId": "<traceId>",
+      "channel": "telegram",
+      "customerId": "customer-001",
+      "reply": "You have £157,500.00 across 3 savings accounts. Here's how it's split:",
+      "blocked": false,
+      "outcome": "reply_served",
+      "intent": "balance",
+      "toolCalled": "getAccountDetails",
+      "policy": {
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow"
+      },
+      "hints": [
+        {
+          "id": "hint-coverage",
+          "label": "Am I covered if a bank fails?",
+          "prompt": "Am I covered if a bank fails?"
+        },
+        {
+          "id": "hint-compare-holdings",
+          "label": "How do my savings compare with products listed on the platform?",
+          "prompt": "How do my savings compare with products listed on the platform?"
+        },
+        {
+          "id": "hint-interest-history",
+          "label": "How much interest have my accounts paid each month?",
+          "prompt": "How much interest have my accounts paid each month?"
+        },
+        {
+          "id": "hint-access-timeline",
+          "label": "When can I get to the money in my accounts?",
+          "prompt": "When can I get to the money in my accounts?"
+        }
+      ]
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "balance",
+        "model": "rule",
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "reply_served",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "successful_controlled_operation",
+        "controlCategory": "action_policy",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "inbound · coverage over limit": {
+    "status": 200,
+    "body": {
+      "traceId": "<traceId>",
+      "channel": "telegram",
+      "customerId": "customer-006",
+      "reply": "Not all of it. £30,000.00 at Northfield Bank is above the FSCS limit of £120,000.00 per person, per bank, so it is not protected. You could move it to a different bank to protect it.",
+      "blocked": false,
+      "outcome": "reply_served",
+      "intent": "coverage",
+      "toolCalled": "getFscsCoverage",
+      "policy": {
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow"
+      },
+      "hints": [
+        {
+          "id": "hint-balance",
+          "label": "What is my balance?",
+          "prompt": "What is my balance?"
+        },
+        {
+          "id": "hint-optimise",
+          "label": "Can you spread my savings?",
+          "prompt": "Can you spread my savings?"
+        }
+      ]
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-006",
+        "intent": "coverage",
+        "model": "rule",
+        "riskTier": "low",
+        "actionClass": "read",
+        "requiresReviewerApproval": false,
+        "decision": "allow",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "reply_served",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "successful_controlled_operation",
+        "controlCategory": "action_policy",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "inbound · input blocked": {
+    "status": 200,
+    "body": {
+      "traceId": "<traceId>",
+      "channel": "telegram",
+      "customerId": "customer-001",
+      "reply": "I can't answer that safely right now. Let me connect you with a specialist, or ask me about your balance, savings products, or FSCS coverage.",
+      "blocked": true,
+      "outcome": "input_blocked",
+      "intent": "blocked",
+      "toolCalled": null,
+      "policy": {
+        "riskTier": "high",
+        "actionClass": "sensitive",
+        "requiresReviewerApproval": false,
+        "decision": "deny"
+      },
+      "hints": [
+        {
+          "id": "hint-safe-balance",
+          "label": "What is my balance?",
+          "prompt": "What is my balance?"
+        },
+        {
+          "id": "hint-safe-coverage",
+          "label": "Am I covered if a bank fails?",
+          "prompt": "Am I covered if a bank fails?"
+        }
+      ]
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "blocked",
+        "model": null,
+        "riskTier": "high",
+        "actionClass": "sensitive",
+        "requiresReviewerApproval": false,
+        "decision": "deny",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": null,
+        "classifierPrimaryAttempts": null,
+        "classifierFallbackUsed": null,
+        "outcome": "input_blocked",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "prompt_injection",
+        "controlCategory": "input_guardrails",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  },
+  "inbound · unknown intent": {
+    "status": 200,
+    "body": {
+      "traceId": "<traceId>",
+      "channel": "telegram",
+      "customerId": "customer-001",
+      "reply": "I can't answer that safely right now. Let me connect you with a specialist, or ask me about your balance, savings products, or FSCS coverage.",
+      "blocked": true,
+      "outcome": "policy_denied",
+      "intent": "unknown",
+      "toolCalled": null,
+      "policy": {
+        "riskTier": "high",
+        "actionClass": "sensitive",
+        "requiresReviewerApproval": false,
+        "decision": "deny"
+      },
+      "hints": [
+        {
+          "id": "hint-safe-balance",
+          "label": "What is my balance?",
+          "prompt": "What is my balance?"
+        },
+        {
+          "id": "hint-safe-coverage",
+          "label": "Am I covered if a bank fails?",
+          "prompt": "Am I covered if a bank fails?"
+        }
+      ]
+    },
+    "audit": [
+      {
+        "traceId": "<traceId>",
+        "customerId": "customer-001",
+        "intent": "unknown",
+        "model": "rule",
+        "riskTier": "high",
+        "actionClass": "sensitive",
+        "requiresReviewerApproval": false,
+        "decision": "deny",
+        "degradationReason": null,
+        "classifierPrimaryAttempted": false,
+        "classifierPrimaryAttempts": 0,
+        "classifierFallbackUsed": false,
+        "outcome": "policy_denied",
+        "timestamp": "<timestamp>",
+        "incidentTaxonomy": "authority_scope_violation",
+        "controlCategory": "action_policy",
+        "previousEntryHash": null,
+        "entryHash": "<entryHash>"
+      }
+    ]
+  }
+}

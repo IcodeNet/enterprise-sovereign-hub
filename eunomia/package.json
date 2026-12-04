@@ -1,0 +1,43 @@
+{
+  "name": "eunomia",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:stop": "node scripts/dev-stop.mjs",
+    "dev:api": "pnpm --filter @eunomia/api dev",
+    "mirror:experiment": "pnpm --filter @eunomia/api mirror:experiment",
+    "dev:web": "pnpm --filter @eunomia/web dev",
+    "langfuse:up": "docker compose -p eunomia-langfuse -f langfuse/docker-compose.yml up -d",
+    "db:up": "docker compose -p eunomia-db -f postgres/docker-compose.yml up -d --wait",
+    "db:down": "docker compose -p eunomia-db -f postgres/docker-compose.yml down",
+    "langfuse:down": "docker compose -p eunomia-langfuse -f langfuse/docker-compose.yml down",
+    "dev:no-langfuse": "EUNOMIA_DEV_LANGFUSE=off node scripts/dev.mjs",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test && node --test scripts/dev-env.test.mjs scripts/legacy-env.test.mjs scripts/dev-stop.test.mjs",
+    "eval:run": "pnpm --filter @eunomia/evals eval",
+    "eval:preflight": "pnpm --filter @eunomia/evals preflight",
+    "eval:gate": "pnpm --filter @eunomia/evals gate",
+    "eval:degradation": "pnpm --filter @eunomia/evals degradation",
+    "eval:dashboards:report": "pnpm --filter @eunomia/evals dashboards:report",
+    "eval:dashboards:check": "pnpm --filter @eunomia/evals dashboards:check",
+    "eval:jev-compare": "pnpm --filter @eunomia/evals eval:jev-compare",
+    "eval:online": "pnpm --filter @eunomia/evals online",
+    "eval:online:sanitize": "pnpm --filter @eunomia/evals online:sanitize",
+    "eval:online:check": "pnpm --filter @eunomia/evals online:check",
+    "e2e:playwright": "playwright test",
+    "e2e:playwright:langfuse": "pnpm langfuse:up && EUNOMIA_E2E_LANGFUSE=on playwright test",
+    "e2e:playwright:headed": "playwright test --headed",
+    "e2e:playwright:install": "playwright install --with-deps chromium",
+    "lint": "oxlint .",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check ."
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "oxfmt": "^0.71.0",
+    "oxlint": "^1.87.0"
+  },
+  "packageManager": "pnpm@11.13.1"
+}

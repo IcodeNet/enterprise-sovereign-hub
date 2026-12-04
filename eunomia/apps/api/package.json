@@ -1,0 +1,50 @@
+{
+  "name": "@eunomia/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*.js": "./src/*.ts"
+  },
+  "scripts": {
+    "dev": "tsx watch --import ../../scripts/legacy-env-guard-preload.mjs src/server.ts",
+    "start": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/server.ts",
+    "prepush:startup-check": "tsx src/scripts/prepush-startup-check.ts",
+    "erase-customer": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/erase-customer.ts",
+    "platform-key": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/platform-key.ts",
+    "records:brookfield": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/records-server.ts brookfield",
+    "records:tidewell": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/records-server.ts tidewell",
+    "mirror:experiment": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/mirror-experiment.ts",
+    "public-openapi": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/public-openapi.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "NODE_ENV=test node --import tsx --test src/*.test.ts src/**/*.test.ts",
+    "policy-audit:verify": "tsx src/policy-audit/verify.ts",
+    "policy-audit:migrate": "tsx src/policy-audit/migrate.ts",
+    "policy-audit:anchor": "tsx src/policy-audit/anchor.ts",
+    "policy-audit:verify-anchor": "tsx src/policy-audit/verify-anchor.ts"
+  },
+  "dependencies": {
+    "@eunomia/design-tokens": "workspace:*",
+    "@eunomia/knowledge": "workspace:*",
+    "@eunomia/pipeline": "workspace:*",
+    "@eunomia/tools": "workspace:*",
+    "@fastify/cors": "^10.0.1",
+    "@langfuse/otel": "^6.1.0",
+    "@langfuse/tracing": "^6.1.0",
+    "@opentelemetry/api": "~1.9.1",
+    "@opentelemetry/context-async-hooks": "~2.12.0",
+    "@opentelemetry/core": "~2.12.0",
+    "@opentelemetry/exporter-trace-otlp-http": "~0.223.0",
+    "@opentelemetry/otlp-exporter-base": "~0.223.0",
+    "@opentelemetry/sdk-trace-base": "~2.12.0",
+    "fastify": "^5.12.8",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.19.1",
+    "typescript": "^5.6.0"
+  }
+}

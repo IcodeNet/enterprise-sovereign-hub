@@ -1,0 +1,112 @@
+{
+  "domain": "savings",
+  "_note": "The savings domain pack (roadmap 15): the intents, features and default wording every savings platform shares. A platform adds its FAQ, data, tools and branding in clients/<id>/.",
+  "intents": [
+    "about",
+    "advice",
+    "balance",
+    "coverage",
+    "products",
+    "faq",
+    "simulation",
+    "portfolio",
+    "goal",
+    "write",
+    "unknown"
+  ],
+  "writes": {
+    "_note": "Changes a savings platform's own system makes for the customer (docs/platform-tools.md, Writes): the customer confirms each on a card, and nothing is sent before. Bound in clients/<id>/tools.json with the data reads, so the card shows the platform's own accounts. The phrases ask for the change itself; a question about notice (how, when, what if) still goes to the FAQ. A bank that lets a customer give notice on part of the balance says so in its product (partialNotice); the card then offers an amount, within the bank's limits. The wording is a draft for the owner.",
+    "giveNotice": {
+      "title": "Give notice",
+      "match": [
+        "^(?!.*\\b(how|what|when|why|which|should|can i|could i|do i|does|if|is it|will)\\b).*\\b(give|giving|serve|put in|start) (my |a |the )?notice\\b",
+        "^(?!.*\\b(how|what|when|why|which|should|can i|could i|do i|does|if|is it|will)\\b).*\\bnotice to withdraw\\b"
+      ],
+      "offer": "Choose the account and press Give notice. Nothing is sent to your account until you do.",
+      "legend": "Account",
+      "option": "Withdraw the whole {balance}. It will be available from {availableOn}.",
+      "optionPart": "Withdraw the whole {balance}, or part of it: from {minAmount} up to {maxAmount}. It will be available from {availableOn}.",
+      "confirmLabel": "Give notice",
+      "notUndoable": "Once notice is given, it can't be cancelled here.",
+      "none": "You don't have a notice account, so there's no notice to give.",
+      "done": "Notice given on {account} to withdraw {amount}. Your money will be available from {availableOn}. Reference {reference}.",
+      "refused": "Notice was not given on {account}. The reason given: {reason}",
+      "unconfirmed": "We could not confirm that notice was given on {account} to withdraw {amount}. Please check your account before trying again."
+    }
+  },
+  "dataReads": {
+    "_note": "What a savings platform's own system may send instead of the sample data (fix 6, docs/platform-tools.md): the signed customer's accounts, with each co-holder's own total per bank, and the products partner banks list. Bound in clients/<id>/tools.json, both or neither; the tools apply the rules over them.",
+    "reads": ["listAccounts", "listProducts"]
+  },
+  "fallbackIntent": null,
+  "features": {
+    "builtinFaq": true,
+    "goals": true,
+    "suggestions": "agent"
+  },
+  "questions": {
+    "_note": "The Scenario Player's question sets for this domain, from the repository root, and whose placeholders fill them when the installation has none of its own.",
+    "folders": ["packages/evals/data/datasets", "packages/evals/data/questions"],
+    "placeholdersFrom": "clients/tidewell/instance.json"
+  },
+  "profile": {
+    "_note": "What a test profile holds and how the picker shows it: {field} comes from the person's row, or the instance's placeholders; a part with when/unless shows only if that field is true/false.",
+    "file": "customers.json",
+    "label": "Customer profile",
+    "line": [{ "text": "{accounts}, {totalBalance}" }, { "text": "{traits}" }],
+    "detail": [{ "text": "{totalBalance} across {accounts} at {institutions}." }],
+    "welcome": [
+      {
+        "text": "You have {totalBalance} across {accounts}. Ask me what you've got, whether it's protected, or where it could earn more."
+      }
+    ]
+  },
+  "floor": {
+    "_note": "The safety floor's replies (fix 2), in this domain's own words; there is no core default. A pack without a crisis signpost does not load: someone in danger must never be given another country's numbers, or none.",
+    "adviceDecline": "I can't tell you which option is best for you, because I don't know your full circumstances. For personal advice, including on tax, please speak to a regulated financial adviser. I can still give you the facts: how the products differ, what you hold, and how your money is protected.",
+    "crisisSignpost": "You can talk to Samaritans for free at any time on 116 123. If you are in danger right now, please call 999.",
+    "safeHints": [
+      { "id": "hint-safe-balance", "question": "What is my balance?" },
+      { "id": "hint-safe-coverage", "question": "Am I covered if a bank fails?" }
+    ],
+    "adviceHints": [
+      { "id": "hint-advice-products", "question": "How do these products compare?" },
+      { "id": "hint-advice-balance", "question": "What is my balance?" },
+      { "id": "hint-advice-coverage", "question": "Am I covered if a bank fails?" }
+    ]
+  },
+  "locale": {
+    "_note": "UK savings rules (FSCS protection, ISAs): pounds, UK English and UK time. The savings tools write pounds whatever a platform sets; the core's own wording (record replies, the web app's times) follows this.",
+    "language": "en-GB",
+    "currency": "GBP",
+    "timeZone": "Europe/London"
+  },
+  "defaults": {
+    "_note": "Wording every platform in this domain starts with; a platform overrides any of it in clients/<id>/instance.json, under branding.",
+    "role": "the savings assistant",
+    "platformName": "your savings platform",
+    "canDo": [
+      "show your balances across your savings accounts",
+      "check how your savings are protected by the FSCS, banking group by banking group",
+      "look up savings products and their rates",
+      "answer questions about notice periods and withdrawals",
+      "sketch how your savings could be spread, once you give consent and a risk profile",
+      "run a savings projection, which a reviewer approves first"
+    ],
+    "wontDo": [
+      "tell you which product is best for you",
+      "quote a figure that isn't in your account records",
+      "move money or open accounts"
+    ],
+    "helpWith": "your account balance, FSCS coverage, savings products, portfolio optimisation",
+    "askAbout": "your balance, savings products, or FSCS coverage",
+    "eyebrow": "Savings guide",
+    "tagline": "Your savings, sorted.",
+    "welcome": null,
+    "starterQuestions": [
+      "What is my balance?",
+      "Am I covered by the FSCS?",
+      "What savings products are available?"
+    ]
+  }
+}

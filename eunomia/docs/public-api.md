@@ -1,0 +1,170 @@
+# Public API
+
+Owner, 2026-11-08: a new public API, versioned on its own, over the existing
+turn pipeline; not a rewrite. The pipeline holds the guards and verifiers the
+suites cover, so a platform's traffic goes through the same steps as web chat.
+
+**Who is who.** The _platform_ is the business buying the agent (a savings
+platform, a council). Its _server_ calls this API with a _platform key_. Its
+_customer_ (a saver, a resident) never calls it directly. The _installation_
+is the instance serving that platform; each platform has its own.
+
+Shipped so far: see "Status" at the end. Everything else here is design.
+
+## The shape
+
+Base path `/public/v1`. The platform owns its data and tools; the agent asks
+for them. The platform names its conversations and messages with its own ids,
+so a retry is safe and nothing has to be mapped on its side.
+
+| Route | Key scope | Purpose |
+| --- | --- | --- |
+| `POST /public/v1/conversations` | runtime | Start: `id`, `customer_id`, `channel`, optional `metadata` |
+| `GET /public/v1/conversations/{id}` | runtime | Status and turns |
+| `POST /public/v1/conversations/{id}/messages` | runtime | A customer's message: `id`, `body`; the reply comes back in the response |
+| `PUT /public/v1/conversations/{id}/assignee` | runtime | Pass to a person, or back to the agent |
+| `PUT /public/v1/conversations/{id}/finish` | runtime | End it |
+| `POST /public/v1/writes/{id}/confirm` | runtime | The customer pressed Confirm on a write's card: `customer_id`, `account_id`, optional `amount_minor_units` |
+| `GET /public/v1/writes/{id}?customer_id=` | runtime | A write's state |
+
+The routes exist only where the database does: without one there is no public
+API (404), because keys and receipts must survive a restart. Turns use the
+reply built from the evidence, as the inbound channel does; a live composer is
+not available here yet.
+
+The reply's body has the shape a later `agent.message` webhook will carry, so
+adding webhooks changes nothing for a client already integrated. Direct
+replies come first (owner, 2026-11-08): a first client then needs no webhook
+receiver, and the turn deadline (20 s) is enough for FAQ answers. Long-running
+work, such as back-office tasks, will need webhooks.
+
+## Platform keys
+
+`Authorization: Bearer <platform key>`. The secret is long, random and shown
+once; only its SHA-256 hash is stored (a slow password hash adds nothing to a
+secret that cannot be guessed). A key has a name, a scope (`runtime` or
+`config`), an expiry, and can be revoked or rotated (a rotation keeps the old
+key working for an overlap, 24 hours by default). It belongs to the
+instance it was made on: no installation column, because each client has its
+own instance.
+
+The platform vouches for `customer_id`. That is the trade-off of this shape: a
+leaked key can act as any of that platform's customers, which is why keys
+expire, rotate and have their own request limit.
+
+## Retries
+
+Each message carries the platform's own `id`. A repeat gets the stored reply
+and the header `idempotent-replayed: true`; the turn does not run twice. The
+first attempt writes an "in progress" receipt, and the database's unique row
+decides the winner if two arrive at once: the loser is told to retry shortly.
+The same `id` with a different body is refused. A receipt left in progress by
+a crash can be taken over after two minutes.
+
+## Errors
+
+Every non-2xx response has one shape:
+
+```json
+{
+  "code": "unavailable",
+  "message": "The turn could not be completed.",
+  "details": {
+    "trace_id": "…",
+    "retryable": true,
+    "customer_message": "Something went wrong on our side. Nothing has changed."
+  }
+}
+```
+
+`message` is for the platform's developer; `customer_message`, when present,
+is safe to show the customer and comes from the error catalogue, so an
+internal cause cannot leak. Codes: `not_found`, `unauthenticated`,
+`permission_denied`, `invalid_argument`, `failed_precondition`,
+`resource_exhausted`, `already_exists`, `unavailable`, `deadline_exceeded`,
+`internal`.
+
+**A refusal is not an error.** A blocked message or an out-of-area resident
+is a 200 with the reply and an `outcome`. Non-2xx means the API could not do
+the job, so a client's retry logic never resends a refused message.
+
+## Versioning
+
+New fields and new values do not change the version: clients ignore what they
+do not know. Removing or renaming anything means `/public/v2`, with the old
+version running for a stated period (a contract term, owner to set).
+
+The specification is generated from the code's own schemas, and a test fails
+if a route is missing from it.
+
+## Writes: a change on the customer's account
+
+Owner, 2026-11-27: a change the platform's own system makes (giving notice
+on a notice account; for a council, reporting a missed bin) is
+confirmed by the customer alone, on a card, never by a chat message
+(docs/platform-tools.md, Writes). Through this API it goes like this:
+
+```
+platform server: POST /conversations/{id}/messages { body: "Give notice on my notice account" }
+  <- 200 { body, intent: "write", write_request: { write_id, title, offer,
+           legend, options: [{ account_id, account, line, part }], confirm_label,
+           warning, expires } }
+platform app shows the card; the customer presses its button
+platform server: POST /writes/{write_id}/confirm { customer_id, account_id, amount_minor_units? }
+  -> one signed request to the platform's own system, keyed by write_id
+  <- 200 { write_id, status: "done" | "refused" | "unconfirmed" | "sending",
+           message, can_confirm, ... }
+```
+
+- **Only the customer's press may be relayed.** The platform vouches for
+  it, as it vouches for `customer_id`: a contract term. A message saying
+  "yes" is a new message, and offers a new card or none, never a
+  confirmation.
+- **Show the card as sent.** The `legend` (the heading over the choices:
+  "Account", or "Collection" for a missed bin), the options, their lines
+  and the `warning` (set when the platform cannot undo the change) are the
+  installation's wording. Each option's `account_id` is the id of the
+  choice to send back: an account when giving notice, a collection for a
+  missed bin (2026-11-28). `part`, when set, is the bank's limits for a part of the
+  balance, in pence; the whole is always allowed. A card can be confirmed
+  until `expires` (15 minutes); after it, 409 `failed_precondition`, and
+  the customer asks again.
+- **Relaying twice is safe.** `write_id` is the idempotency key the
+  platform's system receives; a repeat, even at the same moment, sends
+  nothing more and returns the write's state.
+- **`message` is what to tell the customer.** `done` and `refused` are
+  final. `unconfirmed` means no answer could be trusted, never "done":
+  `can_confirm` is true for 24 hours and confirming again sends the same
+  key, for the same account and amount only (409 otherwise). `sending`
+  means another relay of the same press is waiting for its answer: read
+  it with `GET /writes/{id}`.
+- **Refused here, in the error shape:** another customer's write
+  (404, as if missing), an account the card did not offer or an amount
+  outside the bank's limits (400, with `details.part`), a malformed id or
+  body (400). Maintenance pauses confirmations with messages (503).
+
+## Handing over to a person
+
+When the agent hands a conversation over (a complaint, someone in difficulty)
+or the platform assigns it to a person, the conversation is `with_person` and
+the agent stops answering; a further message is refused with
+`failed_precondition`, so nothing is silently dropped. The platform's own
+team and channel are the destination: the reply carries the hand-off and its
+reference.
+
+## Status
+
+Build order, each with the test that proves it: `docs/public-api.md` is
+updated as each lands.
+
+| # | Piece | State |
+| --- | --- | --- |
+| 1 | One shared way to run a customer turn | Done: `routes/turn-runner.ts`; the inbound channel gained the out-of-area rule and the installation's own FAQ |
+| 2 | Platform keys | Done: `src/platform/`; `pnpm --filter @eunomia/api platform-key create\|list\|rotate\|revoke` |
+| 3 | Conversations | Done: `routes/public-api.ts`, memory and Postgres stores |
+| 4 | Messages and receipts | Done: exactly one of eight concurrent copies starts (real Postgres) |
+| 5 | Passing to a person | Done: the platform's own team is the destination; the reply carries the hand-off |
+| 6 | Per-key limits and erasure | Done: one configured limit per key (`EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE`, default 600); erasure covers both new tables |
+| 7 | Web app no longer carries a token | Waiting on the owner: how a customer of the hosted web app signs in (a platform embedding the agent calls this API from its own server and does not need it) |
+| 8 | Generated specification | Done: `docs/public-api.openapi.json`, `pnpm --filter @eunomia/api public-openapi` |
+| 9 | Writes (giving notice; a council's missed bin) | Done 2026-11-27: the card in the message reply, `POST /writes/{id}/confirm`, `GET /writes/{id}`; `src/writes/public-writes.test.ts` against the fictional savings platform. 2026-11-28: the card's `legend`; a missed bin runs the same routes (`src/writes/missed-bin.test.ts`) |

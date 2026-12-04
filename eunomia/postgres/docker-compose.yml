@@ -1,0 +1,22 @@
+# Eunomia's own Postgres for local development (decision 0001, revised
+# 2026-11-04): goals, consent and conversations. Separate from the Postgres
+# inside the Langfuse stack, whose tables Langfuse owns. Local only: the port
+# is bound to 127.0.0.1 and the password is a development default.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: eunomia
+      POSTGRES_PASSWORD: eunomia-local-dev
+      POSTGRES_DB: eunomia
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - eunomia-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eunomia -d eunomia"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  eunomia-postgres:

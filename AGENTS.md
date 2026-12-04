@@ -75,6 +75,7 @@ Regression discipline used throughout this repo: after any dependency change, re
 ## CI (`.github/workflows/ci.yml`)
 
 - `verify-web` (type-check, lint, format-check, build) runs on every run of the workflow (started by hand for now) - no secret needed.
+- `verify-eunomia` checks the capstone in `eunomia/` (a separate pnpm workspace with its own README): type-check, lint, format-check, build, unit tests, the offline eval gate, Playwright, the .NET e2e solution and both Docker builds - no secret needed. Run the same from `eunomia/`: `pnpm install && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test`.
 - `verify-python`'s smoke-test and pytest steps are GATED on an `OPENAI_API_KEY` repository secret being configured (`Settings → Secrets and variables → Actions`). Without it, those steps are skipped rather than failing the whole pipeline - a fresh fork or clone without the secret configured still gets a green Python job, just without live-model verification.
 - The pytest suite specifically (`apps/ai-engine/tests/test_agent_evaluation.py`, Day 10) needs a REAL `OPENAI_API_KEY` even to COLLECT (not just run) - `deepeval` validates the key at import time. Local runs need the key exported or `.env` loaded before `pytest` is invoked; `pytest` does not auto-load `.env` on its own.
 

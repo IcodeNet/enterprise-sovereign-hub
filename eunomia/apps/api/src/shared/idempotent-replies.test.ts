@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import test from "node:test";
+import type { Conversation } from "../conversation/store.js";
+import { buildApp } from "../server.js";
+import { FileJsonRecordStore } from "./file-json-record-store.js";
+import { IdempotentReplies, isRetryableStatus, REPLAYED_HEADER } from "./idempotent-replies.js";
+import { withTempDir } from "./test-temp-dir.js";
+
+const ok = { status: 200, headers: { "content-type": "application/json" }, payload: "{}" };
+
+test("a final reply is replayed; a 'try again' reply frees the key so the retry runs", () => {
+  const replies = new IdempotentReplies();
+  assert.equal(replies.begin("c:k1", "f").kind, "run");
+  assert.equal(replies.begin("c:k1", "f").kind, "wait");
+  replies.finish("c:k1", ok);
+  assert.deepEqual(replies.begin("c:k1", "f"), { kind: "replay", reply: ok });
+  assert.equal(replies.begin("c:k1", "other body").kind, "conflict");
+
+  for (const status of [408, 425, 429, 500, 502, 503]) {
+    assert.equal(replies.begin(`c:${status}`, "f").kind, "run");
+    replies.finish(`c:${status}`, { ...ok, status });
+    assert.equal(replies.begin(`c:${status}`, "f").kind, "run", `${status} is retried`);
+  }
+  for (const status of [200, 400, 401, 404, 409]) assert.equal(isRetryableStatus(status), false);
+});
+
+test("kept replies expire, a client that went away frees its key, and the store stays bounded", async () => {
+  let now = 0;
+  const replies = new IdempotentReplies({ ttlMs: 1_000, maxEntries: 2, now: () => now });
+  replies.begin("c:a", "f");
+  replies.finish("c:a", ok);
+  now = 2_000;
+  assert.equal(replies.begin("c:a", "f").kind, "run", "expired");
+
+  const waiting = replies.begin("c:a", "f");
+  assert.equal(waiting.kind, "wait");
+  replies.abandon("c:a");
+  if (waiting.kind === "wait") await waiting.settled;
+  assert.equal(replies.begin("c:a", "f").kind, "run");
+  replies.finish("c:a", ok);
+
+  for (const key of ["b", "c", "d"]) {
+    replies.begin(`c:${key}`, "f");
+    replies.finish(`c:${key}`, ok);
+  }
+  replies.begin("c:e", "f");
+  assert.ok(replies.size() <= 3, `bounded, got ${replies.size()}`);
+});
+
+test("end to end: a turn sent twice with one key runs once, even when both arrive together", async () => {
+  await withTempDir("eunomia-idempotency-", async (dir) => {
+    let composed = 0;
+    const app = buildApp({
+      approvalStorePath: join(dir, "approvals.json"),
+      challengeStorePath: join(dir, "challenges.json"),
+      traceStorePath: join(dir, "traces.json"),
+      policyAuditPath: join(dir, "policy-audit.jsonl"),
+      conversationStorePath: join(dir, "conversations.json"),
+      onlineComposer: async () => {
+        composed += 1;
+        return "You hold £157,500.00 in total.";
+      },
+    });
+    const conversationId = "6f1c2a4e-1d1b-4c55-9b7e-2f5b8f1a0c22";
+    const send = (token: string, key: string, message = "What is my balance?") =>
+      app.inject({
+        method: "POST",
+        url: "/v1/chat",
+        headers: { authorization: `Bearer ${token}`, "idempotency-key": key },
+        payload: { message, mode: "online", model: "gpt-4o-mini", conversationId },
+      });
+    try {
+      const [first, second] = await Promise.all([
+        send("demo-customer-001", "turn-key-0001"),
+        send("demo-customer-001", "turn-key-0001"),
+      ]);
+      const third = await send("demo-customer-001", "turn-key-0001");
+      assert.equal(composed, 1, "the model was asked once");
+      for (const repeat of [second, third]) {
+        assert.equal(repeat.statusCode, 200);
+        assert.equal(repeat.headers[REPLAYED_HEADER], "true");
+        assert.equal(repeat.json().traceId, first.json().traceId);
+        assert.equal(repeat.headers["x-trace-id"], first.headers["x-trace-id"]);
+      }
+      assert.equal(first.headers[REPLAYED_HEADER], undefined);
+      const stored = await new FileJsonRecordStore<Conversation>(
+        join(dir, "conversations.json"),
+      ).list();
+      assert.equal(stored[0]?.turns.length, 1, "the conversation has the turn once");
+
+      const reused = await send("demo-customer-001", "turn-key-0001", "Am I covered?");
+      assert.equal(reused.statusCode, 422);
+      // Keys are per customer: another customer's identical key is their own turn.
+      const other = await app.inject({
+        method: "POST",
+        url: "/v1/chat",
+        headers: { authorization: "Bearer demo-customer-002", "idempotency-key": "turn-key-0001" },
+        payload: { message: "What is my balance?" },
+      });
+      assert.equal(other.statusCode, 200);
+      assert.equal(other.headers[REPLAYED_HEADER], undefined);
+
+      assert.equal((await send("demo-customer-001", "bad key!")).statusCode, 400);
+      // No key: runs as before.
+      const plain = await app.inject({
+        method: "POST",
+        url: "/v1/chat",
+        headers: { authorization: "Bearer demo-customer-001" },
+        payload: { message: "What is my balance?" },
+      });
+      assert.equal(plain.statusCode, 200);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+test("end to end: a turn refused by the rate limit is not kept, so its retry runs", async () => {
+  await withTempDir("eunomia-idempotency-", async (dir) => {
+    const app = buildApp({
+      approvalStorePath: join(dir, "approvals.json"),
+      challengeStorePath: join(dir, "challenges.json"),
+      traceStorePath: join(dir, "traces.json"),
+      policyAuditPath: join(dir, "policy-audit.jsonl"),
+      rateLimit: { maxPerWindow: 1, windowMs: 60_000 },
+    });
+    const send = (key: string) =>
+      app.inject({
+        method: "POST",
+        url: "/v1/chat",
+        headers: { authorization: "Bearer demo-customer-001", "idempotency-key": key },
+        payload: { message: "What is my balance?" },
+      });
+    try {
+      assert.equal((await send("turn-key-a001")).statusCode, 200);
+      const limited = await send("turn-key-b001");
+      assert.equal(limited.statusCode, 429);
+      assert.ok(limited.headers["retry-after"]);
+      const again = await send("turn-key-b001");
+      assert.equal(again.statusCode, 429, "ran again (and was limited again), not replayed");
+      assert.equal(again.headers[REPLAYED_HEADER], undefined);
+    } finally {
+      await app.close();
+    }
+  });
+});

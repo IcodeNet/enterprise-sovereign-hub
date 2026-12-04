@@ -89,3 +89,65 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  verify-eunomia:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: eunomia
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Build
+        run: pnpm build
+
+      - name: Test
+        run: pnpm test
+
+      - name: Run unified eval gate
+        run: pnpm eval:gate
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Browser E2E
+        run: pnpm e2e:playwright
+
+      - name: Build .NET e2e solution
+        run: dotnet build e2e/Eunomia.E2E.sln --configuration Release
+
+      - name: Test .NET e2e solution
+        run: dotnet test e2e/Eunomia.E2E.sln --configuration Release --no-build
+
+      - name: Build API image
+        run: docker build -f apps/api/Dockerfile -t eunomia-api:ci .
+
+      - name: Build Web image
+        run: docker build -f apps/web/Dockerfile -t eunomia-web:ci .

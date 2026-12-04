@@ -1,0 +1,12 @@
+{
+  "clientId": "tidewell",
+  "_note": "A fictional savings platform for building and testing the FAQ pipeline (roadmap 9). Not a real company; only the shape is borrowed from the market.",
+  "placeholders": {
+    "platform": "Tidewell",
+    "minimumDeposit": "£1,000",
+    "supportHours": "8am to 6pm, Monday to Friday",
+    "noticeCutoffTime": "2pm"
+  },
+  "segments": ["personal", "business"],
+  "tone": "warm, plain, short sentences"
+}

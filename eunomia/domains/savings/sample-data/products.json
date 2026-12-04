@@ -1,0 +1,105 @@
+{
+  "_note": "Fictional products the partner banks list on the platform: each bank sets its rate, term or notice, minimum and maximum deposit (pence), whether it takes new money and, for a notice product, whether notice can be given on part of the balance (partialNotice: the smallest part, and what must stay in the account); the platform only lists them (owner correction 2026-11-06).",
+  "products": [
+    {
+      "productId": "easy-access-saver",
+      "bankGroup": "northfield-bank",
+      "name": "Easy Access Saver",
+      "annualRatePercent": 4.1,
+      "rateHistory": [
+        {
+          "from": "2023-01-01",
+          "ratePercent": 4.1
+        }
+      ],
+      "termMonths": null,
+      "access": "instant",
+      "isa": false,
+      "minDepositMinorUnits": 100000,
+      "maxDepositMinorUnits": 25000000,
+      "openToNewMoney": true
+    },
+    {
+      "productId": "one-year-fixed",
+      "bankGroup": "northfield-bank",
+      "name": "One-Year Fixed Saver",
+      "annualRatePercent": 4.6,
+      "rateHistory": [
+        {
+          "from": "2023-01-01",
+          "ratePercent": 4.8
+        },
+        {
+          "from": "2025-06-01",
+          "ratePercent": 4.6
+        }
+      ],
+      "termMonths": 12,
+      "access": "fixed",
+      "isa": false,
+      "minDepositMinorUnits": 1000000,
+      "maxDepositMinorUnits": 100000000,
+      "openToNewMoney": true
+    },
+    {
+      "productId": "notice-90",
+      "bankGroup": "harborview-savings",
+      "name": "90-Day Notice Saver",
+      "annualRatePercent": 4.35,
+      "rateHistory": [
+        {
+          "from": "2023-01-01",
+          "ratePercent": 4.35
+        }
+      ],
+      "termMonths": null,
+      "access": "notice",
+      "noticeDays": 90,
+      "partialNotice": {
+        "minWithdrawalMinorUnits": 100000,
+        "minRemainingMinorUnits": 100000
+      },
+      "isa": false,
+      "minDepositMinorUnits": 500000,
+      "maxDepositMinorUnits": 50000000,
+      "openToNewMoney": true
+    },
+    {
+      "productId": "cash-isa",
+      "bankGroup": "northfield-bank",
+      "name": "Cash ISA Saver",
+      "annualRatePercent": 4.2,
+      "rateHistory": [
+        {
+          "from": "2023-01-01",
+          "ratePercent": 4.2
+        }
+      ],
+      "termMonths": null,
+      "access": "instant",
+      "isa": true,
+      "minDepositMinorUnits": 100,
+      "maxDepositMinorUnits": 2000000,
+      "openToNewMoney": true
+    },
+    {
+      "productId": "harborview-cash-isa",
+      "bankGroup": "harborview-savings",
+      "name": "Cash ISA Saver",
+      "annualRatePercent": 4.2,
+      "rateHistory": [
+        {
+          "from": "2023-01-01",
+          "ratePercent": 4.2
+        }
+      ],
+      "termMonths": null,
+      "access": "instant",
+      "isa": true,
+      "minDepositMinorUnits": 100,
+      "maxDepositMinorUnits": 2000000,
+      "openToNewMoney": false,
+      "_note": "Each bank lists its own ISA: customer 005's Cash ISA is at Harborview, so it is Harborview's product, not Northfield's (2026-11-06). Closed to new money, as a bank may close a product while its holders keep it."
+    }
+  ]
+}

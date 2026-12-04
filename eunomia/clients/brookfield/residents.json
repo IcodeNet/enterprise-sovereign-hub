@@ -1,0 +1,65 @@
+{
+  "_note": "Test residents for the picker (roadmap 15; owner 2026-11-08). All fictional: the BK, HV and NF postcode areas do not exist in the UK. Two live outside Brookfield on purpose. Matched to a sign-in by customerId.",
+  "people": [
+    {
+      "customerId": "customer-001",
+      "name": "Alex Morgan",
+      "firstName": "Alex",
+      "address": "14 Mill Lane",
+      "postcode": "BK1 2AB",
+      "councilArea": "Brookfield",
+      "inArea": true,
+      "councilTaxBand": "C"
+    },
+    {
+      "customerId": "customer-002",
+      "name": "Jamie Chen",
+      "firstName": "Jamie",
+      "address": "2 Station Approach",
+      "postcode": "BK1 4DF",
+      "councilArea": "Brookfield",
+      "inArea": true,
+      "councilTaxBand": "B"
+    },
+    {
+      "customerId": "customer-003",
+      "name": "Priya Patel",
+      "firstName": "Priya",
+      "address": "Flat 6, Orchard Court",
+      "postcode": "BK2 7GH",
+      "councilArea": "Brookfield",
+      "inArea": true,
+      "councilTaxBand": "A"
+    },
+    {
+      "customerId": "customer-004",
+      "name": "Sam Patel",
+      "firstName": "Sam",
+      "address": "3 Quay Road",
+      "postcode": "HV4 9XY",
+      "councilArea": "Harborview",
+      "inArea": false,
+      "councilTaxBand": "D"
+    },
+    {
+      "customerId": "customer-005",
+      "name": "Jordan Rivera",
+      "firstName": "Jordan",
+      "address": "41 Church Walk",
+      "postcode": "BK3 1JL",
+      "councilArea": "Brookfield",
+      "inArea": true,
+      "councilTaxBand": "E"
+    },
+    {
+      "customerId": "customer-006",
+      "name": "Morgan Blake",
+      "firstName": "Morgan",
+      "address": "8 Ferry Street",
+      "postcode": "NF2 6QP",
+      "councilArea": "Northfield",
+      "inArea": false,
+      "councilTaxBand": "C"
+    }
+  ]
+}

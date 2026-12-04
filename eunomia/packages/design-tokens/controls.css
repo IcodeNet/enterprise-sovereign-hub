@@ -1,0 +1,171 @@
+/*
+ * Form controls every surface shares, drawn from the theme's tokens, so a
+ * platform's theme changes them everywhere at once (white-label) and a fix
+ * lands once. Before (owner, 2026-11-06), the select caret was fixed for one
+ * screen's selects only and the customer-profile picker kept the browser's
+ * own arrow, hard against the right border.
+ *
+ * The browser's arrow ignores padding, so it is replaced by a caret drawn
+ * from two gradients in the muted text colour, `control.caretInset` in from
+ * the edge, with room kept for it. `:not([multiple], [size])` leaves list
+ * boxes alone and outranks a single class, so a screen's own `padding` or
+ * `background` shorthand cannot take the caret or its room away.
+ */
+select:not([multiple], [size]) {
+  appearance: none;
+  padding-inline-end: calc(
+    var(--eunomia-control-caret-inset) * 2 + var(--eunomia-control-caret-size) + 1px
+  );
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--eunomia-color-text-muted) 50%),
+    linear-gradient(135deg, var(--eunomia-color-text-muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - var(--eunomia-control-caret-inset) - var(--eunomia-control-caret-size)) 50%,
+    calc(100% - var(--eunomia-control-caret-inset)) 50%;
+  background-size: var(--eunomia-control-caret-size) var(--eunomia-control-caret-size);
+  background-repeat: no-repeat;
+}
+
+/*
+ * Buttons, chips, text fields and disclosures: one look for every screen,
+ * from the theme's tokens (white-label: a platform's theme changes them all).
+ * A screen adds only layout (margins, alignment), never colour, size,
+ * corners or type. Variants by attribute, so one class name stays stable:
+ *
+ *   <button class="eu-button">                       secondary action
+ *   <button class="eu-button" data-variant="primary"> the one main action
+ *   <button class="eu-button" data-variant="link">    an action in running text
+ *   <button class="eu-button" data-size="small">      a tool in a dense panel
+ *   <button class="eu-chip" aria-pressed="true">      a suggestion or a toggle
+ */
+.eu-button,
+.eu-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--eunomia-color-border-strong);
+  border-radius: var(--eunomia-radius-pill);
+  color: var(--eunomia-color-text-primary);
+  font: inherit;
+  line-height: 1.25;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.eu-button {
+  min-height: var(--eunomia-control-height);
+  padding: 6px 16px;
+  background: transparent;
+  font-size: var(--eunomia-control-font-size);
+}
+
+.eu-button:hover:not(:disabled) {
+  border-color: var(--eunomia-color-accent);
+}
+
+.eu-button[data-variant="primary"] {
+  border-color: var(--eunomia-color-accent);
+  background: var(--eunomia-color-accent);
+  color: var(--eunomia-color-accent-text);
+  font-weight: 600;
+}
+
+.eu-button[data-variant="primary"]:hover:not(:disabled) {
+  border-color: var(--eunomia-color-accent-strong);
+  background: var(--eunomia-color-accent-strong);
+}
+
+.eu-button[data-variant="link"] {
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--eunomia-color-text-muted);
+  font-size: var(--eunomia-control-font-size-small);
+  text-decoration: underline;
+  text-decoration-color: var(--eunomia-color-border-strong);
+  text-underline-offset: 3px;
+}
+
+.eu-button[data-variant="link"]:hover:not(:disabled) {
+  color: var(--eunomia-color-accent);
+  text-decoration-color: currentColor;
+}
+
+.eu-button[data-size="small"] {
+  min-height: var(--eunomia-control-height-small);
+  border-radius: var(--eunomia-radius-control);
+  padding: 4px 8px;
+  background: var(--eunomia-color-surface);
+  font-size: 11px;
+}
+
+.eu-chip {
+  min-height: var(--eunomia-control-height-small);
+  padding: 4px 12px;
+  background: var(--eunomia-color-surface-muted);
+  font-size: var(--eunomia-control-font-size-small);
+}
+
+.eu-chip:hover:not(:disabled),
+.eu-chip[aria-pressed="true"] {
+  border-color: var(--eunomia-color-accent);
+  background: var(--eunomia-color-accent-soft);
+  color: var(--eunomia-color-accent-soft-text);
+}
+
+.eu-chip[aria-pressed="true"] {
+  font-weight: 600;
+}
+
+:is(.eu-button, .eu-chip):disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+:is(.eu-button, .eu-chip, .eu-input, .eu-disclosure > summary):focus-visible {
+  outline: 2px solid var(--eunomia-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.eu-input {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--eunomia-color-border-strong);
+  border-radius: var(--eunomia-radius-control);
+  padding: 8px 10px;
+  background-color: var(--eunomia-color-surface);
+  color: var(--eunomia-color-text-primary);
+  font: inherit;
+}
+
+.eu-input:focus-visible {
+  border-color: var(--eunomia-color-accent);
+}
+
+.eu-disclosure {
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-control);
+  padding: 8px 10px;
+  background: var(--eunomia-color-surface-raised);
+  font-size: var(--eunomia-control-font-size-small);
+}
+
+.eu-disclosure > summary {
+  color: var(--eunomia-color-text-primary);
+  cursor: pointer;
+  font-weight: 650;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eu-button,
+  .eu-chip {
+    transition: none;
+  }
+}

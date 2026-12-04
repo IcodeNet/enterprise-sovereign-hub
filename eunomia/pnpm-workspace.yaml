@@ -1,0 +1,16 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+allowBuilds:
+  esbuild: true
+
+# Next 15 pins postcss 8.4.31, which has two high and two moderate advisories
+# (GHSA-6g55-p6wh-862q, GHSA-r28c-9q8g-f849 and follow-ups), fixed in 8.5.18+.
+# Same major version; drop this once Next ships a fixed postcss itself.
+overrides:
+  postcss: ^8.5.18
+  # fastify's validator (@fastify/ajv-compiler, ajv) pulls fast-uri 3.1.8 and
+  # 4.2.1: URI scheme spoofing and host confusion advisories, fixed in 3.1.9
+  # and 4.2.3. Same majors; drop these once fastify's dependencies move on.
+  "fast-uri@>=3.0.0 <3.1.9": ^3.1.9
+  "fast-uri@>=4.0.0 <4.2.3": ^4.2.3

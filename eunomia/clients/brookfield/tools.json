@@ -1,0 +1,21 @@
+{
+  "_note": "Where Brookfield's record tools read from (docs/platform-tools.md). The host is fictional (.example never resolves): locally, EUNOMIA_TOOLS_LOCAL_HOSTS=records.brookfield.example=127.0.0.1:8790 sends it to the local records server (pnpm records:brookfield). pnpm records:brookfield also serves the fictional council's recent collections and takes a missed-bin report (dev/council-platform.ts). The secret's value is set in the environment only, at least 32 characters.",
+  "version": 1,
+  "secret": "BROOKFIELD_TOOLS_SIGNING_KEY",
+  "hosts": ["records.brookfield.example"],
+  "tools": {
+    "getCouncilTaxBalance": {
+      "url": "https://records.brookfield.example/v1/council-tax/balance"
+    },
+    "getBinDay": {
+      "url": "https://records.brookfield.example/v1/bins/next-collection"
+    },
+    "listRecentCollections": {
+      "url": "https://records.brookfield.example/v1/bins/recent-collections"
+    },
+    "reportMissedBin": {
+      "url": "https://records.brookfield.example/v1/bins/missed",
+      "undoable": false
+    }
+  }
+}

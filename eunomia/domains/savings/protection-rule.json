@@ -1,0 +1,8 @@
+{
+  "_note": "The UK deposit protection scheme's rule, as data the savings tools read (docs/installation-extraction.md, fix 6): never from the model, never in code. For a joint account the limit applies to each eligible holder's share. Change the limit here, with a new schemeVersion and the old one under previous.",
+  "schemeVersion": "fscs-2026.1",
+  "limitMinorUnits": 12000000,
+  "jointAccountBasis": "per_eligible_holder",
+  "effectiveFrom": "2025-12-01",
+  "previous": { "limitMinorUnits": 8500000, "until": "2025-11-30" }
+}
