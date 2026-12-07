@@ -1,0 +1,5 @@
+# Gap analysis
+
+Status: provisional E00 baseline, 2026-12-07. Not a completed audit.
+
+E01 remaining domain coupling per installation-extraction; revalidate stale findings. E02 OIDC absent in inspected auth; E03 tenant scope not present in AuthenticatedUser; E04 policy lifecycle/UI unverified; E05 known limitations in roadmap, reserve novel methods; E06 MCP protocol and egress enforcement unverified; E07 existing gates require reproducibility; E08 PostgreSQL and chain assets require restore/concurrency verification; E09 admin capability unverified; E10 CI/Docker present, production IaC unverified; E11 resilience modules present, SLOs unmeasured; E12 OpenAPI/setup present, distribution/upgrade unverified. Absence from inventory is not proof of absence.
