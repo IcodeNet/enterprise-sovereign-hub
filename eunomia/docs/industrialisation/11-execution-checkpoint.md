@@ -1,0 +1,15 @@
+# E00 execution checkpoint
+
+2026-12-07. Prior baseline commit: `0037f0d833a74a20b7a7be2627f33e427afbf3a4`. Issues #2–13 open; no open PRs at inspection. Existing successful CI runs target `91653e4dfbdc25ebcb28205ac262f2e2f294cd10`, not the industrialisation head.
+
+## Verified findings
+- `.github/workflows/ci.yml` is deliberately manual-only for budget reasons. Its verify-eunomia job already covers Node 22, Corepack, .NET 10, frozen install, typecheck, lint, format, build, tests, unified eval gate, Playwright, .NET E2E and Docker builds. Reuse rather than duplicate. Do not re-enable paid triggers without budget approval.
+- `.github/workflows/ai-eval-gate.yml` is also manual-only and includes unrelated paid model checks. Do not treat it as a Eunomia-specific gate.
+- API package uses Node's test runner with tsx, not Vitest. Preserve existing runner rather than migrate gratuitously. Fastify, pg and zod already present.
+- server.ts imports PostgreSQL and file/memory implementations, domain configuration, policy audit, telemetry, rate limiting and readiness. Audit actual selection logic and production fallback before changing persistence.
+
+## Outstanding
+Full source audit, grant work-package mapping, native milestones, runtime baseline. Connector exposes workflow reads and reruns but no initial workflow dispatch or milestone creation action. No tests executed in this checkpoint. No claim of readiness.
+
+## Next safe actions
+Inspect production store selection and auth route registration; inspect tenant scope in repositories and tool bindings; inspect eval gate prerequisites and offline operation. Record source-specific findings. Use a suitable execution environment for baseline tests. Keep research innovations reserved. Grant eligibility rules and assessment criteria must still be confirmed before submission.
