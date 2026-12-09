@@ -76,11 +76,24 @@ export class PostgresPolicyAuditStore implements PolicyAuditStore {
     }
   }
 
-  /** Walks the chain in order; the first entry whose links or hash do not match, if any. */
+  /**
+   * Walks the chain in order; the first entry whose links or hash do not
+   * match, if any. The columns kept beside the record (trace, customer,
+   * decision and both hashes) must also match the hashed record text, so a
+   * change to a column that queries read, such as decision, is caught too.
+   */
   public async verify(): Promise<{ entries: number; brokenAt: number | null }> {
     await this.ready();
-    const result = await this.pool.query<{ seq: string; record: string }>(
-      "select seq, record from policy_audit order by seq",
+    const result = await this.pool.query<{
+      seq: string;
+      trace_id: string;
+      customer_id: string;
+      decision: string;
+      previous_entry_hash: string | null;
+      entry_hash: string;
+      record: string;
+    }>(
+      "select seq, trace_id, customer_id, decision, previous_entry_hash, entry_hash, record from policy_audit order by seq",
     );
     let previous: string | null = null;
     for (const row of result.rows) {
@@ -88,7 +101,13 @@ export class PostgresPolicyAuditStore implements PolicyAuditStore {
         row.record,
       ) as PolicyAuditStoredRecord;
       const expected = computePolicyAuditEntryHash(record as PolicyAuditRecord, previous);
-      if (previousEntryHash !== previous || entryHash !== expected) {
+      const columnsMatch =
+        row.trace_id === record.traceId &&
+        row.customer_id === record.customerId &&
+        row.decision === record.decision &&
+        row.previous_entry_hash === previousEntryHash &&
+        row.entry_hash === entryHash;
+      if (previousEntryHash !== previous || entryHash !== expected || !columnsMatch) {
         return { entries: result.rows.length, brokenAt: Number(row.seq) };
       }
       previous = entryHash;

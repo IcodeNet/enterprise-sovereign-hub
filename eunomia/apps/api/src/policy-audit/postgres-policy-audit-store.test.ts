@@ -47,3 +47,70 @@ test(
     }
   },
 );
+
+test(
+  "a changed column is caught too, not only a changed record: decision, customer, trace and hashes",
+  { skip: databaseUrl ? false : "EUNOMIA_DATABASE_URL not set (pnpm db:up, then set it)" },
+  async () => {
+    const schema = `audit_test_${randomUUID().replaceAll("-", "")}`;
+    const setup = new pg.Pool({ connectionString: databaseUrl });
+    await setup.query(`create schema ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: databaseUrl,
+      options: `-c search_path=${schema}`,
+    });
+    try {
+      const store = new PostgresPolicyAuditStore(pool);
+      for (let n = 0; n < 5; n += 1) {
+        await store.append({
+          traceId: `trace-${n}`,
+          customerId: "customer-a",
+          intent: "balance",
+          riskTier: "low",
+          actionClass: "read",
+          requiresReviewerApproval: false,
+          decision: "deny",
+          outcome: "reply_served",
+          incidentTaxonomy: "successful_controlled_operation",
+          controlCategory: "action_policy",
+          timestamp: "2026-11-06T10:00:00.000Z",
+        } as never);
+      }
+      assert.equal((await store.verify()).brokenAt, null);
+      // Each change touches only a column a query might read, leaving the record text alone.
+      // Each pair: the change, then the statement that puts the row back.
+      const changes: Array<[number, string, string]> = [
+        [
+          2,
+          "update policy_audit set decision = 'allow' where seq = 2",
+          "update policy_audit set decision = 'deny' where seq = 2",
+        ],
+        [
+          3,
+          "update policy_audit set customer_id = 'customer-b' where seq = 3",
+          "update policy_audit set customer_id = 'customer-a' where seq = 3",
+        ],
+        [
+          4,
+          "update policy_audit set trace_id = 'trace-other' where seq = 4",
+          "update policy_audit set trace_id = 'trace-3' where seq = 4",
+        ],
+        [
+          5,
+          "update policy_audit set previous_entry_hash = repeat('0', 64) where seq = 5",
+          "update policy_audit p set previous_entry_hash = q.entry_hash from policy_audit q where p.seq = 5 and q.seq = 4",
+        ],
+      ];
+      for (const [seq, change, restore] of changes) {
+        await pool.query(change);
+        assert.equal((await store.verify()).brokenAt, seq, change);
+        await pool.query(restore);
+        assert.equal((await store.verify()).brokenAt, null, restore);
+      }
+    } finally {
+      await pool.end();
+      await setup.query(`drop schema ${schema} cascade`);
+      await setup.end();
+    }
+  },
+);
