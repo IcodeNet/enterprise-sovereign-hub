@@ -11,7 +11,7 @@ import type { PostgresPolicyAuditStore } from "./postgres-policy-audit-store.js"
  *
  * - verify: walks the chain and names the first broken entry.
  * - anchor: appends the chain's head (entries and newest hash) to an anchor
- *   file. Keep that file where the database's writers can't change it.
+ *   file. Keep that file where anyone who can change the database can't reach it.
  * - verify-anchor: verify, then checks the latest anchor still matches, which
  *   catches a log rewritten with recomputed hashes, or one cut short.
  */

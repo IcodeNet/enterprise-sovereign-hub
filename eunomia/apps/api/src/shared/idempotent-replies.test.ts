@@ -71,10 +71,16 @@ test("end to end: a turn sent twice with one key runs once, even when both arriv
         payload: { message, mode: "online", model: "gpt-4o-mini", conversationId },
       });
     try {
-      const [first, second] = await Promise.all([
+      const both = await Promise.all([
         send("demo-customer-001", "turn-key-0001"),
         send("demo-customer-001", "turn-key-0001"),
       ]);
+      // Either request may reach the server first: the one that ran is the one
+      // without the replay header, whichever order they were sent in.
+      const ranFirst = both.findIndex((reply) => reply.headers[REPLAYED_HEADER] === undefined);
+      assert.notEqual(ranFirst, -1, "one of the two ran the turn");
+      const first = both[ranFirst]!;
+      const second = both[1 - ranFirst]!;
       const third = await send("demo-customer-001", "turn-key-0001");
       assert.equal(composed, 1, "the model was asked once");
       for (const repeat of [second, third]) {
