@@ -80,13 +80,22 @@ test("/ready checks the account data for real and lists the optional dependencie
 });
 
 test("a probe that throws shows a generic reason, never the error's own text", async () => {
-  const probes = new DependencyProbes({
-    broken: async () => {
-      throw new Error("connect ECONNREFUSED 10.0.0.5:5432 for role admin");
+  const logged: Array<{ name: string; message: string }> = [];
+  const probes = new DependencyProbes(
+    {
+      broken: async () => {
+        throw new Error("connect ECONNREFUSED 10.0.0.5:5432 for role admin");
+      },
     },
-  });
+    Date.now,
+    (name, error) => logged.push({ name, message: (error as Error).message }),
+  );
   const results = await probes.check();
   assert.deepEqual(results.broken, { status: "degraded", detail: "probe failed" });
+  // The real reason still reaches the operator, through the log.
+  assert.deepEqual(logged, [
+    { name: "broken", message: "connect ECONNREFUSED 10.0.0.5:5432 for role admin" },
+  ]);
 });
 
 test("database unreachable: /ready's goal probe names no host, port or connection error", async () => {

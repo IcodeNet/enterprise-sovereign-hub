@@ -815,34 +815,41 @@ export function buildApp(options: BuildAppOptions = {}) {
    * spans dropped, review requests kept in the outbox); they show as degraded.
    */
   const ollamaBase = (process.env.EUNOMIA_OLLAMA_BASE_URL ?? "").replace(/\/v1\/?$/, "");
-  const probes = new DependencyProbes({
-    langfuse: httpProbe(langfuse ? `${langfuse.host.replace(/\/+$/, "")}/api/public/health` : null),
-    // The same address the composer calls; listing models uses no tokens.
-    openai: httpProbe(
-      process.env.OPENAI_API_KEY
-        ? `${process.env.EUNOMIA_OPENAI_BASE_URL ?? "https://api.openai.com/v1"}/models`
-        : null,
-      {
-        headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY ?? ""}` },
+  const probes = new DependencyProbes(
+    {
+      langfuse: httpProbe(
+        langfuse ? `${langfuse.host.replace(/\/+$/, "")}/api/public/health` : null,
+      ),
+      // The same address the composer calls; listing models uses no tokens.
+      openai: httpProbe(
+        process.env.OPENAI_API_KEY
+          ? `${process.env.EUNOMIA_OPENAI_BASE_URL ?? "https://api.openai.com/v1"}/models`
+          : null,
+        {
+          headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY ?? ""}` },
+        },
+      ),
+      ollama: httpProbe(ollamaBase ? `${ollamaBase}/api/tags` : null),
+      reviewQueue: async () => {
+        if (!reviewOutbox) return { status: "not configured" };
+        const { waiting, oldest, rejected } = await reviewOutbox.backlog();
+        const setAside = rejected > 0 ? `${rejected} refused by Langfuse` : null;
+        if (waiting === 0 && !setAside) return { status: "ok" };
+        const parts = [waiting > 0 ? `${waiting} waiting since ${oldest}` : null, setAside];
+        return { status: "degraded", detail: parts.filter(Boolean).join("; ") };
       },
-    ),
-    ollama: httpProbe(ollamaBase ? `${ollamaBase}/api/tags` : null),
-    reviewQueue: async () => {
-      if (!reviewOutbox) return { status: "not configured" };
-      const { waiting, oldest, rejected } = await reviewOutbox.backlog();
-      const setAside = rejected > 0 ? `${rejected} refused by Langfuse` : null;
-      if (waiting === 0 && !setAside) return { status: "ok" };
-      const parts = [waiting > 0 ? `${waiting} waiting since ${oldest}` : null, setAside];
-      return { status: "degraded", detail: parts.filter(Boolean).join("; ") };
+      goalStore: goals.probe,
+      qualityAlerts: async () => {
+        const firing = alertGuard.onlineBlockedBy();
+        return firing
+          ? { status: "degraded", detail: `live models paused: ${firing.title}` }
+          : { status: "ok" };
+      },
     },
-    goalStore: goals.probe,
-    qualityAlerts: async () => {
-      const firing = alertGuard.onlineBlockedBy();
-      return firing
-        ? { status: "degraded", detail: `live models paused: ${firing.title}` }
-        : { status: "ok" };
-    },
-  });
+    Date.now,
+    (name, error) =>
+      app.log.warn({ err: error, probe: name }, "readiness: dependency probe failed"),
+  );
   app.get("/ready", async (_request, reply) => {
     const result = await readiness(
       {
@@ -855,7 +862,9 @@ export function buildApp(options: BuildAppOptions = {}) {
           await getAvailableProducts.execute({}, { customerId: "readiness-probe" });
           return "ok";
         } catch (error) {
-          return `unavailable: ${error instanceof Error ? error.message : "read failed"}`;
+          // /ready is public: the real error goes to the log only.
+          app.log.warn({ err: error }, "readiness: account data unavailable");
+          return "unavailable: account data could not be read";
         }
       },
     );
