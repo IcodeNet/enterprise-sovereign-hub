@@ -10,6 +10,7 @@ import test from "node:test";
 import Fastify from "fastify";
 import { ExperimentFileStore } from "../dev/experiments.js";
 import { CLIENTS_DIR } from "../dev/labels.js";
+import { playAndWait } from "../shared/test-play.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 import { JsonConversationStore, type Conversation } from "../conversation/store.js";
 import { registerDevExperimentRoutes, type PlayTurn } from "./dev-experiments.js";
@@ -92,21 +93,16 @@ test("a row passes only if every try passes; one try of a model-shaped run is no
     try {
       const id = (await call("POST", "/v1/dev/experiments", { name: "Tries" })).json().id as string;
       const r1 = (await call("POST", `/v1/dev/experiments/${id}/runs`, {})).json().runId as string;
-      const online = await call("POST", `/v1/dev/experiments/${id}/runs/${r1}/sets`, {
+      const online = await playAndWait<{ splits: { dev: object } }>(app, id, r1, {
         file: "record-turns.jsonl",
         mode: "online",
       });
-      assert.equal(online.statusCode, 200, online.body);
-      assert.deepEqual(online.json().splits.dev, { rows: 2, passed: 1 });
+      assert.deepEqual(online.splits.dev, { rows: 2, passed: 1 });
       assert.equal(asked.length, 6, "online defaults to 3 tries per row");
       assert.ok(asked.every((mode) => mode === "online"));
 
       const r2 = (await call("POST", `/v1/dev/experiments/${id}/runs`, {})).json().runId as string;
-      await call("POST", `/v1/dev/experiments/${id}/runs/${r2}/sets`, {
-        file: "record-turns.jsonl",
-        mode: "online",
-        tries: 1,
-      });
+      await playAndWait(app, id, r2, { file: "record-turns.jsonl", mode: "online", tries: 1 });
       const detail = (await call("GET", `/v1/dev/experiments/${id}`)).json() as {
         runs: Array<{
           scored: Array<{

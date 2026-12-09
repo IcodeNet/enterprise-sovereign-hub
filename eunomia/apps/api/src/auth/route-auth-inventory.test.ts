@@ -19,7 +19,7 @@ import { concrete, routesFromTree, withRouteTableApp } from "./test-route-table.
  * route changes it on purpose: check that the route is protected (or listed
  * above), then update the number. A route that disappears shows up here too.
  */
-const EXPECTED_ROUTE_COUNT = 48;
+const EXPECTED_ROUTE_COUNT = 49;
 
 test("every route refuses a request with no credentials, except the listed open routes", async () => {
   await withRouteTableApp(async (app, routes) => {

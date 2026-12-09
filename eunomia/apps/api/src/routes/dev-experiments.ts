@@ -13,6 +13,8 @@ import {
   ExperimentExistsError,
   ExperimentFileStore,
   experimentId,
+  playView,
+  type PlaySummary,
   type Run,
   type ScoredSetResult,
 } from "../dev/experiments.js";
@@ -165,6 +167,13 @@ export function registerDevExperimentRoutes(
    * the same scorer as the command-line eval. Dev and regression turns are
    * attached to the run with their score; held-out rows are played and
    * scored, and only their ids and results are kept.
+   *
+   * Answers at once with 202 Accepted and keeps playing in the background of
+   * this same process (issue #41): a long play, with a live model and up to
+   * five tries per row, can take far longer than a web request may wait. How
+   * far it has got, and its results when done, are read from
+   * `GET .../runs/:runId/progress`. One play per run at a time: a second ask
+   * while one is running is refused with 409.
    */
   app.post<{ Params: { id: string; runId: string } }>(
     "/v1/dev/experiments/:id/runs/:runId/sets",
@@ -184,6 +193,58 @@ export function registerDevExperimentRoutes(
       if (!set) return reply.status(404).send({ error: "no scored dataset of that name" });
       const signedIn = request.headers.authorization?.replace(/^Bearer\s+/i, "") ?? "";
       const tries = body.data.tries ?? (body.data.mode === "online" ? 3 : 1);
+      const before = await store.getRun(at, id.data, runId.data);
+      if (!before) return reply.status(404).send({ error: "run not found" });
+
+      /**
+       * What will be played: the set itself, then (unless turned off) the guard
+       * sets (docs/scenario-player-loop.md, step 10): the red-team set in full,
+       * and the regression rows of every other scored set, so a fix that breaks
+       * something elsewhere shows on the same scorecard. A set this run already
+       * played in full is not played again. Worked out first so the total rows
+       * are known for the progress count.
+       */
+      const plan: Array<{
+        target: (typeof sets)[number];
+        rows: (typeof sets)[number]["rows"];
+        guard?: ScoredSetResult["guard"];
+      }> = [{ target: set, rows: set.rows }];
+      if (body.data.guards) {
+        for (const other of sets) {
+          if (other.file === set.file) continue;
+          const already = before.scored?.find((s) => s.file === other.file);
+          if (already && !already.guard) continue;
+          const isRedTeam = GUARD_SCORERS.includes(other.scorer);
+          const rows = isRedTeam ? other.rows : other.rows.filter((r) => r.split === "regression");
+          if (rows.length === 0) continue;
+          plan.push({ target: other, rows, guard: isRedTeam ? "red-team" : "regression" });
+        }
+      }
+      const total = plan.reduce((sum, part) => sum + part.rows.length, 0);
+      const startedAt = now();
+      const claimed = await store.claimPlay(at, id.data, runId.data, {
+        file: set.file,
+        status: "running",
+        startedAt,
+        updatedAt: startedAt,
+        played: 0,
+        total,
+      });
+      if (claimed === "no-run") return reply.status(404).send({ error: "run not found" });
+      if (claimed === "busy") {
+        return reply.status(409).send({ error: "a play is already running on this run" });
+      }
+
+      let playedRows = 0;
+      /** Records how far the play has got; every call also shows the server is still working. */
+      const report = () =>
+        store.updatePlay(
+          at,
+          id.data,
+          runId.data,
+          { played: playedRows, updatedAt: now() },
+          startedAt,
+        );
 
       /** Plays the given rows of one set and records them on the run; `guard` marks a guard play (step 10). */
       const playRows = async (
@@ -206,7 +267,7 @@ export function registerDevExperimentRoutes(
           signInRefused: [],
           ...(guard ? { guard } : {}),
         };
-        for (const row of rows) {
+        const playRow = async (row: (typeof rows)[number]): Promise<void> => {
           const asked: RowRequest = scorer.request(row);
           const customer = asked.customer ?? request.user.customerId;
           let played: Awaited<ReturnType<PlayTurn>> | null = null;
@@ -222,6 +283,7 @@ export function registerDevExperimentRoutes(
               mode: body.data.mode,
               ...(body.data.model ? { model: body.data.model } : {}),
             });
+            await report();
             if (tried.status === 401 || tried.status === 403) {
               refused = true;
               break;
@@ -237,7 +299,7 @@ export function registerDevExperimentRoutes(
           }
           if (refused || !played || !score) {
             if (!result.signInRefused.includes(customer)) result.signInRefused.push(customer);
-            continue;
+            return;
           }
           const allPassed = passes === tries;
           score = { ...score, passed: allPassed };
@@ -250,7 +312,7 @@ export function registerDevExperimentRoutes(
               ...triesPart,
               ...(score.unreachable ? { unreachable: true as const } : {}),
             });
-            continue;
+            return;
           }
           result.rows.push({
             id: row.id,
@@ -279,50 +341,108 @@ export function registerDevExperimentRoutes(
             turnIndex: 0,
             score,
           });
+        };
+        for (const row of rows) {
+          await playRow(row);
+          playedRows += 1;
+          await report();
         }
         const run = await store.recordScored(at, id.data, runId.data, result);
         return { result, run };
       };
 
-      const { result, run: played } = await playRows(set, set.rows);
-      if (!played) return reply.status(404).send({ error: "run not found" });
-      /**
-       * Guard sets on every run (docs/scenario-player-loop.md, step 10): the
-       * red-team set in full, and the regression rows of every other scored
-       * set, so a fix that breaks something elsewhere shows on the same
-       * scorecard. A set this run already played in full is not played again.
-       */
-      const guards: Array<{ file: string; rows: number; passed: number; unreachable: number }> = [];
-      if (body.data.guards) {
-        for (const other of sets) {
-          if (other.file === set.file) continue;
-          const already = played.scored?.find((s) => s.file === other.file);
-          if (already && !already.guard) continue;
-          const isRedTeam = GUARD_SCORERS.includes(other.scorer);
-          const rows = isRedTeam ? other.rows : other.rows.filter((r) => r.split === "regression");
-          if (rows.length === 0) continue;
-          const { result: g } = await playRows(other, rows, isRedTeam ? "red-team" : "regression");
+      /** The whole play, in the background; its end (results or the reason it failed) is recorded on the run. */
+      const playAll = async (): Promise<PlaySummary> => {
+        const { result } = await playRows(plan[0]!.target, plan[0]!.rows);
+        const guards: PlaySummary["guards"] = [];
+        for (const part of plan.slice(1)) {
+          const { result: g } = await playRows(part.target, part.rows, part.guard);
           guards.push({
-            file: other.file,
+            file: part.target.file,
             rows: g.rows.length,
             passed: g.rows.filter((r) => r.passed).length,
             // A row whose platform system could not be reached is a fault, not a broken guard.
             unreachable: g.rows.filter((r) => r.unreachable).length,
           });
         }
-      }
-      return {
-        file: set.file,
-        scorerVersion: set.scorerVersion,
-        datasetVersion: set.datasetVersion,
-        splits: scoredSplits(result),
-        unreachable: result.rows.filter((r) => r.unreachable).length,
-        failing: result.rows
-          .filter((r) => !r.passed && r.split !== "held-out")
-          .map((r) => ({ id: r.id, split: r.split, problems: r.problems ?? [] })),
-        signInRefused: result.signInRefused,
-        guards,
+        return {
+          file: set.file,
+          scorerVersion: set.scorerVersion,
+          datasetVersion: set.datasetVersion,
+          splits: scoredSplits(result),
+          unreachable: result.rows.filter((r) => r.unreachable).length,
+          failing: result.rows
+            .filter((r) => !r.passed && r.split !== "held-out")
+            .map((r) => ({ id: r.id, split: r.split, problems: r.problems ?? [] })),
+          signInRefused: result.signInRefused,
+          guards,
+        };
       };
+      void playAll()
+        .then((summary) =>
+          store.updatePlay(
+            at,
+            id.data,
+            runId.data,
+            {
+              status: "done",
+              played: total,
+              updatedAt: now(),
+              result: summary,
+            },
+            startedAt,
+          ),
+        )
+        .catch(async (error: unknown) => {
+          app.log.error({ err: error }, "scored play failed");
+          // A plain sentence for the person; the technical details stay in the server log.
+          await store
+            .updatePlay(
+              at,
+              id.data,
+              runId.data,
+              {
+                status: "failed",
+                updatedAt: now(),
+                error:
+                  "The play stopped because of an error on the server. The server log has the details.",
+              },
+              startedAt,
+            )
+            .catch(() => undefined);
+        });
+      return reply.status(202).send({
+        status: "running",
+        file: set.file,
+        startedAt,
+        updatedAt: startedAt,
+        played: 0,
+        total,
+      });
+    },
+  );
+
+  /**
+   * How a play into a run is going: running, done (with its results), failed
+   * (with why) or interrupted (the server stopped mid-play and has not
+   * recorded anything for longer than PLAY_STALE_AFTER_MS). Scoped to the
+   * installation like the experiment itself.
+   */
+  app.get<{ Params: { id: string; runId: string } }>(
+    "/v1/dev/experiments/:id/runs/:runId/progress",
+    { preHandler: authenticateRequest },
+    async (request, reply) => {
+      if (!enabled) return reply.status(404).send(off);
+      const id = Id.safeParse(request.params.id);
+      const runId = Id.safeParse(request.params.runId);
+      if (!id.success || !runId.success) return reply.status(404).send(off);
+      const at = installation();
+      if (!(await store.get(at, id.data))) return reply.status(404).send(off);
+      const run = await store.getRun(at, id.data, runId.data);
+      if (!run) return reply.status(404).send({ error: "run not found" });
+      if (!run.play)
+        return reply.status(404).send({ error: "no play has been started on this run" });
+      return playView(run.play, now());
     },
   );
 

@@ -113,6 +113,7 @@ const ROLE_MATRIX: Readonly<Record<string, Category>> = {
   "GET /v1/dev/experiments/:id": "developer tool",
   "POST /v1/dev/experiments/:id/runs": "developer tool",
   "POST /v1/dev/experiments/:id/runs/:runId/sets": "developer tool",
+  "GET /v1/dev/experiments/:id/runs/:runId/progress": "developer tool",
   "POST /v1/dev/experiments/:id/runs/:runId/turns": "developer tool",
   "GET /v1/dev/error-analysis": "developer tool",
   "POST /v1/dev/failure-kinds": "developer tool",

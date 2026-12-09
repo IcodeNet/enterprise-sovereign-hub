@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { useExperiments } from "../hooks/useExperiments";
 import {
   changedRows,
@@ -11,10 +11,14 @@ import {
   type ProgressView,
   type ScoredSetView,
 } from "../model/scenario-player";
+import { endedLine, playedLine, watchPlay, type PlayProgressView } from "../model/play-progress";
 import styles from "../page.module.css";
 
 type Props = {
-  lab: Pick<ReturnType<typeof useExperiments>, "scoredSets" | "playScoredSet" | "detail">;
+  lab: Pick<
+    ReturnType<typeof useExperiments>,
+    "scoredSets" | "playScoredSet" | "playProgress" | "detail"
+  >;
   experimentId: string;
   /** The run plays are added to: the current one, or a new one when none is open. */
   ensureRun: () => Promise<string | null>;
@@ -32,11 +36,15 @@ type Props = {
  */
 export function ScoredSets({ lab, experimentId, ensureRun, busy }: Props) {
   // Each is a stable callback; the hook's object itself is new on every render.
-  const { scoredSets, playScoredSet, detail } = lab;
+  const { scoredSets, playScoredSet, playProgress, detail } = lab;
   const [sets, setSets] = useState<ScoredSetView[]>([]);
   const [file, setFile] = useState("");
   const [progress, setProgress] = useState<ProgressView[]>([]);
   const [playing, setPlaying] = useState(false);
+  /** How far the play has got ("Played N of M"), while one is running. */
+  const [live, setLive] = useState<PlayProgressView | null>(null);
+  /** Stops the polling when the player closes (this panel goes away). */
+  const watching = useRef<AbortController | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [mode, setMode] = useState<"offline" | "online">("offline");
   const [tries, setTries] = useState(1);
@@ -65,6 +73,32 @@ export function ScoredSets({ lab, experimentId, ensureRun, busy }: Props) {
     };
   }, [scoredSets, readProgress]);
 
+  useEffect(() => () => watching.current?.abort(), []);
+
+  /** Follows a play until it ends, then shows its results as before. */
+  async function follow(runId: string) {
+    watching.current?.abort();
+    const controller = new AbortController();
+    watching.current = controller;
+    const ended = await watchPlay(() => playProgress(experimentId, runId), setLive, {
+      signal: controller.signal,
+    });
+    // Closed meanwhile: nothing more to show.
+    if (!ended) return;
+    setLive(null);
+    if (ended.status !== "done" || !ended.result) {
+      setNote(endedLine(ended));
+      return;
+    }
+    const refused =
+      ended.result.signInRefused.length > 0
+        ? `Not scored: the server could not sign in as ${ended.result.signInRefused.join(", ")}. `
+        : "";
+    const guarded = guardsLine(ended.result.guards ?? []);
+    if (refused || guarded) setNote(`${refused}${guarded}`.trim());
+    await readProgress();
+  }
+
   async function score() {
     setPlaying(true);
     setNote(null);
@@ -74,15 +108,16 @@ export function ScoredSets({ lab, experimentId, ensureRun, busy }: Props) {
         setNote("A run could not be started.");
         return;
       }
-      const played = await playScoredSet(experimentId, runId, file, { mode, tries, guards });
-      const refused =
-        played.signInRefused.length > 0
-          ? `Not scored: the server could not sign in as ${played.signInRefused.join(", ")}. `
-          : "";
-      const guarded = guardsLine(played.guards ?? []);
-      if (refused || guarded) setNote(`${refused}${guarded}`.trim());
-      await readProgress();
+      try {
+        setLive(await playScoredSet(experimentId, runId, file, { mode, tries, guards }));
+      } catch (error) {
+        // HTTP 409: this run is already being played into (for example the page was reloaded); follow that play instead.
+        if (!(error instanceof Error && error.message === "HTTP 409")) throw error;
+        setNote("This run is already being scored; showing how far it has got.");
+      }
+      await follow(runId);
     } catch {
+      setLive(null);
       setNote("The set could not be scored.");
     } finally {
       setPlaying(false);
@@ -155,6 +190,11 @@ export function ScoredSets({ lab, experimentId, ensureRun, busy }: Props) {
         {playing ? "Scoring…" : "Score into this run"}
       </button>
       <p className={styles.metaText}>Held-out rows are counted, never shown.</p>
+      {live ? (
+        <p className={styles.metaText} aria-live="polite" data-testid="scored-set-progress">
+          {playedLine(live)}
+        </p>
+      ) : null}
       {note ? (
         <p className={styles.metaText} aria-live="polite">
           {note}
