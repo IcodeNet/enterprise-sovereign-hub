@@ -60,14 +60,9 @@ export class DependencyProbes {
       Object.entries(this.probes).map(async ([name, probe]) => {
         try {
           return [name, await probe()] as const;
-        } catch (error) {
-          return [
-            name,
-            {
-              status: "degraded" as const,
-              detail: error instanceof Error ? error.message : "failed",
-            },
-          ] as const;
+        } catch {
+          // /ready is public, so a probe's own error text (which can name hosts) is never shown.
+          return [name, { status: "degraded" as const, detail: "probe failed" }] as const;
         }
       }),
     );

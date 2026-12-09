@@ -78,3 +78,50 @@ test("/ready checks the account data for real and lists the optional dependencie
     }
   });
 });
+
+test("a probe that throws shows a generic reason, never the error's own text", async () => {
+  const probes = new DependencyProbes({
+    broken: async () => {
+      throw new Error("connect ECONNREFUSED 10.0.0.5:5432 for role admin");
+    },
+  });
+  const results = await probes.check();
+  assert.deepEqual(results.broken, { status: "degraded", detail: "probe failed" });
+});
+
+test("database unreachable: /ready's goal probe names no host, port or connection error", async () => {
+  await withTempDir("eunomia-goal-probe-", async (dir) => {
+    const saved = process.env.EUNOMIA_DATABASE_URL;
+    // Nothing listens on port 1: every query fails at once.
+    process.env.EUNOMIA_DATABASE_URL = "postgres://eunomia@127.0.0.1:1/eunomia";
+    try {
+      const app = buildApp({
+        logger: false,
+        approvalStorePath: join(dir, "approvals.json"),
+        challengeStorePath: join(dir, "challenges.json"),
+        traceStorePath: join(dir, "traces.json"),
+        policyAuditPath: join(dir, "policy-audit.jsonl"),
+      });
+      try {
+        const response = await app.inject({ method: "GET", url: "/ready" });
+        const body = response.json() as {
+          dependencies: Record<string, { status: string; detail?: string }>;
+        };
+        assert.equal(body.dependencies.goalStore?.status, "degraded");
+        assert.equal(
+          body.dependencies.goalStore?.detail,
+          "database not reachable or table not ready",
+        );
+        assert.doesNotMatch(
+          JSON.stringify(body.dependencies),
+          /127\.0\.0\.1|ECONNREFUSED|eunomia@/,
+        );
+      } finally {
+        await app.close();
+      }
+    } finally {
+      if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+      else process.env.EUNOMIA_DATABASE_URL = saved;
+    }
+  });
+});

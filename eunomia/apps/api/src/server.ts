@@ -461,10 +461,9 @@ function goalStoreFor(
         await pool.query("select 1");
         return { status: "ok" };
       } catch (error) {
-        return {
-          status: "degraded",
-          detail: error instanceof Error ? error.message : "unreachable",
-        };
+        // /ready is public: the database's own error (host, port, role) goes to the log only.
+        app.log.warn({ err: error }, "readiness: goal store unavailable");
+        return { status: "degraded", detail: "database not reachable or table not ready" };
       }
     },
   };
