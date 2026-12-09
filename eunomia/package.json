@@ -15,7 +15,7 @@
     "dev:no-langfuse": "EUNOMIA_DEV_LANGFUSE=off node scripts/dev.mjs",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test && node --test scripts/dev-env.test.mjs scripts/legacy-env.test.mjs scripts/dev-stop.test.mjs",
+    "test": "pnpm -r test && node --test scripts/dev-env.test.mjs scripts/legacy-env.test.mjs scripts/dev-stop.test.mjs scripts/test-globs.test.mjs",
     "eval:run": "pnpm --filter @eunomia/evals eval",
     "eval:preflight": "pnpm --filter @eunomia/evals preflight",
     "eval:gate": "pnpm --filter @eunomia/evals gate",
