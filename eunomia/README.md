@@ -180,6 +180,7 @@ Eunomia demo uses a simple API-token map, not OAuth and not JWT verification.
   - A single-machine showcase that wants files on purpose sets `EUNOMIA_ALLOW_FILE_STORES=on`. Only that exact lowercase word counts (not `ON` or `true`), and the API logs a warning at start.
   - Development and test runs keep the files and in-memory stores when no database is set.
   - `apps/api/src/shared/restart-restore.test.ts` checks this with a real database: a goal and the policy audit log survive a server restart, and a copy of every table restored into a fresh schema still serves the goal and verifies the audit log against an anchor taken before the copy.
+  - Tenant isolation (each customer sees and changes only their own records) is tested end to end (`apps/api/src/shared/tenant-isolation.test.ts`): one customer creates a record of every customer-owned kind (chat trace, conversation, challenge, approval, platform write, goal, feedback), and a second signed-in customer cannot read or act on any of them. It runs on files and memory always, and on PostgreSQL (in a throwaway schema) when `EUNOMIA_DATABASE_URL` is set.
 
 Preferred env var (API):
 
