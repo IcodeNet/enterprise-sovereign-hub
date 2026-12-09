@@ -164,8 +164,9 @@ test("buildApp fails startup when EUNOMIA_ALLOWED_ORIGINS is missing outside tes
         ...process.env,
         NODE_ENV: "production",
         EUNOMIA_ALLOWED_ORIGINS: "",
+        // A private token: production refuses the published demo tokens.
         EUNOMIA_AUTH_TOKENS_JSON:
-          '{"demo-customer-001":{"customerId":"customer-001","role":"customer"}}',
+          '{"private-test-token":{"customerId":"customer-001","role":"customer"}}',
       },
       encoding: "utf-8",
     },
@@ -347,8 +348,9 @@ test("buildApp fails startup in production when EUNOMIA_DATABASE_URL is missing"
         EUNOMIA_DATABASE_URL: "",
         EUNOMIA_ALLOW_FILE_STORES: "",
         EUNOMIA_ALLOWED_ORIGINS: "http://localhost:3000",
+        // A private token: production refuses the published demo tokens.
         EUNOMIA_AUTH_TOKENS_JSON:
-          '{"demo-customer-001":{"customerId":"customer-001","role":"customer"}}',
+          '{"private-test-token":{"customerId":"customer-001","role":"customer"}}',
       },
       encoding: "utf-8",
     },

@@ -124,7 +124,7 @@ How roles are checked: there is no role check in the shared function. Three rout
 
 What this means for E02 (enterprise authentication and authorisation, [issue #3](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/3)):
 
-- An OIDC adapter (OpenID Connect, the standard sign-in protocol of enterprise identity providers) implements the existing `IdentityResolver` interface (`auth.ts` lines 16–18: one method that turns a token into a user, or refuses it). `authenticateRequest` then has to be built from configuration, not fixed at module load.
+- An OIDC adapter (OpenID Connect, the standard sign-in protocol of enterprise identity providers) implements the existing `IdentityResolver` interface (`auth.ts` lines 16–18: one method that turns a token into a user, or refuses it). `authenticateRequest` then has to be built from configuration, not fixed at module load. Status (9 Dec 2026): the OIDC adapter exists (`auth/oidc-identity-resolver.ts`, PR #30), and since PR #31 the sign-in method is chosen once at start-up from the environment (`identityResolverFromEnv` in `auth/auth.ts`): OIDC when configured, otherwise the token list, with the published demo tokens refused in production.
 - A route added without `preHandler` is public. The safer shape is a server-wide check that refuses by default, with an explicit list of the five public or signature-checked routes. A test should fail if a new route is neither authenticated nor on that list.
 - Role rules live in three handlers. Policy-based authorisation (one set of written rules saying which role may do what, checked in one place) moves them out of the handlers.
 

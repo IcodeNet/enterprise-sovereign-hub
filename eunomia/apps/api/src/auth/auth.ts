@@ -1,30 +1,11 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { DEMO_AUTH_TOKEN_MAP } from "./demo-tokens.js";
-import { errorReplyBody, TurnError } from "../errors/catalogue.js";
+import { errorReplyBody } from "../errors/catalogue.js";
+import { AuthUnavailableError, type AuthenticatedUser, type IdentityResolver } from "./identity.js";
+import { createOidcIdentityResolver, oidcSettingsFromEnv } from "./oidc-identity-resolver.js";
 import { markSignInCheck } from "./sign-in-check.js";
 
-export interface AuthenticatedUser {
-  customerId: string;
-  tokenId: string;
-  role: "customer" | "reviewer";
-}
-
-/**
- * Resolves a bearer token. Returns null for a token it does not know (401).
- * Throws when it cannot check at all, e.g. the identity service is down: that
- * is answered with 503 and the request is refused, never let through.
- */
-export interface IdentityResolver {
-  resolve(token: string): Promise<AuthenticatedUser | null>;
-}
-
-/** What an identity adapter throws when it cannot reach its identity service. */
-export class AuthUnavailableError extends TurnError {
-  public constructor(message: string, options?: { cause?: unknown }) {
-    super("auth_unavailable", message, options);
-    this.name = "AuthUnavailableError";
-  }
-}
+export { AuthUnavailableError, type AuthenticatedUser, type IdentityResolver } from "./identity.js";
 
 type TokenMap = Record<string, { customerId: string; role: "customer" | "reviewer" }>;
 type BearerAuthenticationResult =
@@ -34,8 +15,8 @@ type BearerAuthenticationResult =
 
 const DEFAULT_TOKEN_MAP: TokenMap = DEMO_AUTH_TOKEN_MAP;
 
-function allowDemoFallbackForTests(): boolean {
-  return process.env.NODE_ENV === "test";
+function allowDemoFallbackForTests(env: NodeJS.ProcessEnv): boolean {
+  return env.NODE_ENV === "test";
 }
 
 function parseTokenMap(raw: string): TokenMap | null {
@@ -53,24 +34,24 @@ function parseTokenMap(raw: string): TokenMap | null {
   }
 }
 
-function loadTokenMap(): TokenMap {
-  const preferredRaw = process.env.EUNOMIA_AUTH_TOKENS_JSON?.trim();
-  const legacyRaw = process.env.EUNOMIA_DEMO_TOKENS?.trim();
+function loadTokenMap(env: NodeJS.ProcessEnv): TokenMap {
+  const preferredRaw = env.EUNOMIA_AUTH_TOKENS_JSON?.trim();
+  const legacyRaw = env.EUNOMIA_DEMO_TOKENS?.trim();
   const raw = preferredRaw !== undefined && preferredRaw !== "" ? preferredRaw : legacyRaw;
 
   if (raw === undefined || raw.trim() === "") {
-    if (allowDemoFallbackForTests()) {
+    if (allowDemoFallbackForTests(env)) {
       return DEFAULT_TOKEN_MAP;
     }
 
     throw new Error(
-      "Missing auth token map. Set EUNOMIA_AUTH_TOKENS_JSON (or legacy EUNOMIA_DEMO_TOKENS). Demo-token fallback is allowed only in tests.",
+      "Missing auth token map. Set EUNOMIA_AUTH_TOKENS_JSON (or legacy EUNOMIA_DEMO_TOKENS), or configure organisation sign-in with EUNOMIA_OIDC_ISSUER, EUNOMIA_OIDC_AUDIENCE and EUNOMIA_OIDC_JWKS_URL. Demo-token fallback is allowed only in tests.",
     );
   }
 
   const parsed = parseTokenMap(raw);
   if (parsed === null) {
-    if (allowDemoFallbackForTests()) {
+    if (allowDemoFallbackForTests(env)) {
       console.warn(
         '[eunomia-auth] Invalid token map config. Using demo defaults for tests. Expected JSON: {"token":{"customerId":"customer-001","role":"customer"}}',
       );
@@ -168,9 +149,53 @@ export function createAuthenticateRequest(identityResolver: IdentityResolver) {
   });
 }
 
-const authenticateDemoTokenRequest = createAuthenticateRequest(
-  createTokenMapIdentityResolver(loadTokenMap()),
-);
+/**
+ * Production must not accept the demo sign-in tokens published in this
+ * repository (auth/demo-tokens.ts): anyone could use them. A showcase that
+ * wants them on purpose sets EUNOMIA_ALLOW_DEMO_SIGN_IN=on, exactly that word,
+ * like EUNOMIA_ALLOW_FILE_STORES.
+ */
+function assertNoPublishedDemoTokensInProduction(tokenMap: TokenMap, env: NodeJS.ProcessEnv) {
+  if (env.NODE_ENV !== "production") return;
+  const published = Object.keys(tokenMap).filter((token) => token in DEMO_AUTH_TOKEN_MAP);
+  if (published.length === 0) return;
+  if (env.EUNOMIA_ALLOW_DEMO_SIGN_IN === "on") {
+    console.warn(
+      `[eunomia-auth] EUNOMIA_ALLOW_DEMO_SIGN_IN=on: production accepts ${published.length} published demo sign-in token(s)`,
+    );
+    return;
+  }
+  throw new Error(
+    `The sign-in token list contains ${published.length} demo token(s) published in this repository (${published.join(", ")}): in production anyone could use them. Configure organisation sign-in (EUNOMIA_OIDC_ISSUER, EUNOMIA_OIDC_AUDIENCE, EUNOMIA_OIDC_JWKS_URL), use private tokens in EUNOMIA_AUTH_TOKENS_JSON, or set EUNOMIA_ALLOW_DEMO_SIGN_IN=on for a showcase on purpose.`,
+  );
+}
 
-export const authenticateRequest = authenticateDemoTokenRequest;
-export const authenticateRealtimeRequest = authenticateDemoTokenRequest;
+/**
+ * Picks how people sign in, once, at start:
+ * - organisation sign-in (OIDC) when EUNOMIA_OIDC_* is configured; the token
+ *   list is then not used at all;
+ * - otherwise the token list (EUNOMIA_AUTH_TOKENS_JSON), refusing published
+ *   demo tokens in production (see above).
+ */
+export function identityResolverFromEnv(env: NodeJS.ProcessEnv = process.env): {
+  method: "oidc" | "token list";
+  resolver: IdentityResolver;
+} {
+  const oidc = oidcSettingsFromEnv(env);
+  if (oidc !== null) {
+    if ((env.EUNOMIA_AUTH_TOKENS_JSON ?? env.EUNOMIA_DEMO_TOKENS ?? "").trim() !== "") {
+      console.warn(
+        "[eunomia-auth] Organisation sign-in (OIDC) is configured, so the token list in EUNOMIA_AUTH_TOKENS_JSON / EUNOMIA_DEMO_TOKENS is ignored",
+      );
+    }
+    return { method: "oidc", resolver: createOidcIdentityResolver(oidc) };
+  }
+  const tokenMap = loadTokenMap(env);
+  assertNoPublishedDemoTokensInProduction(tokenMap, env);
+  return { method: "token list", resolver: createTokenMapIdentityResolver(tokenMap) };
+}
+
+const authenticateConfiguredRequest = createAuthenticateRequest(identityResolverFromEnv().resolver);
+
+export const authenticateRequest = authenticateConfiguredRequest;
+export const authenticateRealtimeRequest = authenticateConfiguredRequest;
