@@ -24,10 +24,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same pull request cancels its older run.
+# On a pull request, a newer push cancels its older run. Every push to
+# industrialisation/eunomia gets a group of its own (its commit), so each
+# merged commit keeps its own finished run, however close the merges are.
 concurrency:
-  group: eunomia-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # Pull requests only: every push to the integration branch keeps its own finished run.
+  group: eunomia-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
