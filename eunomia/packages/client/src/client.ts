@@ -70,6 +70,14 @@ export function createEunomiaClient(options: EunomiaClientOptions): EunomiaClien
 
   async function call<T>(name: OperationName, input: CallInput = {}): Promise<T> {
     const operation = OPERATIONS[name];
+    if (operation.path.includes("{id}")) {
+      // Escaping leaves "", "." and ".." as they are, and a web address treats
+      // those as "this folder" or "the folder above": refuse them outright.
+      const id = input.id ?? "";
+      if (id === "" || id === "." || id === "..") {
+        throw new TypeError(`${name}: the id must not be empty, "." or "..".`);
+      }
+    }
     const path = operation.path.replace("{id}", encodeURIComponent(input.id ?? ""));
     const query = new URLSearchParams(input.query).toString();
     const url = `${baseUrl}${path}${query === "" ? "" : `?${query}`}`;

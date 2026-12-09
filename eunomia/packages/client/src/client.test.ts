@@ -163,3 +163,19 @@ test("a missing base address or key is refused up front", () => {
     TypeError,
   );
 });
+
+test('an empty, "." or ".." id is refused before any request is sent', async () => {
+  let sent = 0;
+  const client = createEunomiaClient({
+    baseUrl: "http://api.example.test",
+    platformKey: "key-123",
+    fetch: (async () => {
+      sent += 1;
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch,
+  });
+  for (const id of ["", ".", ".."]) {
+    await assert.rejects(client.getConversation(id), TypeError, JSON.stringify(id));
+  }
+  assert.equal(sent, 0);
+});
