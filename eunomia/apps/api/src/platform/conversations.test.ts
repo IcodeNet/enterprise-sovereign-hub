@@ -11,12 +11,15 @@ import {
 import { PostgresPublicConversationStore } from "./postgres-conversations.js";
 import { eraseCustomer } from "../privacy/erase-customer.js";
 
+/** The partner every conversation in these tests belongs to. */
+const PARTNER = "partner-test";
 const NOW = "2026-11-08T12:00:00.000Z";
 const EARLIER = "2026-11-08T11:00:00.000Z";
 
 const conversation = (id: string, customerId: string): PublicConversation => ({
   id,
   conversationId: randomUUID(),
+  partnerId: PARTNER,
   customerId,
   channel: "web",
   status: "open",
@@ -44,15 +47,15 @@ async function contract(store: PublicConversationStore, unique: string) {
   const again = await store.create(conversation(id, "customer-b"));
   assert.equal(again.created, false);
   assert.equal(again.conversation.customerId, "customer-a");
-  const updated = await store.update(id, {
+  const updated = await store.update(PARTNER, id, {
     status: "with_person",
     assigneeType: "person",
     assigneeId: "team",
     updatedAt: NOW,
   });
   assert.equal(updated?.status, "with_person");
-  assert.equal((await store.get(id))?.assigneeId, "team");
-  assert.deepEqual((await store.get(id))?.metadata, { source: "test" });
+  assert.equal((await store.get(PARTNER, id))?.assigneeId, "team");
+  assert.deepEqual((await store.get(PARTNER, id))?.metadata, { source: "test" });
 
   assert.deepEqual(await store.beginReceipt(receipt(id)), { kind: "started" });
   assert.deepEqual(await store.beginReceipt(receipt(id)), { kind: "in_progress" });
@@ -78,7 +81,19 @@ async function contract(store: PublicConversationStore, unique: string) {
   assert.deepEqual(await store.beginReceipt(receipt(id, { messageId: "m-2" })), {
     kind: "started",
   });
-  assert.equal(await store.get("no-such-id"), null);
+  assert.equal(await store.get(PARTNER, "no-such-id"), null);
+  // Another partner's key finds nothing under this id, and cannot change it.
+  assert.equal(await store.get("partner-other", id), null);
+  assert.equal(
+    await store.update("partner-other", id, {
+      status: "finished",
+      assigneeType: "agent",
+      assigneeId: null,
+      updatedAt: NOW,
+    }),
+    null,
+  );
+  assert.equal((await store.get(PARTNER, id))?.status, "with_person");
   return id;
 }
 
@@ -127,12 +142,12 @@ test(
       await store.beginReceipt(receipt(kept, { customerId: kept }));
       const dry = await eraseCustomer(pool, gone, { dryRun: true });
       assert.equal(dry.rows.public_message_receipts, 1);
-      assert.ok(await store.get(gone), "a dry run deletes nothing");
+      assert.ok(await store.get(PARTNER, gone), "a dry run deletes nothing");
       const report = await eraseCustomer(pool, gone, { dryRun: false });
       assert.equal(report.rows.public_conversations, 1);
       assert.equal(report.rows.public_message_receipts, 1);
-      assert.equal(await store.get(gone), null);
-      assert.ok(await store.get(kept));
+      assert.equal(await store.get(PARTNER, gone), null);
+      assert.ok(await store.get(PARTNER, kept));
       assert.deepEqual(await store.beginReceipt(receipt(gone, { customerId: gone })), {
         kind: "started",
       });

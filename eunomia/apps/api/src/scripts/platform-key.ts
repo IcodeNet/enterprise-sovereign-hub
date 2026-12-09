@@ -1,8 +1,12 @@
 /**
- * pnpm --filter @eunomia/api platform-key create --name=<who> [--scope=runtime|config] [--days=<n>]
+ * pnpm --filter @eunomia/api platform-key create --name=<who> --partner=<partner id> [--scope=runtime|config] [--days=<n>]
  * pnpm --filter @eunomia/api platform-key list
  * pnpm --filter @eunomia/api platform-key rotate --key=<id> [--overlap-hours=<n>]
  * pnpm --filter @eunomia/api platform-key revoke --key=<id>
+ *
+ * --partner names the organisation the key acts for. Keys with different
+ * partners cannot see each other's conversations; keys with the same partner
+ * share them. Use a short stable id (for example "brookfield-council").
  *
  * The secret is printed once, by create and rotate, and cannot be read again.
  * Needs the database (EUNOMIA_DATABASE_URL): a key must survive a restart.
@@ -31,12 +35,15 @@ try {
   const now = new Date();
   if (command === "create") {
     const name = arg("name") ?? fail("Name the key: --name=<who it is for>");
+    const partnerId =
+      arg("partner") ?? fail("Name the partner: --partner=<the organisation this key acts for>");
     const scope = (arg("scope") ?? "runtime") as KeyScope;
     if (scope !== "runtime" && scope !== "config") fail("--scope is runtime or config");
     const days = arg("days");
     const { key, secret } = newPlatformKey({
       name: name as string,
       scope,
+      partnerId: partnerId as string,
       now: now.toISOString(),
       expiresAt: days ? new Date(now.getTime() + Number(days) * 86_400_000).toISOString() : null,
     });
@@ -49,6 +56,7 @@ try {
           key.keyId,
           key.name,
           key.scope,
+          `partner ${key.partnerId}`,
           `expires ${key.expiresAt ?? "never"}`,
           key.revokedAt ? `revoked ${key.revokedAt}` : "live",
           `last used ${key.lastUsedAt ?? "never"}`,

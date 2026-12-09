@@ -48,6 +48,33 @@ key working for an overlap, 24 hours by default). It belongs to the
 instance it was made on: no installation column, because each client has its
 own instance.
 
+### Partner isolation
+
+A key also belongs to one _partner_: the organisation whose server holds it.
+Create it with `platform-key create --name=<who> --partner=<partner id>`; a
+rotation keeps the partner. Every conversation is recorded under the partner of
+the key that started it, and every read or change by conversation id
+(`GET /conversations/:id`, `PUT .../assignee`, `PUT .../finish`,
+`POST .../messages`) is limited to that partner's conversations. Another
+partner's conversation answers `404 not_found`, the same as an id nobody used,
+so a key cannot tell that someone else's conversation exists. Keys of the same
+partner share its conversations (a rotation's old and new key, or a test key
+beside a live one). Starting a conversation under an id another partner already
+uses is refused with `409`, which does reveal that the id is taken but nothing
+else about it.
+
+Keys and conversations made before partners existed all belong to the partner
+`legacy`, the one partner those installations served. They keep working as
+before, and keys made for any other partner cannot reach them. The database
+migration (`alter table ... add column if not exists partner_id ... default
+'legacy'`) does this on start-up, so nothing needs backfilling.
+
+Not yet partner-scoped: a write (`/writes/:id`) is found by its id and the
+`customer_id` the partner names, not by partner. Its id is a random UUID that
+is only ever shown to the partner whose turn offered it, but one partner naming
+another partner's customer id and write id would reach it. Tracked in issue
+#34's follow-up.
+
 The platform vouches for `customer_id`. That is the trade-off of this shape: a
 leaked key can act as any of that platform's customers, which is why keys
 expire, rotate and have their own request limit.

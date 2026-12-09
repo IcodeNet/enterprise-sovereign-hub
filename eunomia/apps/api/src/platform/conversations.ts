@@ -14,6 +14,8 @@ export type AssigneeType = "agent" | "person";
 export interface PublicConversation {
   id: string;
   conversationId: string;
+  /** The partner whose key made it; only that partner's keys may read or change it. */
+  partnerId: string;
   customerId: string;
   channel: string;
   status: ConversationStatus;
@@ -46,8 +48,11 @@ export interface PublicConversationStore {
     conversation: PublicConversation;
     created: boolean;
   }>;
-  get(id: string): Promise<PublicConversation | null>;
+  /** Null when there is no such conversation, or it belongs to another partner. */
+  get(partnerId: string, id: string): Promise<PublicConversation | null>;
+  /** As get: another partner's conversation is never changed. */
   update(
+    partnerId: string,
     id: string,
     change: Pick<PublicConversation, "status" | "assigneeType" | "assigneeId" | "updatedAt">,
   ): Promise<PublicConversation | null>;
@@ -74,17 +79,18 @@ export class MemoryPublicConversationStore implements PublicConversationStore {
     return { conversation: { ...conversation }, created: true };
   }
 
-  public async get(id: string) {
+  public async get(partnerId: string, id: string) {
     const found = this.conversations.get(id);
-    return found ? { ...found } : null;
+    return found?.partnerId === partnerId ? { ...found } : null;
   }
 
   public async update(
+    partnerId: string,
     id: string,
     change: Pick<PublicConversation, "status" | "assigneeType" | "assigneeId" | "updatedAt">,
   ) {
     const found = this.conversations.get(id);
-    if (!found) return null;
+    if (found?.partnerId !== partnerId) return null;
     Object.assign(found, change);
     return { ...found };
   }

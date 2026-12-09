@@ -1,0 +1,242 @@
+/**
+ * E03 (issue #34): one partner's platform key must not reach another
+ * partner's conversations. A platform key is the secret a partner's server
+ * uses on the public API (/public/v1); a "partner" is one organisation that
+ * has its own keys. Conversation ids are chosen by the partner and the routes
+ * take only that id, so without a check any key could name another partner's
+ * conversation.
+ *
+ * Partner A starts a conversation and sends one message. Partner B, with its
+ * own key, then tries every route that addresses it by id: read, hand over,
+ * finish and send a message. Each must answer 404 ("no such conversation", the
+ * same as for an id that was never used, so B learns nothing), change nothing,
+ * and leave A able to carry on. A second key of the same partner (as during a
+ * key rotation) must still reach it. Runs on files and memory always, and on
+ * PostgreSQL only when EUNOMIA_DATABASE_URL is set, in a throwaway schema.
+ *
+ * Offline: the rule-based classifier answers, no paid model is called.
+ */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import test from "node:test";
+import pg from "pg";
+import { MemoryPublicConversationStore } from "../platform/conversations.js";
+import { MemoryPlatformKeyStore, newPlatformKey, type PlatformKeyStore } from "../platform/keys.js";
+import { PostgresPlatformKeyStore } from "../platform/postgres-keys.js";
+import { PostgresPublicConversationStore } from "../platform/postgres-conversations.js";
+import { withoutEnv } from "./test-env.js";
+import { withTempDir } from "./test-temp-dir.js";
+
+process.env.EUNOMIA_PRIMARY_CLASSIFIER = "rule"; // offline rules, no paid model
+process.env.EUNOMIA_INSTALLATION = "brookfield";
+const { buildApp } = await import("../server.js");
+
+const databaseUrl = process.env.EUNOMIA_DATABASE_URL;
+const PARTNER_A = "partner-a";
+const PARTNER_B = "partner-b";
+/** The id partner A gives its conversation; partner B names the very same id. */
+const CONVERSATION = "shared-looking-id-1";
+/** A customer of partner A (a Brookfield resident in the sample data). */
+const CUSTOMER_A = "customer-001";
+const QUESTION = "When is my bin collected?";
+
+interface Stores {
+  keys: PlatformKeyStore;
+  publicConversations: MemoryPublicConversationStore | PostgresPublicConversationStore;
+}
+
+async function checkPartnerIsolation(stores: Stores, appOptions: object): Promise<void> {
+  const now = new Date().toISOString();
+  const a = newPlatformKey({ name: "a", scope: "runtime", now, partnerId: PARTNER_A });
+  const a2 = newPlatformKey({ name: "a-new", scope: "runtime", now, partnerId: PARTNER_A });
+  const b = newPlatformKey({ name: "b", scope: "runtime", now, partnerId: PARTNER_B });
+  for (const made of [a, a2, b]) await stores.keys.insert(made.key);
+  const app = buildApp({ logger: false, publicApi: stores, ...appOptions });
+  const as = (secret: string, method: "GET" | "POST" | "PUT", url: string, payload?: object) =>
+    app.inject({
+      method,
+      url: `/public/v1${url}`,
+      headers: { authorization: `Bearer ${secret}` },
+      ...(payload ? { payload } : {}),
+    });
+  try {
+    // --- A creates a conversation and has one answered turn ---------------
+    const started = await as(a.secret, "POST", "/conversations", {
+      id: CONVERSATION,
+      customer_id: CUSTOMER_A,
+      channel: "web",
+    });
+    assert.equal(started.statusCode, 201, started.body);
+    const sent = await as(a.secret, "POST", `/conversations/${CONVERSATION}/messages`, {
+      id: "m-1",
+      body: QUESTION,
+    });
+    assert.equal(sent.statusCode, 200, sent.body);
+
+    // --- B tries every route that takes the conversation id ----------------
+    const asB = (method: "GET" | "POST" | "PUT", url: string, payload?: object) =>
+      as(b.secret, method, url, payload);
+    const attempts = [
+      await asB("GET", `/conversations/${CONVERSATION}`),
+      await asB("PUT", `/conversations/${CONVERSATION}/assignee`, {
+        assignee_type: "person",
+        assignee_id: "agent-smith",
+      }),
+      await asB("PUT", `/conversations/${CONVERSATION}/finish`),
+      await asB("POST", `/conversations/${CONVERSATION}/messages`, {
+        id: "m-b",
+        body: "What did the last person ask?",
+      }),
+    ];
+    for (const response of attempts) {
+      assert.equal(response.statusCode, 404, response.body);
+      assert.ok(!response.body.includes(CUSTOMER_A), "A's customer id is not in the refusal");
+      assert.ok(!response.body.includes("collect"), "none of A's turns is in the refusal");
+    }
+    // The refusal is the same as for an id nobody used (B cannot tell the two apart).
+    const unused = await asB("GET", "/conversations/never-used");
+    assert.deepEqual(attempts[0]!.json(), unused.json());
+    // Starting a conversation under A's id must not return or take over A's record.
+    const takeover = await asB("POST", "/conversations", {
+      id: CONVERSATION,
+      customer_id: CUSTOMER_A,
+      channel: "web",
+    });
+    assert.equal(takeover.statusCode, 409, takeover.body);
+    assert.ok(!takeover.body.includes("brookfield"), takeover.body);
+
+    // --- ...none of it disturbed A: same state, same single turn ----------
+    for (const secret of [a.secret, a2.secret]) {
+      const mine = await as(secret, "GET", `/conversations/${CONVERSATION}`);
+      assert.equal(mine.statusCode, 200, mine.body);
+      const body = mine.json() as {
+        status: string;
+        assignee_type: string;
+        customer_id: string;
+        turns: unknown[];
+      };
+      assert.deepEqual(
+        [body.status, body.assignee_type, body.customer_id, body.turns.length],
+        ["open", "agent", CUSTOMER_A, 1],
+      );
+    }
+    // A (through its other key) can still use every route.
+    const next = await as(a2.secret, "POST", `/conversations/${CONVERSATION}/messages`, {
+      id: "m-2",
+      body: QUESTION,
+    });
+    assert.equal(next.statusCode, 200, next.body);
+    assert.equal(
+      (
+        await as(a.secret, "PUT", `/conversations/${CONVERSATION}/assignee`, {
+          assignee_type: "person",
+          assignee_id: "agent-jones",
+        })
+      ).statusCode,
+      200,
+    );
+    assert.equal(
+      (await as(a.secret, "PUT", `/conversations/${CONVERSATION}/finish`)).statusCode,
+      200,
+    );
+  } finally {
+    await app.close();
+  }
+}
+
+test("file and memory mode: one partner's key cannot reach another partner's conversation", async () => {
+  await withoutEnv(["EUNOMIA_DATABASE_URL"], () =>
+    withTempDir("eunomia-partner-keys-", async (dir) => {
+      await checkPartnerIsolation(
+        {
+          keys: new MemoryPlatformKeyStore(),
+          publicConversations: new MemoryPublicConversationStore(),
+        },
+        {
+          approvalStorePath: join(dir, "approvals.json"),
+          challengeStorePath: join(dir, "challenges.json"),
+          traceStorePath: join(dir, "traces.json"),
+          policyAuditPath: join(dir, "policy-audit.jsonl"),
+          conversationStorePath: join(dir, "conversations.json"),
+        },
+      );
+    }),
+  );
+});
+
+/** A schema of its own, so the real tables are never touched. */
+async function withSchema(run: (pool: pg.Pool, url: string) => Promise<void>): Promise<void> {
+  const schema = `partner_keys_test_${randomUUID().replaceAll("-", "")}`;
+  const admin = new pg.Pool({ connectionString: databaseUrl });
+  const url = new URL(databaseUrl ?? "");
+  url.searchParams.set("options", `-c search_path=${schema}`);
+  const pool = new pg.Pool({ connectionString: url.toString() });
+  const saved = process.env.EUNOMIA_DATABASE_URL;
+  try {
+    await admin.query(`create schema ${schema}`);
+    process.env.EUNOMIA_DATABASE_URL = url.toString();
+    await run(pool, url.toString());
+  } finally {
+    if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+    else process.env.EUNOMIA_DATABASE_URL = saved;
+    await pool.end();
+    await admin.query(`drop schema if exists ${schema} cascade`);
+    await admin.end();
+  }
+}
+
+const skip = databaseUrl ? false : "EUNOMIA_DATABASE_URL not set (pnpm db:up, then set it)";
+const noFiles = {
+  approvalStorePath: undefined,
+  challengeStorePath: undefined,
+  traceStorePath: undefined,
+  policyAuditPath: undefined,
+  conversationStorePath: undefined,
+  writeStorePath: undefined,
+};
+
+test(
+  "database mode: one partner's key cannot reach another partner's conversation",
+  { skip },
+  async () => {
+    await withSchema(async (pool) => {
+      await checkPartnerIsolation(
+        {
+          keys: new PostgresPlatformKeyStore(pool),
+          publicConversations: new PostgresPublicConversationStore(pool),
+        },
+        noFiles,
+      );
+    });
+  },
+);
+
+test(
+  "database mode: rows and keys from before partners existed all belong to the one 'legacy' partner",
+  { skip },
+  async () => {
+    await withSchema(async (pool) => {
+      // The tables as they were before partner ids: no partner column.
+      await pool.query(`
+        create table platform_keys (key_id uuid primary key, name text not null,
+          scope text not null, secret_hash text not null unique, created_at timestamptz not null,
+          expires_at timestamptz, revoked_at timestamptz, last_used_at timestamptz);
+        create table public_conversations (id text primary key, conversation_id uuid not null unique,
+          customer_id text not null, channel text not null, status text not null,
+          assignee_type text not null, assignee_id text, metadata jsonb,
+          created_at timestamptz not null, updated_at timestamptz not null);
+        insert into public_conversations values ('old-1', gen_random_uuid(), 'customer-001', 'web',
+          'open', 'agent', null, null, now(), now());`);
+      const keys = new PostgresPlatformKeyStore(pool);
+      const conversations = new PostgresPublicConversationStore(pool);
+      const now = new Date().toISOString();
+      const old = newPlatformKey({ name: "old", scope: "runtime", now });
+      await keys.insert(old.key); // no partner named: the legacy partner
+      const stored = await keys.find(old.key.keyId);
+      assert.equal(stored?.partnerId, "legacy");
+      assert.ok(await conversations.get(stored!.partnerId, "old-1"), "legacy key reads old row");
+      assert.equal(await conversations.get(PARTNER_B, "old-1"), null, "a new partner does not");
+    });
+  },
+);
