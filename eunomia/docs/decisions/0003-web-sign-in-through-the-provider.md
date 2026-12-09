@@ -73,6 +73,14 @@ Status: **proposed 2026-12-09** (E02, enterprise authentication and authorisatio
 3. Renew the token before it expires, one renewal at a time. Show "sign in again" in the chat screen when the session ends.
 4. Take the demo token out of the browser bundle: `NEXT_PUBLIC_EUNOMIA_BEARER_TOKEN` becomes a server-only setting for development.
 
+## Known limits of step 2 (from its critical review), to settle in step 3 or later
+
+- Sessions are kept only in the cookie. Signing out clears the browser's copy, but a stolen copy keeps working until its access token expires. A server-side session list, with an id in the cookie, would let sign-out end it everywhere.
+- The cookie names have no `__Host-` prefix. With the prefix, browsers only accept the cookie from this exact site over https, so a neighbouring subdomain could not plant its own session.
+- There is no limit on how many cookie pieces a session may use. A very large token set could pass the web server's limit on request headers.
+- `EUNOMIA_WEB_SESSION_SECRET` must be random, for example from `openssl rand -base64 48`. A memorable phrase of 32 characters is accepted, but it is weak.
+- A half-configured app answers sign-in requests with a 500 that names the missing setting names. No secrets are shown.
+
 ## Not in scope
 
 - Which provider an installation uses. Microsoft Entra ID, Okta, Google, and Keycloak (an open-source identity server) all work the same way.

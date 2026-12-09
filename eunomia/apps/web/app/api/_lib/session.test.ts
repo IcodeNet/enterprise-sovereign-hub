@@ -72,6 +72,20 @@ test("Secure is left off only for plain http on this computer", () => {
   assert.ok(remote[0].includes("Secure"));
 });
 
+test("behind an https proxy that passes localhost on, the configured https address keeps Secure", () => {
+  process.env.EUNOMIA_WEB_OIDC_REDIRECT_URI = "https://eunomia.example/api/auth/callback";
+  try {
+    const proxied = sessionCookieHeaders(
+      requestWith("", "http://localhost:3000/x"),
+      session(),
+      SECRET,
+    );
+    assert.ok(proxied[0].includes("Secure"));
+  } finally {
+    delete process.env.EUNOMIA_WEB_OIDC_REDIRECT_URI;
+  }
+});
+
 test("a session over the size limit is split into numbered cookies and put back together", () => {
   const big = session("t".repeat(COOKIE_CHUNK_BYTES * 2));
   const headers = sessionCookieHeaders(requestWith(""), big, SECRET);

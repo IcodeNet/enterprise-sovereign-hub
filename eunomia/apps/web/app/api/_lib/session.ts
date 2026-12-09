@@ -92,9 +92,15 @@ export function parseCookies(header: string | null): Map<string, string> {
   return cookies;
 }
 
-/** True for a plain-http request to this computer (local development), the one case where `Secure` cookies would never be stored. */
+/**
+ * True for plain-http local development, the one case where `Secure` cookies
+ * would never be stored. Decided from the configured callback address when
+ * there is one, not from the request: behind an https proxy the request can
+ * look like plain http to localhost even though the browser uses https.
+ */
 function isLocalPlainHttp(request: Request): boolean {
-  const url = new URL(request.url);
+  const configured = process.env.EUNOMIA_WEB_OIDC_REDIRECT_URI?.trim();
+  const url = new URL(configured && URL.canParse(configured) ? configured : request.url);
   return (
     url.protocol === "http:" &&
     (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]")

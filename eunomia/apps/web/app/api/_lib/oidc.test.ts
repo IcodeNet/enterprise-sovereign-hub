@@ -102,6 +102,11 @@ test("returnTo accepts a path on this site and rejects other places", () => {
   assert.equal(safeReturnTo("/chat?x=1#top"), "/chat?x=1#top");
   assert.equal(safeReturnTo("/"), "/");
   for (const bad of [
+    "/.//evil.example/phish",
+    "/..//evil.example",
+    "/%2e//evil.example",
+    "/a/..//evil.example",
+    "/a/%2e%2e//evil.example",
     "https://evil.example",
     "//evil.example",
     "///evil.example",
@@ -158,7 +163,12 @@ test("sign-in refuses a returnTo that leaves the site", async () => {
   const provider = await startFakeProvider();
   try {
     switchOn(provider);
-    for (const bad of ["https://evil.example", "//evil.example"]) {
+    for (const bad of [
+      "https://evil.example",
+      "//evil.example",
+      "/.//evil.example/phish",
+      "/a/%2e%2e//evil.example",
+    ]) {
       const response = await signInGet(
         new Request(`${WEB}/api/auth/sign-in?returnTo=${encodeURIComponent(bad)}`),
       );

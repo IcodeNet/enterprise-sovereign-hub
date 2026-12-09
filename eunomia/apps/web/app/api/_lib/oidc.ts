@@ -147,6 +147,9 @@ export function safeReturnTo(value: string | null | undefined): string | null {
   if (/[\\\u0000-\u001f\u007f]/.test(value)) return null;
   const parsed = new URL(value, "http://same-site.invalid");
   if (parsed.origin !== "http://same-site.invalid") return null;
+  // Check again after the parser has tidied the path: "/.//evil.example"
+  // becomes "//evil.example", which a browser reads as another site.
+  if (parsed.pathname.startsWith("//")) return null;
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
@@ -155,6 +158,7 @@ function withCookies(response: Response, cookies: string[]): Response {
   return response;
 }
 
+/** 303 ("see other"): the browser follows it with a plain GET, whatever the method was. */
 function redirect(location: string, cookies: string[]): Response {
   return withCookies(new Response(null, { status: 303, headers: { location } }), cookies);
 }
