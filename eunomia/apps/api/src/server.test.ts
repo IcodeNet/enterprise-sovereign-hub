@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
+  assertDurableStorageForProduction,
   buildApp,
   resolveAllowedCorsOrigins,
   resolveExposeGuardrailVerdict,
@@ -284,4 +285,72 @@ test("default CORS allowlist includes localhost:3000 in NODE_ENV=test", async ()
   } finally {
     await app.close();
   }
+});
+
+test("production refuses to start without EUNOMIA_DATABASE_URL, so records never fall back to local files", () => {
+  assert.throws(
+    () => assertDurableStorageForProduction({ NODE_ENV: "production" }),
+    /EUNOMIA_DATABASE_URL is not set/,
+  );
+  assert.throws(
+    () => assertDurableStorageForProduction({ NODE_ENV: "production", EUNOMIA_DATABASE_URL: "  " }),
+    /EUNOMIA_DATABASE_URL is not set/,
+  );
+});
+
+test("production starts with a database address, or when file stores are allowed on purpose", () => {
+  assert.equal(
+    assertDurableStorageForProduction({
+      NODE_ENV: "production",
+      EUNOMIA_DATABASE_URL: "postgres://eunomia@db:5432/eunomia",
+    }),
+    "database",
+  );
+  assert.equal(
+    assertDurableStorageForProduction({ NODE_ENV: "production", EUNOMIA_ALLOW_FILE_STORES: "on" }),
+    "files allowed",
+  );
+  // Only the exact word "on" allows it: a typo must not quietly allow files.
+  assert.throws(
+    () =>
+      assertDurableStorageForProduction({
+        NODE_ENV: "production",
+        EUNOMIA_ALLOW_FILE_STORES: "yes",
+      }),
+    /EUNOMIA_DATABASE_URL is not set/,
+  );
+});
+
+test("outside production the database stays optional", () => {
+  assert.equal(assertDurableStorageForProduction({ NODE_ENV: "development" }), "not production");
+  assert.equal(assertDurableStorageForProduction({ NODE_ENV: "test" }), "not production");
+  assert.equal(assertDurableStorageForProduction({}), "not production");
+});
+
+test("buildApp fails startup in production when EUNOMIA_DATABASE_URL is missing", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "-e",
+      'const run = async () => { const { buildApp } = await import("./src/server.ts"); const app = buildApp(); await app.close(); }; run().catch((error) => { console.error(error); process.exit(1); });',
+    ],
+    {
+      cwd: API_PACKAGE_ROOT,
+      env: {
+        ...process.env,
+        NODE_ENV: "production",
+        EUNOMIA_DATABASE_URL: "",
+        EUNOMIA_ALLOW_FILE_STORES: "",
+        EUNOMIA_ALLOWED_ORIGINS: "http://localhost:3000",
+        EUNOMIA_AUTH_TOKENS_JSON:
+          '{"demo-customer-001":{"customerId":"customer-001","role":"customer"}}',
+      },
+      encoding: "utf-8",
+    },
+  );
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr + result.stdout, /EUNOMIA_DATABASE_URL is not set/);
 });

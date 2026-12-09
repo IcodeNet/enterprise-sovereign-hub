@@ -425,6 +425,26 @@ function registerRoutes(
  * every store that lives there (goals, conversations), closed with the
  * server. Null without the setting.
  */
+/**
+ * In production the records the API keeps (approvals, traces, the policy
+ * audit log, conversations, spend counts) must live in the database. Without
+ * EUNOMIA_DATABASE_URL every store falls back to JSON files on the server's
+ * own disk: lost when a container restarts, split between replicas, and
+ * outside any backup, which breaks the audit log's guarantees. So production
+ * refuses to start instead. A deployment that wants files on purpose (a
+ * single-machine showcase) says so with EUNOMIA_ALLOW_FILE_STORES=on.
+ */
+export function assertDurableStorageForProduction(
+  env: NodeJS.ProcessEnv = process.env,
+): "not production" | "database" | "files allowed" {
+  if (env.NODE_ENV !== "production") return "not production";
+  if ((env.EUNOMIA_DATABASE_URL ?? "").trim() !== "") return "database";
+  if ((env.EUNOMIA_ALLOW_FILE_STORES ?? "").trim().toLowerCase() === "on") return "files allowed";
+  throw new Error(
+    "EUNOMIA_DATABASE_URL is not set: in production the API refuses to keep approvals, traces and the policy audit log in local files. Set EUNOMIA_DATABASE_URL to the PostgreSQL address, or set EUNOMIA_ALLOW_FILE_STORES=on to keep files on purpose.",
+  );
+}
+
 function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
   const url = process.env.EUNOMIA_DATABASE_URL;
   if (!url) return null;
@@ -583,6 +603,12 @@ export function buildApp(options: BuildAppOptions = {}) {
     process.env.EUNOMIA_ALLOWED_ORIGINS,
     process.env.NODE_ENV,
   );
+  // Checked before any route exists, so a server that would lose its records never listens.
+  if (assertDurableStorageForProduction() === "files allowed") {
+    app.log.warn(
+      "EUNOMIA_ALLOW_FILE_STORES=on: production keeps its records in local files, not the database",
+    );
+  }
   const exposeGuardrailVerdict = resolveExposeGuardrailVerdict(
     options.exposeGuardrailVerdict,
     process.env.EUNOMIA_EXPOSE_GUARDRAIL_VERDICT,
