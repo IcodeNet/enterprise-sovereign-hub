@@ -13,6 +13,7 @@ import { registerAlertRoutes } from "./routes/alerts.js";
 import type { LabelFileStore } from "./dev/labels.js";
 import { registerProfileRoutes } from "./routes/profiles.js";
 import { devToolsEnabled } from "./shared/dev-tools.js";
+import { guardRouteSignIn } from "./auth/open-routes.js";
 import { DependencyProbes, httpProbe, type Probe } from "./shared/dependency-probes.js";
 import { getAvailableProducts } from "@eunomia/tools";
 import { alertActionsFromEnv, LangfuseAlertGuard, type AlertGuard } from "./alerts/alert-guard.js";
@@ -537,6 +538,8 @@ function conversationStoreFor(
 
 export function buildApp(options: BuildAppOptions = {}) {
   const app = Fastify({ logger: options.logger ?? true });
+  // Before any route: a route with no sign-in check, and not listed as open, stops the start.
+  guardRouteSignIn(app);
   // One Postgres pool for every store that lives there, when EUNOMIA_DATABASE_URL is set.
   const pool = databasePoolFor(app);
   /**

@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import Fastify from "fastify";
+import { guardRouteSignIn } from "./open-routes.js";
+
+const signIn = async () => undefined;
+
+test("a route with no sign-in check stops the server from being built", async () => {
+  const app = Fastify({ logger: false });
+  guardRouteSignIn(app);
+  assert.throws(
+    () => app.get("/v1/forgot-its-check", async () => ({ ok: true })),
+    /GET \/v1\/forgot-its-check has no sign-in check/,
+  );
+  await app.close();
+});
+
+test("routes with a sign-in check, and the listed open routes, are accepted", async () => {
+  const app = Fastify({ logger: false });
+  guardRouteSignIn(app);
+  app.get("/v1/goal", { preHandler: signIn }, async () => ({ ok: true }));
+  app.post("/v1/chat", { preHandler: [signIn] }, async () => ({ ok: true }));
+  app.get("/health", async () => ({ status: "ok" }));
+  await app.register(
+    async (scope) => {
+      scope.get("/conversations/:id", { preHandler: signIn }, async () => ({}));
+    },
+    { prefix: "/public/v1" },
+  );
+  await app.ready();
+  assert.equal((await app.inject({ method: "GET", url: "/health" })).statusCode, 200);
+  await app.close();
+});
+
+test("the guard also covers routes registered inside plugins", async () => {
+  const app = Fastify({ logger: false });
+  guardRouteSignIn(app);
+  void app.register(async (scope) => {
+    scope.post("/v1/hidden-in-a-plugin", async () => ({}));
+  });
+  await assert.rejects(async () => {
+    await app.ready();
+  }, /POST \/v1\/hidden-in-a-plugin has no sign-in check/);
+  await app.close();
+});
+
+test("an empty preHandler list does not count as a sign-in check", async () => {
+  const app = Fastify({ logger: false });
+  guardRouteSignIn(app);
+  assert.throws(
+    () => app.get("/v1/empty", { preHandler: [] }, async () => ({})),
+    /has no sign-in check/,
+  );
+  await app.close();
+});
