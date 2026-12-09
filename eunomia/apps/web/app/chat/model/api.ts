@@ -25,7 +25,7 @@ export const ROUTES = {
   challenges: "/api/challenges",
   approval: (approvalId: string) => `/api/approvals/${approvalId}`,
   trace: (traceId: string) => `/api/traces/${traceId}`,
-  realtimeStream: "/v1/realtime/stream",
+  realtimeStream: "/api/realtime/stream",
   models: "/api/models",
   goal: "/api/goal",
   feedback: "/api/feedback",
