@@ -76,7 +76,7 @@ What this is NOT
 - Not JWT signature verification
 
 Not present in this demo
-1) Signed JWT validation (JWKS). In progress (issue #3): `apps/api/src/auth/oidc-identity-resolver.ts` checks a provider's signed token (signature against the provider's published keys, issuer, audience, expiry; unsigned tokens refused). It is not switched on yet; the demo token list above still decides who is signed in.
+1) Signed JWT validation (JWKS). In progress (issue #3): `apps/api/src/auth/oidc-identity-resolver.ts` checks a provider's signed token (signature against the provider's published keys, issuer, audience, expiry; unsigned tokens refused). It is used whenever `EUNOMIA_OIDC_ISSUER`, `EUNOMIA_OIDC_AUDIENCE` and `EUNOMIA_OIDC_JWKS_URL` are set, and the token list is then ignored. In production the published demo tokens are refused unless `EUNOMIA_ALLOW_DEMO_SIGN_IN=on`.
 2) Token expiry and rotation (provider tokens carry an expiry, checked by the resolver above once it is switched on).
 3) Tenant and capability claims.
 4) Auth decision audit logs.

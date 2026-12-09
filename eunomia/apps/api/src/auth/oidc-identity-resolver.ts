@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
-import { AuthUnavailableError, type AuthenticatedUser, type IdentityResolver } from "./auth.js";
+import { AuthUnavailableError, type AuthenticatedUser, type IdentityResolver } from "./identity.js";
 
 /**
  * Sign-in through an organisation's identity provider (OIDC: OpenID Connect,
