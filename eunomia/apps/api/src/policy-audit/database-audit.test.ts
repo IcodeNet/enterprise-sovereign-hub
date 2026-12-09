@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { runDatabaseAuditCommand } from "./database-audit.js";
 import { PostgresPolicyAuditStore } from "./postgres-policy-audit-store.js";
 
 const databaseUrl = process.env.EUNOMIA_DATABASE_URL;
+/** apps/api, where the command runs from. */
+const API_PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /** One policy audit entry; n keeps trace ids apart. */
 const auditEntry = (n: number, decision: "allow" | "deny") =>
@@ -85,3 +89,25 @@ test(
     }
   },
 );
+
+test("policy-audit:db refuses a missing --anchor value or an unknown flag, before touching anything", () => {
+  const cases: Array<[string[], RegExp]> = [
+    [["verify-anchor", "--anchor"], /--anchor/],
+    [["verify-anchor", "--anchr", "x"], /unknown flag: --anchr/],
+    [["verify", "extra"], /unexpected argument: extra/],
+    [["rewrite"], /usage: policy-audit:db/],
+  ];
+  for (const [args, message] of cases) {
+    const result = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "src/policy-audit/database-audit-cli.ts", ...args],
+      {
+        cwd: API_PACKAGE_ROOT,
+        env: { ...process.env, EUNOMIA_DATABASE_URL: "" },
+        encoding: "utf-8",
+      },
+    );
+    assert.equal(result.status, 2, `${args.join(" ")}: ${result.stderr}`);
+    assert.match(result.stderr + result.stdout, message);
+  }
+});

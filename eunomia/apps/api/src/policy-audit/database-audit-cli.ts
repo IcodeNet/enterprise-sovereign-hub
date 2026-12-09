@@ -1,6 +1,6 @@
 import process from "node:process";
 import pg from "pg";
-import { normalizedCliArgs } from "./cli-argv.js";
+import { consumePathValueFlag, normalizedCliArgs, parseSinglePathCliArgs } from "./cli-argv.js";
 import { runPolicyAuditCliWithJsonExit } from "./cli-fail.js";
 import {
   type DatabaseAuditCommand,
@@ -13,22 +13,32 @@ import { PostgresPolicyAuditStore } from "./postgres-policy-audit-store.js";
 const COMMANDS: DatabaseAuditCommand[] = ["verify", "anchor", "verify-anchor"];
 
 await runPolicyAuditCliWithJsonExit("database audit check", async () => {
-  const args = normalizedCliArgs(process.argv.slice(2));
-  const command = args[0] as DatabaseAuditCommand;
-  if (!COMMANDS.includes(command)) {
+  const [command, ...rest] = normalizedCliArgs(process.argv.slice(2));
+  if (!COMMANDS.includes(command as DatabaseAuditCommand)) {
     throw new Error(`usage: policy-audit:db <${COMMANDS.join(" | ")}> [--anchor <file>]`);
   }
-  const anchorFlag = args.indexOf("--anchor");
-  const anchorPath = resolveDatabaseAnchorPath(anchorFlag >= 0 ? args[anchorFlag + 1] : undefined);
+  // Strict on purpose: a missing value or a misspelled flag must not quietly
+  // fall back to the default anchor file.
+  let anchorArg: string | undefined;
+  const positional = parseSinglePathCliArgs(rest, (args, index) =>
+    consumePathValueFlag(args, index, "--anchor", (value) => {
+      anchorArg = value;
+    }),
+  );
+  if (positional.length > 0) {
+    throw new Error(`unexpected argument: ${positional[0]}`);
+  }
+  const anchorPath = resolveDatabaseAnchorPath(anchorArg);
   const databaseUrl = (process.env.EUNOMIA_DATABASE_URL ?? "").trim();
   if (databaseUrl === "") {
     throw new Error(
       "EUNOMIA_DATABASE_URL is not set: the database audit log needs the PostgreSQL address",
     );
   }
-  const pool = new pg.Pool({ connectionString: databaseUrl });
+  // An unreachable host fails within 5 seconds instead of hanging.
+  const pool = new pg.Pool({ connectionString: databaseUrl, connectionTimeoutMillis: 5_000 });
   try {
-    return await runDatabaseAuditCommand(command, {
+    return await runDatabaseAuditCommand(command as DatabaseAuditCommand, {
       store: new PostgresPolicyAuditStore(pool),
       anchorPath,
     });

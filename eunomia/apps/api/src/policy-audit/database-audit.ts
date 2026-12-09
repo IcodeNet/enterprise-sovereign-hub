@@ -47,12 +47,14 @@ async function latestAnchor(anchorPath: string): Promise<DatabaseAuditAnchor | n
   const last = lines.at(-1);
   if (last === undefined) return null;
   const parsed = JSON.parse(last) as Partial<DatabaseAuditAnchor>;
-  if (
-    parsed.source !== "postgres" ||
-    typeof parsed.entries !== "number" ||
-    !(typeof parsed.entryHash === "string" || parsed.entryHash === null)
-  ) {
-    throw new Error(`the latest line of ${anchorPath} is not a database anchor`);
+  const entries = parsed.entries;
+  const validCount = typeof entries === "number" && Number.isInteger(entries) && entries >= 0;
+  // An empty log has no newest hash; any other count must come with one.
+  const validHash =
+    validCount &&
+    (entries === 0 ? parsed.entryHash === null : typeof parsed.entryHash === "string");
+  if (parsed.source !== "postgres" || !validCount || !validHash) {
+    throw new Error(`the latest line of ${anchorPath} is not a valid database anchor`);
   }
   return parsed as DatabaseAuditAnchor;
 }
@@ -67,14 +69,18 @@ export async function runDatabaseAuditCommand(
     return { payload: { source: "postgres", ...result }, ok: result.brokenAt === null };
   }
   if (command === "anchor") {
-    const chain = await store.verify();
-    if (chain.brokenAt !== null) {
+    const { brokenAt, ...head } = await store.anchor();
+    if (brokenAt !== null) {
       return {
-        payload: { source: "postgres", ...chain, reason: "the chain is broken; no anchor written" },
+        payload: {
+          source: "postgres",
+          entries: head.entries,
+          brokenAt,
+          reason: "the chain is broken; no anchor written",
+        },
         ok: false,
       };
     }
-    const head = await store.anchor();
     const anchor: DatabaseAuditAnchor = {
       anchorId: randomUUID(),
       timestamp: (options.now ?? (() => new Date()))().toISOString(),

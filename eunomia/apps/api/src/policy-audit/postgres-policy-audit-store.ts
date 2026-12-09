@@ -85,6 +85,12 @@ export class PostgresPolicyAuditStore implements PolicyAuditStore {
    * own timestamp under the hash.
    */
   public async verify(): Promise<{ entries: number; brokenAt: number | null }> {
+    const { entries, brokenAt } = await this.walk();
+    return { entries, brokenAt };
+  }
+
+  /** The verify walk, also giving the newest verified hash (the chain's head). */
+  private async walk(): Promise<{ entries: number; brokenAt: number | null; head: string | null }> {
     await this.ready();
     const result = await this.pool.query<{
       seq: string;
@@ -110,27 +116,29 @@ export class PostgresPolicyAuditStore implements PolicyAuditStore {
         row.previous_entry_hash === previousEntryHash &&
         row.entry_hash === entryHash;
       if (previousEntryHash !== previous || entryHash !== expected || !columnsMatch) {
-        return { entries: result.rows.length, brokenAt: Number(row.seq) };
+        return { entries: result.rows.length, brokenAt: Number(row.seq), head: null };
       }
       previous = entryHash;
     }
-    return { entries: result.rows.length, brokenAt: null };
+    return { entries: result.rows.length, brokenAt: null, head: previous };
   }
 
   /**
-   * The chain's head right now: how many entries and the newest entry's hash.
+   * The chain's head right now: how many entries and the newest entry's hash,
+   * with brokenAt set (and no hash) if the chain does not verify.
    * Kept somewhere the database's writers can't change (a separate file, a
    * ticket, a signed message), it lets verifyAgainstAnchor catch what verify
    * alone cannot: someone who rewrites every entry and recomputes every hash.
    */
-  public async anchor(): Promise<{ entries: number; entryHash: string | null }> {
-    await this.ready();
-    const result = await this.pool.query<{ entries: number; entry_hash: string | null }>(
-      `select (select count(*)::int from policy_audit) as entries,
-              (select entry_hash from policy_audit order by seq desc limit 1) as entry_hash`,
-    );
-    const row = result.rows[0];
-    return { entries: row?.entries ?? 0, entryHash: row?.entry_hash ?? null };
+  public async anchor(): Promise<{
+    entries: number;
+    entryHash: string | null;
+    brokenAt: number | null;
+  }> {
+    // Taken from the same rows the verify walk checked, so an append landing
+    // in between can never be anchored unverified.
+    const { entries, brokenAt, head } = await this.walk();
+    return { entries, entryHash: brokenAt === null ? head : null, brokenAt };
   }
 
   /**
