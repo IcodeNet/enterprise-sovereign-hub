@@ -6,7 +6,9 @@
  * verifies against an anchor taken before the backup.
  *
  * Runs only with EUNOMIA_DATABASE_URL set, inside schemas of its own, so it
- * never touches the real tables.
+ * never touches the real tables. Both schemas are dropped at the end, even
+ * when an assertion fails; only a killed test process can leave one behind
+ * (named restart_test_... or restore_test_..., safe to drop by hand).
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -17,6 +19,7 @@ import { buildApp } from "../server.js";
 
 const databaseUrl = process.env.EUNOMIA_DATABASE_URL;
 
+/** A sample goal: £30,000 (in pence) for a house deposit by mid-2028. */
 const goal = {
   purpose: "house_deposit",
   targetMinorUnits: 3_000_000,
@@ -49,7 +52,8 @@ async function withApp<T>(
       await app.close();
     }
   } finally {
-    process.env.EUNOMIA_DATABASE_URL = saved;
+    if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+    else process.env.EUNOMIA_DATABASE_URL = saved;
   }
 }
 
