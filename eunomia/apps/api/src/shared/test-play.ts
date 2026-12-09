@@ -18,6 +18,7 @@ export async function playAndWait<T = Record<string, unknown>>(
   const base = `/v1/dev/experiments/${experimentId}/runs/${runId}`;
   const started = await app.inject({ method: "POST", url: `${base}/sets`, headers, payload });
   assert.equal(started.statusCode, 202, started.body);
+  // Look every 10 ms for up to 60 seconds (6,000 looks): a scored play in tests takes well under a second.
   for (let look = 0; look < 6000; look++) {
     const read = await app.inject({ method: "GET", url: `${base}/progress`, headers });
     const progress = read.json() as { status: string; result?: T; error?: string };

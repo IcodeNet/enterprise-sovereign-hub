@@ -374,10 +374,13 @@ export class ExperimentFileStore {
     experiment: string,
     runId: string,
     patch: Partial<PlayProgress>,
+    /** The play this update belongs to: an older play that outlived its replay changes nothing. */
+    playStartedAt?: string,
   ): Promise<void> {
     await this.serial.run(async () => {
       const run = await this.readRun(installation, experiment, runId);
       if (!run?.play) return;
+      if (playStartedAt !== undefined && run.play.startedAt !== playStartedAt) return;
       run.play = { ...run.play, ...patch };
       await writeFile(this.runPath(installation, run), `${JSON.stringify(run, null, 2)}\n`);
     });

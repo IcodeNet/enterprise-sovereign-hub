@@ -238,7 +238,13 @@ export function registerDevExperimentRoutes(
       let playedRows = 0;
       /** Records how far the play has got; every call also shows the server is still working. */
       const report = () =>
-        store.updatePlay(at, id.data, runId.data, { played: playedRows, updatedAt: now() });
+        store.updatePlay(
+          at,
+          id.data,
+          runId.data,
+          { played: playedRows, updatedAt: now() },
+          startedAt,
+        );
 
       /** Plays the given rows of one set and records them on the run; `guard` marks a guard play (step 10). */
       const playRows = async (
@@ -374,23 +380,35 @@ export function registerDevExperimentRoutes(
       };
       void playAll()
         .then((summary) =>
-          store.updatePlay(at, id.data, runId.data, {
-            status: "done",
-            played: total,
-            updatedAt: now(),
-            result: summary,
-          }),
+          store.updatePlay(
+            at,
+            id.data,
+            runId.data,
+            {
+              status: "done",
+              played: total,
+              updatedAt: now(),
+              result: summary,
+            },
+            startedAt,
+          ),
         )
         .catch(async (error: unknown) => {
           app.log.error({ err: error }, "scored play failed");
-          // Only a short plain reason is kept; the details stay in the server log.
-          const reason = error instanceof Error ? error.message.slice(0, 200) : "unknown error";
+          // A plain sentence for the person; the technical details stay in the server log.
           await store
-            .updatePlay(at, id.data, runId.data, {
-              status: "failed",
-              updatedAt: now(),
-              error: `The play stopped: ${reason}`,
-            })
+            .updatePlay(
+              at,
+              id.data,
+              runId.data,
+              {
+                status: "failed",
+                updatedAt: now(),
+                error:
+                  "The play stopped because of an error on the server. The server log has the details.",
+              },
+              startedAt,
+            )
             .catch(() => undefined);
         });
       return reply.status(202).send({

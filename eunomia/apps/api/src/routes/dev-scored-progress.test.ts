@@ -239,7 +239,7 @@ test("a second play while one is running is refused with 409, and allowed once i
   });
 });
 
-test("a play that cannot finish is recorded as failed, with a short reason", async () => {
+test("a play that cannot finish is recorded as failed, with a plain sentence (details only in the log)", async () => {
   await withApp(async (t) => {
     t.failNext();
     const url = `/v1/dev/experiments/${t.ids.id}/runs/${t.ids.runId}`;
@@ -251,7 +251,7 @@ test("a play that cannot finish is recorded as failed, with a short reason", asy
     await waitFor(async () => (await progress(t, t.ids)).status === "failed");
     assert.equal(
       (await progress(t, t.ids)).error,
-      "The play stopped: the model could not be reached",
+      "The play stopped because of an error on the server. The server log has the details.",
     );
   });
 });
