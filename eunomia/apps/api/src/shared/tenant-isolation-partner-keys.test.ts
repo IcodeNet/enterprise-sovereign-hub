@@ -11,7 +11,7 @@
  * finish and send a message. Each must answer 404 ("no such conversation", the
  * same as for an id that was never used, so B learns nothing), change nothing,
  * and leave A able to carry on. A second key of the same partner (as during a
- * key rotation) must still reach it. Runs on files and memory always, and on
+ * key rotation) must still reach it. Runs on memory always (partner conversations have no file store), and on
  * PostgreSQL only when EUNOMIA_DATABASE_URL is set, in a throwaway schema.
  *
  * Offline: the rule-based classifier answers, no paid model is called.
@@ -22,7 +22,14 @@ import { join } from "node:path";
 import test from "node:test";
 import pg from "pg";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
-import { MemoryPlatformKeyStore, newPlatformKey, type PlatformKeyStore } from "../platform/keys.js";
+import {
+  LEGACY_PARTNER_ID,
+  MemoryPlatformKeyStore,
+  newPlatformKey,
+  parsePartnerId,
+  rotateKey,
+  type PlatformKeyStore,
+} from "../platform/keys.js";
 import { PostgresPlatformKeyStore } from "../platform/postgres-keys.js";
 import { PostgresPublicConversationStore } from "../platform/postgres-conversations.js";
 import { withoutEnv } from "./test-env.js";
@@ -165,6 +172,88 @@ test("file and memory mode: one partner's key cannot reach another partner's con
   );
 });
 
+test("rotating a key keeps its partner and its access, and never reaches legacy data", async () => {
+  await withoutEnv(["EUNOMIA_DATABASE_URL"], () =>
+    withTempDir("eunomia-partner-rotate-", async (dir) => {
+      const keys = new MemoryPlatformKeyStore();
+      const publicConversations = new MemoryPublicConversationStore();
+      const now = new Date();
+      const old = newPlatformKey({
+        name: "a",
+        scope: "runtime",
+        now: now.toISOString(),
+        partnerId: PARTNER_A,
+      });
+      await keys.insert(old.key);
+      const rotated = await rotateKey(keys, old.key.keyId, { now, overlapHours: 24 });
+      assert.ok(rotated);
+      assert.equal(rotated.key.partnerId, PARTNER_A, "the new key acts for the same partner");
+      // A conversation that predates partners: the "legacy" partner's.
+      const at = now.toISOString();
+      await publicConversations.create({
+        id: "legacy-1",
+        conversationId: randomUUID(),
+        partnerId: LEGACY_PARTNER_ID,
+        customerId: CUSTOMER_A,
+        channel: "web",
+        status: "open",
+        assigneeType: "agent",
+        assigneeId: null,
+        metadata: null,
+        createdAt: at,
+        updatedAt: at,
+      });
+      const app = buildApp({
+        logger: false,
+        publicApi: { keys, publicConversations },
+        approvalStorePath: join(dir, "approvals.json"),
+        challengeStorePath: join(dir, "challenges.json"),
+        traceStorePath: join(dir, "traces.json"),
+        policyAuditPath: join(dir, "policy-audit.jsonl"),
+        conversationStorePath: join(dir, "conversations.json"),
+      });
+      const get = (secret: string, id: string) =>
+        app.inject({
+          method: "GET",
+          url: `/public/v1/conversations/${id}`,
+          headers: { authorization: `Bearer ${secret}` },
+        });
+      try {
+        const made = await app.inject({
+          method: "POST",
+          url: "/public/v1/conversations",
+          headers: { authorization: `Bearer ${old.secret}` },
+          payload: { id: "a-1", customer_id: CUSTOMER_A, channel: "web" },
+        });
+        assert.equal(made.statusCode, 201, made.body);
+        // Both the old key (during the overlap) and the new one reach A's conversation...
+        assert.equal((await get(old.secret, "a-1")).statusCode, 200);
+        assert.equal((await get(rotated.secret, "a-1")).statusCode, 200);
+        // ...and neither reaches the legacy partner's.
+        assert.equal((await get(old.secret, "legacy-1")).statusCode, 404);
+        assert.equal((await get(rotated.secret, "legacy-1")).statusCode, 404);
+      } finally {
+        await app.close();
+      }
+    }),
+  );
+});
+
+test("partner ids: tidied, checked, and 'legacy' only on purpose", () => {
+  assert.deepEqual(parsePartnerId("  Brookfield-Council "), {
+    ok: true,
+    partnerId: "brookfield-council",
+  });
+  for (const bad of ["", "   ", "a b", "a_b", "x".repeat(65), "caf\u00e9"]) {
+    assert.equal(parsePartnerId(bad).ok, false, JSON.stringify(bad));
+  }
+  assert.equal(parsePartnerId("legacy").ok, false);
+  assert.deepEqual(parsePartnerId("LEGACY", { allowLegacy: true }), {
+    ok: true,
+    partnerId: "legacy",
+  });
+});
+
 /** A schema of its own, so the real tables are never touched. */
 async function withSchema(run: (pool: pg.Pool, url: string) => Promise<void>): Promise<void> {
   const schema = `partner_keys_test_${randomUUID().replaceAll("-", "")}`;
@@ -226,15 +315,21 @@ test(
           customer_id text not null, channel text not null, status text not null,
           assignee_type text not null, assignee_id text, metadata jsonb,
           created_at timestamptz not null, updated_at timestamptz not null);
+        insert into platform_keys values ('11111111-1111-4111-8111-111111111111', 'old-key',
+          'runtime', 'old-hash', now(), null, null, null);
         insert into public_conversations values ('old-1', gen_random_uuid(), 'customer-001', 'web',
           'open', 'agent', null, null, now(), now());`);
       const keys = new PostgresPlatformKeyStore(pool);
       const conversations = new PostgresPublicConversationStore(pool);
       const now = new Date().toISOString();
-      const old = newPlatformKey({ name: "old", scope: "runtime", now });
-      await keys.insert(old.key); // no partner named: the legacy partner
-      const stored = await keys.find(old.key.keyId);
-      assert.equal(stored?.partnerId, "legacy");
+      // The key row made before the upgrade reads as legacy and reaches the old conversation.
+      const stored = await keys.find("11111111-1111-4111-8111-111111111111");
+      assert.equal(stored?.partnerId, LEGACY_PARTNER_ID);
+      assert.equal((await keys.findByHash("old-hash"))?.partnerId, LEGACY_PARTNER_ID);
+      // A key made after the upgrade names its partner and does not join the legacy data.
+      const fresh = newPlatformKey({ name: "new", scope: "runtime", now, partnerId: PARTNER_B });
+      await keys.insert(fresh.key);
+      assert.equal((await keys.find(fresh.key.keyId))?.partnerId, PARTNER_B);
       assert.ok(await conversations.get(stored!.partnerId, "old-1"), "legacy key reads old row");
       assert.equal(await conversations.get(PARTNER_B, "old-1"), null, "a new partner does not");
     });

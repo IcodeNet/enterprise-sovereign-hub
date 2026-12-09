@@ -13,6 +13,34 @@
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
+/**
+ * A partner id as typed on the command line: trimmed, lower case, 1 to 64
+ * letters, digits or hyphens (a short, plain name that is safe in logs and
+ * commands; nothing else is allowed). "legacy" is the one name kept for old data and is
+ * refused unless the caller says so on purpose. Returns the id, or the reason
+ * in plain words.
+ */
+export function parsePartnerId(
+  raw: string,
+  options: { allowLegacy?: boolean } = {},
+): { ok: true; partnerId: string } | { ok: false; reason: string } {
+  const partnerId = raw.trim().toLowerCase();
+  if (!/^[a-z0-9-]{1,64}$/.test(partnerId)) {
+    return {
+      ok: false,
+      reason:
+        "The partner id must be 1 to 64 letters, digits or hyphens, for example brookfield-council.",
+    };
+  }
+  if (partnerId === LEGACY_PARTNER_ID && options.allowLegacy !== true) {
+    return {
+      ok: false,
+      reason: `"${LEGACY_PARTNER_ID}" is the name for keys and conversations made before partners existed. Pick the partner's own id, or add --join-legacy to make a key that joins the old data on purpose.`,
+    };
+  }
+  return { ok: true, partnerId };
+}
+
 export type KeyScope = "runtime" | "config";
 
 /**
@@ -55,8 +83,8 @@ export function newPlatformKey(input: {
   scope: KeyScope;
   now: string;
   expiresAt?: string | null;
-  /** Left out only for the legacy partner; the key script always asks for it. */
-  partnerId?: string;
+  /** Required: a new key always names its partner (never silently "legacy"). */
+  partnerId: string;
 }): { key: PlatformKey; secret: string } {
   const secret = `eu_pk_${randomBytes(32).toString("base64url")}`;
   return {
@@ -65,7 +93,7 @@ export function newPlatformKey(input: {
       keyId: randomUUID(),
       name: input.name,
       scope: input.scope,
-      partnerId: input.partnerId ?? LEGACY_PARTNER_ID,
+      partnerId: input.partnerId,
       secretHash: hashSecret(secret),
       createdAt: input.now,
       expiresAt: input.expiresAt ?? null,
