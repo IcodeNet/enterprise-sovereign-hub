@@ -19,7 +19,7 @@ Current model
 Important behavior
 - If request body includes `customerId`, API ignores it.
 - Missing/invalid token returns `401`.
-- Role controls approval actions (reviewer-only decisions).
+- Role controls approval actions (reviewer-only decisions). Two routes are reviewer-only (`POST /v1/approvals/:approvalId/decision` and `PATCH /v1/challenges/:challengeId/status`; a customer gets `403`), and one is customer-only (`POST /v1/writes/:writeId/confirm`, so a reviewer cannot confirm a customer's own request; a reviewer gets `403`). Developer-tool routes check no role, only the developer-tools switch (off means `404`). Public API routes (`/public/v1`) take a platform key, not a person's token. The full table of every route and who may use it is `ROLE_MATRIX` in `apps/api/src/auth/route-role-matrix.test.ts`, checked against the real route table.
 - Realtime SSE requires bearer header auth. Query-string token auth is not accepted.
 - Browser requests are origin-allowlisted through CORS.
 - Outside tests, API startup fails closed when token-map env config is missing or invalid.

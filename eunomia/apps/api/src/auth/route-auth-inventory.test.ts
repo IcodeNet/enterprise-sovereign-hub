@@ -10,13 +10,9 @@
  * (not signed in) fails the test, naming the route.
  */
 import assert from "node:assert/strict";
-import { join } from "node:path";
 import test from "node:test";
-import { buildApp } from "../server.js";
-import { MemoryPublicConversationStore } from "../platform/conversations.js";
-import { MemoryPlatformKeyStore } from "../platform/keys.js";
-import { withTempDir } from "../shared/test-temp-dir.js";
 import { OPEN_ROUTES } from "./open-routes.js";
+import { concrete, routesFromTree, withRouteTableApp } from "./test-route-table.js";
 
 /**
  * The exact number of routes the server serves with these options. A new
@@ -25,103 +21,45 @@ import { OPEN_ROUTES } from "./open-routes.js";
  */
 const EXPECTED_ROUTE_COUNT = 48;
 
-/**
- * Turns Fastify's printed route tree into "METHOD /full/path" entries. Each
- * line is one path segment; its indent (4 characters a level) says which
- * line above it continues. A line it cannot read fails loudly, so a change
- * in Fastify's output can never make routes drop out of the check unseen.
- *
- * Fastify adds two kinds of route itself, and only those are left out: HEAD
- * on a path that also has GET (it mirrors the GET), and OPTIONS on the
- * catch-all path "*" (it answers browsers' CORS checks). A HEAD or OPTIONS
- * route written by hand anywhere else is checked like any other.
- */
-function routesFromTree(tree: string): string[] {
-  const stack: string[] = [];
-  const routes: string[] = [];
-  for (const raw of tree.split("\n")) {
-    const line = raw.replace(/\s+$/, "");
-    if (line === "") continue;
-    const match = /^([│ ]*)[├└]── (\S+)(?: \(([^)]+)\))?$/.exec(line);
-    if (!match) throw new Error(`cannot read this line of the route tree: ${JSON.stringify(line)}`);
-    const depth = match[1].length / 4;
-    stack.length = depth;
-    stack.push(match[2]);
-    if (match[3] === undefined) continue;
-    const path = stack.join("");
-    const methods = match[3].split(", ");
-    for (const method of methods) {
-      if (method === "HEAD" && methods.includes("GET")) continue;
-      if (method === "OPTIONS" && path === "*") continue;
-      routes.push(`${method} ${path}`);
-    }
-  }
-  return routes;
-}
-
-function concrete(path: string): string {
-  return path.replace(/:[A-Za-z]+/g, "route-auth-check");
-}
-
 test("every route refuses a request with no credentials, except the listed open routes", async () => {
-  await withTempDir("eunomia-route-auth-", async (dir) => {
-    const app = buildApp({
-      logger: false,
-      // Developer tools on, so their routes are checked too.
-      devTools: true,
-      approvalStorePath: join(dir, "approvals.json"),
-      challengeStorePath: join(dir, "challenges.json"),
-      traceStorePath: join(dir, "traces.json"),
-      policyAuditPath: join(dir, "policy-audit.jsonl"),
-      // Stores injected, so the public API's routes exist without a database.
-      publicApi: {
-        keys: new MemoryPlatformKeyStore(),
-        publicConversations: new MemoryPublicConversationStore(),
-      },
-    });
-    try {
-      await app.ready();
-      const routes = routesFromTree(app.printRoutes({ commonPrefix: false }));
-      assert.equal(
-        routes.length,
-        EXPECTED_ROUTE_COUNT,
-        `the server serves ${routes.length} routes, not ${EXPECTED_ROUTE_COUNT}: check any new route is protected, then update EXPECTED_ROUTE_COUNT`,
-      );
+  await withRouteTableApp(async (app, routes) => {
+    assert.equal(
+      routes.length,
+      EXPECTED_ROUTE_COUNT,
+      `the server serves ${routes.length} routes, not ${EXPECTED_ROUTE_COUNT}: check any new route is protected, then update EXPECTED_ROUTE_COUNT`,
+    );
 
-      const open: string[] = [];
-      for (const route of routes) {
-        if (route in OPEN_ROUTES) continue;
-        const [method, path] = route.split(" ") as [string, string];
-        const hasBody = method === "POST" || method === "PUT" || method === "PATCH";
-        const response = await app.inject({
-          method: method as "GET",
-          url: concrete(path),
-          ...(hasBody ? { payload: {}, headers: { "content-type": "application/json" } } : {}),
-        });
-        if (response.statusCode === 400) {
-          // Fastify checks a body against its schema before the preHandler runs.
-          open.push(
-            `${route} answered 400 before checking who is calling (a body schema runs first; check sign-in in onRequest for this route)`,
-          );
-        } else if (response.statusCode !== 401) {
-          open.push(`${route} answered ${response.statusCode}`);
-        }
-      }
-      assert.deepEqual(
-        open,
-        [],
-        "routes that answer without credentials; add authentication, or list them in OPEN_ROUTES with the reason",
-      );
-
-      // Every listed open route still exists, so the list cannot keep stale entries.
-      for (const route of Object.keys(OPEN_ROUTES)) {
-        assert.ok(
-          routes.includes(route),
-          `OPEN_ROUTES lists ${route}, which the server no longer serves`,
+    const open: string[] = [];
+    for (const route of routes) {
+      if (route in OPEN_ROUTES) continue;
+      const [method, path] = route.split(" ") as [string, string];
+      const hasBody = method === "POST" || method === "PUT" || method === "PATCH";
+      const response = await app.inject({
+        method: method as "GET",
+        url: concrete(path),
+        ...(hasBody ? { payload: {}, headers: { "content-type": "application/json" } } : {}),
+      });
+      if (response.statusCode === 400) {
+        // Fastify checks a body against its schema before the preHandler runs.
+        open.push(
+          `${route} answered 400 before checking who is calling (a body schema runs first; check sign-in in onRequest for this route)`,
         );
+      } else if (response.statusCode !== 401) {
+        open.push(`${route} answered ${response.statusCode}`);
       }
-    } finally {
-      await app.close();
+    }
+    assert.deepEqual(
+      open,
+      [],
+      "routes that answer without credentials; add authentication, or list them in OPEN_ROUTES with the reason",
+    );
+
+    // Every listed open route still exists, so the list cannot keep stale entries.
+    for (const route of Object.keys(OPEN_ROUTES)) {
+      assert.ok(
+        routes.includes(route),
+        `OPEN_ROUTES lists ${route}, which the server no longer serves`,
+      );
     }
   });
 });
