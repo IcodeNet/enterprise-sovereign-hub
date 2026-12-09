@@ -61,7 +61,7 @@ Status: **proposed 2026-12-09** (E02, enterprise authentication and authorisatio
 
    Tests: no browser code calls the API's address directly.
 
-   Status: step 1a (the everyday calls) is done, in pull request #38.
+   Status: step 1a (the everyday calls) is done, in pull request #38. Step 1b (the realtime stream) is done, in pull request #39.
 2. Sign-in and sign-out with `openid-client`, switched on by settings (`EUNOMIA_WEB_OIDC_ISSUER`, `EUNOMIA_WEB_OIDC_CLIENT_ID`, `EUNOMIA_WEB_OIDC_CLIENT_SECRET` and the session secret, all documented in `apps/web/.env.example`):
    - a sign-in route, a callback route and the session (as decided above);
    - the `Origin` check on changes;

@@ -19,8 +19,9 @@ function sourceFiles(dir: string): string[] {
 }
 
 /**
- * Browser code must not name these API paths (plan 0003, step 1a). The realtime
- * stream and `/v1/dev` calls are still direct; they move in steps 1b and 1c.
+ * Browser code must not name these API paths (plan 0003, steps 1a and 1b: the everyday
+ * calls and the realtime stream). The `/v1/dev` calls are still direct; they
+ * move in step 1c.
  * `page-installation.ts` is exempt: it runs on the web server, not the browser.
  */
 const MOVED_PATHS = [
@@ -30,6 +31,7 @@ const MOVED_PATHS = [
   "/v1/installation",
   "/v1/feedback",
   "/v1/writes/",
+  "/v1/realtime/stream",
 ];
 const SERVER_SIDE_FILES = new Set(["page-installation.ts"]);
 
