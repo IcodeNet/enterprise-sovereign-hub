@@ -178,3 +178,31 @@ test("a database store check is reused for 30 seconds, so polling cannot pile on
   assert.equal(queries, 2);
   assert.deepEqual(warnings, []);
 });
+
+test("a failed database store check is logged and reused for only 5 seconds", async () => {
+  const { databaseStoreCheck } = await import("../server.js");
+  let queries = 0;
+  let now = 0;
+  const pool = {
+    query: async () => {
+      queries += 1;
+      throw new Error("connect ECONNREFUSED 10.0.0.5:5432");
+    },
+  } as unknown as Parameters<typeof databaseStoreCheck>[0];
+  const warnings: object[] = [];
+  const check = databaseStoreCheck(
+    pool,
+    { ready: async () => undefined },
+    "approvals",
+    { warn: (details) => warnings.push(details) },
+    () => now,
+  );
+  assert.equal(await check(), "unavailable: database not reachable or table not ready");
+  now = 4_000;
+  await check();
+  assert.equal(queries, 1);
+  now = 5_000;
+  await check();
+  assert.equal(queries, 2);
+  assert.equal(warnings.length, 2);
+});

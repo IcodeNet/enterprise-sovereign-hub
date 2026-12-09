@@ -421,11 +421,14 @@ function registerRoutes(
  * limits (3 s to connect, 5 s per statement, 6 s client wait) stop it hanging
  * on a slow database. /ready is public, so its answer stays generic and the
  * database's own error (host, port, role, database name) goes to the log
- * only. A result is reused for 30 seconds, as the dependency probes are, so
+ * only. A result is reused for 30 seconds (a failure for 5), as the dependency
+ * probes are, so
  * frequent load-balancer polls never pile onto a slow database or take the
  * pool's few connections from real turns.
  */
 const DATABASE_STORE_CHECK_CACHE_MS = 30_000;
+/** A failure is reused for less time, so a recovered database takes traffic again sooner. */
+const DATABASE_STORE_FAILURE_CACHE_MS = 5_000;
 
 export function databaseStoreCheck(
   pool: pg.Pool,
@@ -434,7 +437,7 @@ export function databaseStoreCheck(
   log: { warn(details: object, message: string): void },
   now: () => number = Date.now,
 ): () => Promise<string> {
-  let last: { at: number; result: Promise<string> } | null = null;
+  let last: { at: number; result: Promise<string>; failed: boolean } | null = null;
   const run = async () => {
     try {
       await store.ready();
@@ -446,8 +449,13 @@ export function databaseStoreCheck(
     }
   };
   return () => {
-    if (last === null || now() - last.at >= DATABASE_STORE_CHECK_CACHE_MS) {
-      last = { at: now(), result: run() };
+    const keepFor = last?.failed ? DATABASE_STORE_FAILURE_CACHE_MS : DATABASE_STORE_CHECK_CACHE_MS;
+    if (last === null || now() - last.at >= keepFor) {
+      const entry = { at: now(), result: run(), failed: false };
+      void entry.result.then((answer) => {
+        entry.failed = !answer.startsWith("ok");
+      });
+      last = entry;
     }
     return last.result;
   };
