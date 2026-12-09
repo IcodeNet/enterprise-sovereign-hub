@@ -28,19 +28,31 @@ export async function checkFileStore(path: string): Promise<string> {
   }
 }
 
+/**
+ * How to check one store: the path of a file-backed store, or a function
+ * for a store kept somewhere else (PostgreSQL), returning "ok…" or why not.
+ * Each store is checked where it really lives: a database store is never
+ * judged by the file it would use without a database.
+ */
+export type StoreCheck = string | (() => Promise<string>);
+
+function check(store: StoreCheck): Promise<string> {
+  return typeof store === "string" ? checkFileStore(store) : store();
+}
+
 export async function readiness(
   stores: {
-    auditStore: string;
-    approvalStore: string;
-    traceStore: string;
+    auditStore: StoreCheck;
+    approvalStore: StoreCheck;
+    traceStore: StoreCheck;
   },
   /** A real read of the account data through its tool (schema-checked); no customer data, no cost. */
   accountData: () => Promise<string> = async () => "ok (in-process)",
 ) {
   const checks: Record<string, string> = {
-    auditStore: await checkFileStore(stores.auditStore),
-    approvalStore: await checkFileStore(stores.approvalStore),
-    traceStore: await checkFileStore(stores.traceStore),
+    auditStore: await check(stores.auditStore),
+    approvalStore: await check(stores.approvalStore),
+    traceStore: await check(stores.traceStore),
     // Loaded at start-up: the server refuses to start without a token map.
     identity: "ok",
     accountData: await accountData(),

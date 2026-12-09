@@ -425,6 +425,28 @@ function registerRoutes(
  * every store that lives there (goals, conversations), closed with the
  * server. Null without the setting.
  */
+/**
+ * Readiness for a store kept in Postgres: its table exists (prepare is the
+ * store's own idempotent "create table if not exists", run at most once) and
+ * a bounded read of that table answers. The read only selects; the pool's
+ * time limits stop it hanging on a slow database.
+ */
+function databaseStoreCheck(
+  pool: pg.Pool,
+  store: { ready(): Promise<void> },
+  table: "policy_audit" | "approvals" | "traces",
+): () => Promise<string> {
+  return async () => {
+    try {
+      await store.ready();
+      await pool.query(`select 1 from ${table} limit 1`);
+      return "ok (database)";
+    } catch (error) {
+      return `unavailable: ${error instanceof Error ? error.message : "database read failed"}`;
+    }
+  };
+}
+
 function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
   const url = process.env.EUNOMIA_DATABASE_URL;
   if (!url) return null;
@@ -647,6 +669,13 @@ export function buildApp(options: BuildAppOptions = {}) {
   const executors = options.approvalExecutors ?? defaultApprovalExecutors();
   // Refuse to start if an action the policy can send to a reviewer could never run.
   assertExecutorsCover(executors);
+  // Each store is in Postgres with a database, unless a path was given (tests, e2e).
+  const traceRepository =
+    pool && !options.traceStorePath ? new PostgresTraceRepository(pool) : undefined;
+  const approvalRepository =
+    pool && !options.approvalStorePath ? new PostgresApprovalRepository(pool) : undefined;
+  const policyAuditStore =
+    pool && !options.policyAuditPath ? new PostgresPolicyAuditStore(pool) : undefined;
   const services = createServices(
     {
       approvalStorePath,
@@ -655,10 +684,10 @@ export function buildApp(options: BuildAppOptions = {}) {
       policyAuditPath,
     },
     executors,
-    pool && !options.traceStorePath ? new PostgresTraceRepository(pool) : undefined,
-    pool && !options.approvalStorePath ? new PostgresApprovalRepository(pool) : undefined,
+    traceRepository,
+    approvalRepository,
     pool && !options.challengeStorePath ? new PostgresChallengeRepository(pool) : undefined,
-    pool && !options.policyAuditPath ? new PostgresPolicyAuditStore(pool) : undefined,
+    policyAuditStore,
   );
   /**
    * Human review requests go to a Langfuse annotation queue through an outbox
@@ -847,9 +876,18 @@ export function buildApp(options: BuildAppOptions = {}) {
   app.get("/ready", async (_request, reply) => {
     const result = await readiness(
       {
-        auditStore: policyAuditPath,
-        approvalStore: approvalStorePath,
-        traceStore: traceStorePath,
+        auditStore:
+          pool && policyAuditStore
+            ? databaseStoreCheck(pool, policyAuditStore, "policy_audit")
+            : policyAuditPath,
+        approvalStore:
+          pool && approvalRepository
+            ? databaseStoreCheck(pool, approvalRepository, "approvals")
+            : approvalStorePath,
+        traceStore:
+          pool && traceRepository
+            ? databaseStoreCheck(pool, traceRepository, "traces")
+            : traceStorePath,
       },
       async () => {
         try {
