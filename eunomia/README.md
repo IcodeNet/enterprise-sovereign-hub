@@ -288,6 +288,11 @@ Eunomia now enforces a deterministic intent policy matrix before any tool execut
   - anchored-prefix verification tolerates audit files with or without a trailing newline.
   - anchor path matching canonicalizes real paths and also accepts file-identity aliases (same inode/device, such as hardlinks), so anchor verification does not fail only because the same file is referenced through a different symlink or hardlink path.
   - if matching anchor records for the same audit path regress in anchored entry count (for example, older anchors appended after newer ones), verification fails closed with an explicit regression issue that includes the regressed anchor line number.
+- With `EUNOMIA_DATABASE_URL` set, the log is kept in PostgreSQL (`policy_audit`), and the commands above do not read it. Use the database commands instead:
+  - `pnpm --filter @eunomia/api policy-audit:db verify` walks the chain and names the first broken entry, including one whose trace, customer, decision or hash columns no longer match its hashed record.
+  - `pnpm --filter @eunomia/api policy-audit:db anchor [--anchor anchor-path]` appends the chain's head (the number of entries and the newest hash) to an anchor file, by default `data/policy-audit-db.anchor.jsonl` (override via `EUNOMIA_POLICY_AUDIT_DB_ANCHOR_PATH`). Keep that file where the database's writers can't change it. A broken chain is never anchored.
+  - `pnpm --filter @eunomia/api policy-audit:db verify-anchor [--anchor anchor-path]` verifies the chain, then checks the latest anchor: a log rewritten with recomputed hashes, or one cut below the anchor, fails.
+  - Exit codes as above: `0` passes, `1` fails verification (or has no anchor yet), `2` is a command or connection error.
 - A legacy backfill command is available via `pnpm --filter @eunomia/api policy-audit:migrate [optional-path]`.
   - It adds `previousEntryHash` + `entryHash` only to pre-hash rows.
   - It preserves and validates already-hashed rows.

@@ -97,6 +97,11 @@ test(
         ],
         [
           5,
+          "update policy_audit set entry_hash = repeat('0', 64) where seq = 5",
+          "update policy_audit set entry_hash = record::json->>'entryHash' where seq = 5",
+        ],
+        [
+          5,
           "update policy_audit set previous_entry_hash = repeat('0', 64) where seq = 5",
           "update policy_audit p set previous_entry_hash = q.entry_hash from policy_audit q where p.seq = 5 and q.seq = 4",
         ],
@@ -107,6 +112,71 @@ test(
         await pool.query(restore);
         assert.equal((await store.verify()).brokenAt, null, restore);
       }
+    } finally {
+      await pool.end();
+      await setup.query(`drop schema ${schema} cascade`);
+      await setup.end();
+    }
+  },
+);
+
+/** One policy audit entry for the anchor test; n keeps trace ids apart. */
+const anchorEntry = (n: number, decision: "allow" | "deny") =>
+  ({
+    traceId: `trace-${n}`,
+    customerId: "customer-a",
+    intent: "balance",
+    riskTier: "low",
+    actionClass: "read",
+    requiresReviewerApproval: false,
+    decision,
+    outcome: "reply_served",
+    incidentTaxonomy: "successful_controlled_operation",
+    controlCategory: "action_policy",
+    timestamp: "2026-11-06T10:00:00.000Z",
+  }) as never;
+
+test(
+  "an anchor catches a rewrite of the whole chain, and a cut, that verify alone cannot see",
+  { skip: databaseUrl ? false : "EUNOMIA_DATABASE_URL not set (pnpm db:up, then set it)" },
+  async () => {
+    const schema = `audit_test_${randomUUID().replaceAll("-", "")}`;
+    const setup = new pg.Pool({ connectionString: databaseUrl });
+    await setup.query(`create schema ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: databaseUrl,
+      options: `-c search_path=${schema}`,
+    });
+    try {
+      const store = new PostgresPolicyAuditStore(pool);
+      for (let n = 0; n < 4; n += 1) await store.append(anchorEntry(n, "deny"));
+      const anchor = await store.anchor();
+      assert.equal(anchor.entries, 4);
+
+      // Entries added after the anchor are fine.
+      await store.append(anchorEntry(4, "deny"));
+      assert.deepEqual(await store.verifyAgainstAnchor(anchor), {
+        ok: true,
+        entries: 5,
+        brokenAt: null,
+      });
+
+      // Someone with write access rewrites every entry and recomputes every hash:
+      // the chain is consistent again, so verify alone passes.
+      await pool.query("delete from policy_audit");
+      for (let n = 0; n < 5; n += 1) await store.append(anchorEntry(n, "allow"));
+      assert.equal((await store.verify()).brokenAt, null);
+      const rewritten = await store.verifyAgainstAnchor(anchor);
+      assert.equal(rewritten.ok, false);
+      assert.match(rewritten.reason ?? "", /anchored entry 4 has a different hash/);
+
+      // Cutting the log below the anchor is caught too.
+      await pool.query(
+        "delete from policy_audit where seq > (select min(seq) + 1 from policy_audit)",
+      );
+      const cut = await store.verifyAgainstAnchor(anchor);
+      assert.equal(cut.ok, false);
+      assert.match(cut.reason ?? "", /has 2 entries, fewer than the 4 anchored/);
     } finally {
       await pool.end();
       await setup.query(`drop schema ${schema} cascade`);
