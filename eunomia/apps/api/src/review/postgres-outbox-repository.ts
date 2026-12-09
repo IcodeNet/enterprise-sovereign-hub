@@ -8,6 +8,7 @@
  */
 import type { Pool } from "pg";
 import type { OutboxEntry, OutboxRepository } from "./review-outbox.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const OUTBOX_SCHEMA = `
 create table if not exists review_outbox (
@@ -34,13 +35,10 @@ export class PostgresOutboxRepository implements OutboxRepository {
   public constructor(private readonly pool: Pool) {}
 
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(OUTBOX_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        this.migrated = null;
-        throw error;
-      });
+    this.migrated ??= runMigration(this.pool, OUTBOX_SCHEMA).catch((error: unknown) => {
+      this.migrated = null;
+      throw error;
+    });
     return this.migrated;
   }
 

@@ -8,6 +8,7 @@
  */
 import type { Pool } from "pg";
 import type { FeedbackRecord, FeedbackStore } from "./feedback.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const FEEDBACK_SCHEMA = `
 create table if not exists feedback (
@@ -50,13 +51,10 @@ export class PostgresFeedbackStore implements FeedbackStore {
   public constructor(private readonly pool: Pool) {}
 
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(FEEDBACK_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        this.migrated = null;
-        throw error;
-      });
+    this.migrated ??= runMigration(this.pool, FEEDBACK_SCHEMA).catch((error: unknown) => {
+      this.migrated = null;
+      throw error;
+    });
     return this.migrated;
   }
 

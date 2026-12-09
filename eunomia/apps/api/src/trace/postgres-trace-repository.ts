@@ -9,6 +9,7 @@
  */
 import type { Pool } from "pg";
 import type { TraceRecord, TraceRepository } from "./store.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const TRACES_SCHEMA = `
 create table if not exists traces (
@@ -38,13 +39,10 @@ export class PostgresTraceRepository implements TraceRepository {
   public constructor(private readonly pool: Pool) {}
 
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(TRACES_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        this.migrated = null;
-        throw error;
-      });
+    this.migrated ??= runMigration(this.pool, TRACES_SCHEMA).catch((error: unknown) => {
+      this.migrated = null;
+      throw error;
+    });
     return this.migrated;
   }
 

@@ -21,6 +21,7 @@ import {
   type ConversationStore,
   type ConversationTurn,
 } from "./store.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const CONVERSATIONS_SCHEMA = `
 create table if not exists conversations (
@@ -101,7 +102,7 @@ export class PostgresConversationStore implements ConversationStore {
   public constructor(private readonly pool: Pool) {}
 
   public async migrate(): Promise<void> {
-    await this.pool.query(CONVERSATIONS_SCHEMA);
+    await runMigration(this.pool, CONVERSATIONS_SCHEMA);
   }
 
   /** The tables exist before the first read or write; a failed attempt is tried again next time. */

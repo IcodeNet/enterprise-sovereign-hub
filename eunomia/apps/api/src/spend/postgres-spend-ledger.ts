@@ -7,6 +7,7 @@
  */
 import type { Pool } from "pg";
 import type { SpendLedger } from "./spend-guard.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const SPEND_SCHEMA = `
 create table if not exists spend_turns (
@@ -28,13 +29,10 @@ export class PostgresSpendLedger implements SpendLedger {
   public constructor(private readonly pool: Pool) {}
 
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(SPEND_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        this.migrated = null;
-        throw error;
-      });
+    this.migrated ??= runMigration(this.pool, SPEND_SCHEMA).catch((error: unknown) => {
+      this.migrated = null;
+      throw error;
+    });
     return this.migrated;
   }
 

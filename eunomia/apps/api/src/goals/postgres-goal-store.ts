@@ -13,6 +13,7 @@ import {
   type GoalRecord,
   type GoalStore,
 } from "./goal-store.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const GOALS_SCHEMA = `
 create table if not exists customer_goals (
@@ -91,7 +92,7 @@ export class PostgresGoalStore implements GoalStore {
   public constructor(private readonly pool: Pool) {}
 
   public async migrate(): Promise<void> {
-    await this.pool.query(GOALS_SCHEMA);
+    await runMigration(this.pool, GOALS_SCHEMA);
   }
 
   /**
