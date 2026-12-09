@@ -7,6 +7,7 @@
 import type { Pool } from "pg";
 import type { PolicyAuditRecord, PolicyAuditStore, PolicyAuditStoredRecord } from "./contracts.js";
 import { computePolicyAuditEntryHash } from "./chain-helpers.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const POLICY_AUDIT_SCHEMA = `
 create table if not exists policy_audit (
@@ -31,13 +32,10 @@ export class PostgresPolicyAuditStore implements PolicyAuditStore {
   public constructor(private readonly pool: Pool) {}
 
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(POLICY_AUDIT_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        this.migrated = null;
-        throw error;
-      });
+    this.migrated ??= runMigration(this.pool, POLICY_AUDIT_SCHEMA).catch((error: unknown) => {
+      this.migrated = null;
+      throw error;
+    });
     return this.migrated;
   }
 

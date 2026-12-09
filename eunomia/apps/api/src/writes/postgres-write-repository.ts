@@ -6,6 +6,7 @@
  */
 import type { Pool } from "pg";
 import type { WriteRecord, WriteRepository } from "./store.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const PLATFORM_WRITES_SCHEMA = `
 create table if not exists platform_writes (
@@ -26,13 +27,10 @@ export class PostgresWriteRepository implements WriteRepository {
   public constructor(private readonly pool: Pool) {}
 
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(PLATFORM_WRITES_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        this.migrated = null;
-        throw error;
-      });
+    this.migrated ??= runMigration(this.pool, PLATFORM_WRITES_SCHEMA).catch((error: unknown) => {
+      this.migrated = null;
+      throw error;
+    });
     return this.migrated;
   }
 

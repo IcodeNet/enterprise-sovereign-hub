@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import type { KeyScope, PlatformKey, PlatformKeyStore } from "./keys.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const PLATFORM_KEYS_SCHEMA = `
 create table if not exists platform_keys (
@@ -43,13 +44,10 @@ export class PostgresPlatformKeyStore implements PlatformKeyStore {
 
   /** The table exists before the first read or write; a failed attempt is tried again next time. */
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(PLATFORM_KEYS_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        this.migrated = null;
-        throw error;
-      });
+    this.migrated ??= runMigration(this.pool, PLATFORM_KEYS_SCHEMA).catch((error: unknown) => {
+      this.migrated = null;
+      throw error;
+    });
     return this.migrated;
   }
 

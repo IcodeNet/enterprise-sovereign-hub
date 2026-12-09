@@ -7,6 +7,7 @@ import type {
   ReceiptInput,
   ReceiptStart,
 } from "./conversations.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const PUBLIC_CONVERSATIONS_SCHEMA = `
 create table if not exists public_conversations (
@@ -68,13 +69,12 @@ export class PostgresPublicConversationStore implements PublicConversationStore 
 
   /** The tables exist before the first read or write; a failed attempt is tried again next time. */
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(PUBLIC_CONVERSATIONS_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
+    this.migrated ??= runMigration(this.pool, PUBLIC_CONVERSATIONS_SCHEMA).catch(
+      (error: unknown) => {
         this.migrated = null;
         throw error;
-      });
+      },
+    );
     return this.migrated;
   }
 
