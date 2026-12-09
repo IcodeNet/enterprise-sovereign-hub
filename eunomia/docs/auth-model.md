@@ -24,6 +24,12 @@ Important behavior
 - Browser requests are origin-allowlisted through CORS.
 - Outside tests, API startup fails closed when token-map env config is missing or invalid.
 
+Which routes are open
+- Each route opts into authentication with Fastify's `preHandler` option (a function that runs before the route's handler). There is no server-wide check, so a route written without one would be open.
+- `apps/api/src/auth/route-auth-inventory.test.ts` guards against that. It reads the server's real route table (developer tools and the public API switched on), sends every route a request with no credentials, and fails on any answer other than `401`, naming the route.
+- Five routes are open on purpose, each with its reason in that test's `OPEN_ROUTES` list: `GET /health` and `GET /ready` (container probes), `GET /v1/installation` (branding shown before sign-in), and two webhooks that check a signature inside the handler, `POST /v1/alerts/langfuse` and `POST /v1/inbound/:channel`.
+- Adding a route to that list is a security decision; the list's comment says why each one is there.
+
 Environment variables
 
 Preferred:
