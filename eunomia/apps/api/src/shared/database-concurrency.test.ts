@@ -237,6 +237,11 @@ test("an approval is decided once and its action runs once", { skip }, async () 
       range(BURST).map((n) => services[n % 2]!.executeIfApproved(pending.approvalId)),
     );
     const final = await services[1]!.get(pending.approvalId);
-    assert.equal(runs, final?.status === "executed" ? 1 : 0, "the action ran at most once");
+    if (decided[0]?.status === "approved") {
+      assert.deepEqual([final?.status, runs], ["executed", 1], "approved: run exactly once");
+    } else {
+      assert.equal(decided[0]?.status, "rejected");
+      assert.deepEqual([final?.status, runs], ["rejected", 0], "rejected: never run");
+    }
   });
 });

@@ -2,7 +2,8 @@ import type { Pool } from "pg";
 
 /**
  * A lock id that every table-creating step takes first (any fixed number; it
- * only has to be the same everywhere).
+ * only has to be the same everywhere). Not 4_242_006: that one guards appends
+ * to the policy audit chain (policy-audit/postgres-policy-audit-store.ts).
  */
 const MIGRATION_LOCK = 4_242_007;
 
