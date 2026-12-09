@@ -17,7 +17,7 @@
     "mirror:experiment": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/mirror-experiment.ts",
     "public-openapi": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/public-openapi.ts",
     "typecheck": "tsc --noEmit",
-    "test": "NODE_ENV=test node --import tsx --test src/*.test.ts src/**/*.test.ts",
+    "test": "NODE_ENV=test node --import tsx --test \"src/**/*.test.ts\"",
     "policy-audit:verify": "tsx src/policy-audit/verify.ts",
     "policy-audit:migrate": "tsx src/policy-audit/migrate.ts",
     "policy-audit:anchor": "tsx src/policy-audit/anchor.ts",

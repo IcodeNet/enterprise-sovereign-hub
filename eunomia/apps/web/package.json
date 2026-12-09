@@ -10,7 +10,7 @@
     "prestart": "pnpm --filter @eunomia/design-tokens build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --import tsx --test app/**/*.test.ts"
+    "test": "node --import tsx --test \"app/**/*.test.ts\""
   },
   "dependencies": {
     "@assistant-ui/react": "^0.15.32",
