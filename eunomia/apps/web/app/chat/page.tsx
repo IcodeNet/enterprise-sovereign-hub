@@ -10,6 +10,7 @@ import { GoalCard, type GoalRequest } from "./components/GoalCard";
 import { ObservabilityPane } from "./components/ObservabilityPane";
 import { ScenarioPlayer } from "./components/ScenarioPlayer";
 import { TerminologyPanel } from "./components/TerminologyPanel";
+import { SessionEndedNotice, SignInControl } from "./components/SignInControl";
 import { ThemeSwitch } from "./components/ThemeSwitch";
 import { useAdaptiveMemory } from "./hooks/useAdaptiveMemory";
 import { useOnlineModels } from "./hooks/useOnlineModels";
@@ -18,6 +19,7 @@ import { useAuthToken } from "./hooks/useAuthToken";
 import { useChatTurns } from "./hooks/useChatTurns";
 import { useGoal } from "./hooks/useGoal";
 import { useInstallation } from "./hooks/useInstallation";
+import { useSignIn } from "./hooks/useSignIn";
 import { useProfiles } from "./hooks/useProfiles";
 import { InstallationContext, starterPrompts } from "./model/installation";
 import { pageTitle } from "./model/page-installation";
@@ -42,6 +44,8 @@ export default function ChatPage() {
   const { token, tokenInput, setTokenInput, tokenRef, commitToken, selectToken } = useAuthToken(
     getDefaultDemoToken(defaultToken),
   );
+  /** Sign-in through the organisation's provider: "off" keeps the demo profile switcher. */
+  const signIn = useSignIn();
   const profiles = useProfiles(token);
   const activeProfile = profiles.people.find((person) => person.token === token);
   const [customerPreview, setCustomerPreview] = useCustomerPreview();
@@ -138,6 +142,7 @@ export default function ChatPage() {
             <ThemeSwitch />
           </div>
           <div className={styles.headerActions}>
+            <SignInControl view={signIn} />
             {/* The customer's own goal: shown in both views, only where the domain has goals. */}
             {installation.features.goals ? (
               <GoalCard
@@ -177,15 +182,18 @@ export default function ChatPage() {
                   models={onlineModels}
                   onChoose={setModelChoice}
                 />
-                <DemoAccessControl
-                  label={profiles.label}
-                  people={profiles.people}
-                  activeProfile={activeProfile}
-                  tokenInput={tokenInput}
-                  onTokenInputChange={setTokenInput}
-                  onCommitToken={commitToken}
-                  onSelectProfile={selectToken}
-                />
+                {/* With sign-in on the web server ignores this token, so the switcher would do nothing. */}
+                {signIn.kind === "off" ? (
+                  <DemoAccessControl
+                    label={profiles.label}
+                    people={profiles.people}
+                    activeProfile={activeProfile}
+                    tokenInput={tokenInput}
+                    onTokenInputChange={setTokenInput}
+                    onCommitToken={commitToken}
+                    onSelectProfile={selectToken}
+                  />
+                ) : null}
               </>
             ) : null}
           </div>
@@ -212,6 +220,7 @@ export default function ChatPage() {
                 )}
               </p>
             ) : null}
+            <SessionEndedNotice view={signIn} />
             {errors.map((message) => (
               <p key={message} className={styles.errorText} role="alert">
                 {message}

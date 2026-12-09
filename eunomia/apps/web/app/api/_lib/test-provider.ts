@@ -14,6 +14,16 @@ export type FakeProvider = {
   tokenRequests: URLSearchParams[];
   /** Overrides for the next token answer (for example a long access token). */
   tokenOverrides: Record<string, unknown>;
+  /** How the next refresh-token requests are answered: "ok" gives a new access token and a new refresh token, "refuse" answers invalid_grant (400), "down" answers 503. */
+  refreshMode: "ok" | "refuse" | "down";
+  /** Milliseconds each refresh answer is held back, so tests can overlap requests. */
+  refreshDelayMs: number;
+  /** The tokens sign-out asked the provider to revoke, in order. */
+  revoked: string[];
+  /** When true, the revocation address answers 500. */
+  revokeFails: boolean;
+  /** The only refresh token the provider accepts now (it rotates: each renewal makes a new one). Starts as the one given at sign-in. */
+  currentRefresh: string;
   close(): Promise<void>;
 };
 
@@ -42,11 +52,16 @@ export async function startFakeProvider(
     clientSecret?: string;
     subject?: string;
     endSession?: boolean;
+    /** Advertise a token revocation address (and record what it is asked to revoke). */
+    revocation?: boolean;
+    /** A `name` claim for the person in the ID token. */
+    name?: string;
   } = {},
 ): Promise<FakeProvider> {
   const clientId = options.clientId ?? "eunomia-web";
   const subject = options.subject ?? "person-123";
   const keyId = "test-key-1";
+  let refreshCount = 0;
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const jwk = {
     ...publicKey.export({ format: "jwk" }),
@@ -59,6 +74,11 @@ export async function startFakeProvider(
     clientId,
     tokenRequests: [],
     tokenOverrides: {},
+    currentRefresh: "refresh-token-xyz",
+    revoked: [],
+    revokeFails: false,
+    refreshMode: "ok",
+    refreshDelayMs: 0,
     close: async () => {},
   };
 
@@ -74,6 +94,7 @@ export async function startFakeProvider(
         authorization_endpoint: `${state.issuer}/authorize`,
         token_endpoint: `${state.issuer}/token`,
         jwks_uri: `${state.issuer}/jwks`,
+        ...(options.revocation ? { revocation_endpoint: `${state.issuer}/revoke` } : {}),
         ...(options.endSession ? { end_session_endpoint: `${state.issuer}/logout` } : {}),
         response_types_supported: ["code"],
         subject_types_supported: ["public"],
@@ -83,9 +104,30 @@ export async function startFakeProvider(
       });
     }
     if (path === "/jwks") return send(200, { keys: [jwk] });
+    if (path === "/revoke" && request.method === "POST") {
+      const form = await readForm(request);
+      state.revoked.push(form.get("token") ?? "");
+      if (state.revokeFails) return send(500, { error: "server_error" });
+      return send(200, {});
+    }
     if (path === "/token" && request.method === "POST") {
       const form = await readForm(request);
       state.tokenRequests.push(form);
+      if (form.get("grant_type") === "refresh_token") {
+        if (state.refreshDelayMs) await new Promise((r) => setTimeout(r, state.refreshDelayMs));
+        if (state.refreshMode === "down") return send(503, { error: "temporarily_unavailable" });
+        if (state.refreshMode === "refuse" || form.get("refresh_token") !== state.currentRefresh) {
+          return send(400, { error: "invalid_grant" });
+        }
+        refreshCount += 1;
+        state.currentRefresh = `refresh-token-${refreshCount}`;
+        return send(200, {
+          access_token: `renewed-access-${refreshCount}`,
+          refresh_token: state.currentRefresh,
+          token_type: "Bearer",
+          expires_in: 3600,
+        });
+      }
       if (form.get("code") !== "good-code") return send(400, { error: "invalid_grant" });
       if (options.clientSecret && form.get("client_secret") !== options.clientSecret) {
         return send(401, { error: "invalid_client" });
@@ -98,7 +140,14 @@ export async function startFakeProvider(
         expires_in: 3600,
         id_token: signIdToken(
           privateKey,
-          { iss: state.issuer, aud: clientId, sub: subject, iat: now, exp: now + 3600 },
+          {
+            iss: state.issuer,
+            aud: clientId,
+            sub: subject,
+            iat: now,
+            exp: now + 3600,
+            ...(options.name ? { name: options.name } : {}),
+          },
           keyId,
         ),
         ...state.tokenOverrides,

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { resolveApiBaseUrl, resolveUpstreamTimeoutMs } from "../../_lib/forward";
-import { resolveUpstreamAuth } from "../../_lib/upstream-auth";
+import { withUpstreamAuth, type UpstreamAuth } from "../../_lib/upstream-auth";
 
 /**
  * Same-origin pass-through to the API's live event feed (`/v1/realtime/stream`,
@@ -20,10 +20,14 @@ const UPSTREAM_PATH = "/v1/realtime/stream";
 /** The only request headers passed to the API; everything else the browser sent is dropped. The Authorization header is decided by resolveUpstreamAuth, not copied. */
 const FORWARDED_REQUEST_HEADERS = ["accept"] as const;
 
-export async function GET(request: Request): Promise<Response> {
-  const auth = resolveUpstreamAuth(request);
-  if (!auth.ok) return auth.response;
+/** The renewed session cookies (if any) are put on the answer before the stream is returned: cookies cannot be added once the body has started. */
+export const GET = (request: Request): Promise<Response> =>
+  withUpstreamAuth(request, {}, (auth) => stream(request, auth));
 
+async function stream(
+  request: Request,
+  auth: Extract<UpstreamAuth, { ok: true }>,
+): Promise<Response> {
   const headers: Record<string, string> = {};
   if (auth.authorization) headers.authorization = auth.authorization;
   for (const name of FORWARDED_REQUEST_HEADERS) {

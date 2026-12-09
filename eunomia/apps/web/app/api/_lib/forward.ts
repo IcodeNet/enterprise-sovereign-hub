@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { resolveUpstreamAuth } from "./upstream-auth";
+import { withUpstreamAuth, type UpstreamAuth } from "./upstream-auth";
 
 /**
  * Shared "pass this call on to the Eunomia API" helper for the web server's own
@@ -97,10 +97,17 @@ export type ForwardOptions = {
  * A slow or unreachable API gives 502 with
  * `upstreamUnavailable: true`, like the other routes.
  */
-export async function forwardToApi(request: Request, options: ForwardOptions): Promise<Response> {
-  const auth = resolveUpstreamAuth(request, { allowAnonymous: options.allowAnonymous });
-  if (!auth.ok) return auth.response;
+export function forwardToApi(request: Request, options: ForwardOptions): Promise<Response> {
+  return withUpstreamAuth(request, { allowAnonymous: options.allowAnonymous }, (auth) =>
+    forwardWithAuth(request, options, auth),
+  );
+}
 
+async function forwardWithAuth(
+  request: Request,
+  options: ForwardOptions,
+  auth: Extract<UpstreamAuth, { ok: true }>,
+): Promise<Response> {
   const method = request.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD" && method !== "DELETE";
 

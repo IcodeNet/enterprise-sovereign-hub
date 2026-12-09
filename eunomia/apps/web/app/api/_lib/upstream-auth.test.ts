@@ -48,6 +48,7 @@ function signedInCookie(overrides: Partial<Session> = {}): string {
     accessToken: "session-access-token",
     expiresAt: Math.floor(Date.now() / 1000) + 3600,
     subject: "person-123",
+    signedInAt: Math.floor(Date.now() / 1000) - 60,
     ...overrides,
   };
   return cookieHeaderFrom(sessionCookieHeaders(new Request(`${WEB}/`), session, SECRET));
@@ -91,7 +92,7 @@ test("sign-in on: with no session every route answers 401 and never calls the AP
     await challengesPost(call("challenges", { method: "POST", origin: WEB, body: "{}" })),
     await traceGet(call("traces/t1"), ctx("t1")),
     await approvalGet(call("approvals/a1"), ctx("a1")),
-    // An expired session counts as no session (renewal is step 3).
+    // An expired session with no refresh token counts as no session.
     await profilesGet(call("profiles", { cookie: signedInCookie({ expiresAt: 1 }) })),
   ];
   for (const response of answers) {
