@@ -10,6 +10,7 @@
     "e2e/**",
     "packages/evals/data/model-comparisons/**",
     "**/__golden__/**",
+    "packages/client/src/generated/**",
     "docs/**",
     "**/*.md"
   ]
