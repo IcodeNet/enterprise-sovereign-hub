@@ -69,7 +69,7 @@ Status: **proposed 2026-12-09** (E02, enterprise authentication and authorisatio
    - signing out also ends the session at the provider;
    - without the settings, the demo token and the profile switcher stay.
 
-   Status: Step 2 (sign-in and sign-out) is done, in pull request #TODO. There is no "Sign in" button in the chat screen yet (the address `/api/auth/sign-in` starts it); the button and the "sign in again" prompt come with step 3.
+   Status: Step 2 (sign-in and sign-out) is done, in pull request #43. There is no "Sign in" button in the chat screen yet (the address `/api/auth/sign-in` starts it); the button and the "sign in again" prompt come with step 3.
 3. Renew the token before it expires, one renewal at a time. Show "sign in again" in the chat screen when the session ends.
 4. Take the demo token out of the browser bundle: `NEXT_PUBLIC_EUNOMIA_BEARER_TOKEN` becomes a server-only setting for development.
 
