@@ -5,6 +5,8 @@ RUN corepack enable
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/package.json
+# The client is only used by a test; its package.json keeps the lockfile install matching.
+COPY packages/client/package.json packages/client/package.json
 COPY packages/design-tokens/package.json packages/design-tokens/package.json
 COPY packages/knowledge/package.json packages/knowledge/package.json
 COPY packages/pipeline/package.json packages/pipeline/package.json

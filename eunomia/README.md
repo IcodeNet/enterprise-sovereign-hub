@@ -13,8 +13,13 @@ eunomia/
 │   ├── api/            # Fastify API — chat route, guardrails, deterministic agent
 │   └── web/             # Next.js chat UI (chat via local adapter route)
 └── packages/
+    ├── client/           # @eunomia/client: typed client for the public API (not published: no licence chosen)
     └── tools/            # Typed tool contracts + an in-memory mock data store
 ```
+
+- `packages/client` — `@eunomia/client`, the client for the partner API
+  (`/public/v1`): `createEunomiaClient({ baseUrl, platformKey })`, typed
+  methods, and a typed `EunomiaApiError`. See `packages/client/README.md`.
 
 - `packages/tools` — the same five tools described in the book's capstone
   (`getAccountDetails`, `getFscsCoverage`, `getAvailableProducts`,
