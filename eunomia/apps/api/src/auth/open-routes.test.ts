@@ -53,3 +53,22 @@ test("an empty preHandler list does not count as a sign-in check", async () => {
   );
   await app.close();
 });
+
+test("an open route registered inside a scoped plugin is matched by its full path", async () => {
+  const app = Fastify({ logger: false });
+  guardRouteSignIn(app);
+  await app.register(async (scope) => {
+    scope.post("/v1/alerts/langfuse", async () => ({ ok: true }));
+  });
+  void app.register(
+    async (scope) => {
+      // The same path as an open route, but under a prefix: not open, so refused.
+      scope.get("/health", async () => ({ status: "ok" }));
+    },
+    { prefix: "/public/v1" },
+  );
+  await assert.rejects(async () => {
+    await app.ready();
+  }, /GET \/public\/v1\/health has no sign-in check/);
+  await app.close();
+});
