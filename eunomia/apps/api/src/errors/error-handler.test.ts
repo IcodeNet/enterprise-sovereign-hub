@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
 import { buildApp } from "../server.js";
+import { markSignInCheck } from "../auth/sign-in-check.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 
 test("an error escaping a route never echoes its internal message", async () => {
@@ -19,7 +20,7 @@ test("an error escaping a route never echoes its internal message", async () => 
       policyAuditPath: join(dir, "p.jsonl"),
     });
     // The server refuses routes with no sign-in check; a check that lets everyone through will do here.
-    app.get("/test-only/boom", { preHandler: async () => undefined }, async () => {
+    app.get("/test-only/boom", { preHandler: markSignInCheck(async () => undefined) }, async () => {
       throw new Error("connection string postgres://admin:hunter2@db");
     });
     try {

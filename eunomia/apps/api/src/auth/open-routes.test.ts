@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Fastify from "fastify";
 import { guardRouteSignIn } from "./open-routes.js";
+import { markSignInCheck } from "./sign-in-check.js";
 
-const signIn = async () => undefined;
+const signIn = markSignInCheck(async () => undefined);
+/** A preHandler that does something other than sign-in (no mark). */
+const idempotencyOnly = async () => undefined;
 
 test("a route with no sign-in check stops the server from being built", async () => {
   const app = Fastify({ logger: false });
@@ -70,5 +73,17 @@ test("an open route registered inside a scoped plugin is matched by its full pat
   await assert.rejects(async () => {
     await app.ready();
   }, /GET \/public\/v1\/health has no sign-in check/);
+  await app.close();
+});
+
+test("a preHandler that is not a marked sign-in check does not count", async () => {
+  const app = Fastify({ logger: false });
+  guardRouteSignIn(app);
+  assert.throws(
+    () => app.post("/v1/only-idempotency", { preHandler: [idempotencyOnly] }, async () => ({})),
+    /POST \/v1\/only-idempotency has no sign-in check/,
+  );
+  // With a marked sign-in check first, other steps may follow it.
+  app.post("/v1/signed-in", { preHandler: [signIn, idempotencyOnly] }, async () => ({}));
   await app.close();
 });
