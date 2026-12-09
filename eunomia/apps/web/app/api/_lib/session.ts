@@ -39,7 +39,20 @@ export type Session = {
   expiresAt: number;
   /** Who signed in: the provider's `sub` ("subject") value for the person. */
   subject: string;
+  /** When the person signed in, in Unix seconds. Renewal keeps it, so the session cannot be renewed for ever: see EUNOMIA_WEB_SESSION_MAX_HOURS. */
+  signedInAt: number;
+  /** The person's name for the screen (from the provider's name, preferred_username or email claim); never a token. */
+  name?: string;
 };
+
+/** True when the session is older than the longest a sign-in may last, however much the provider would still renew. */
+export function sessionLifetimeEnded(
+  session: Session,
+  maxSeconds: number,
+  now: number = Date.now() / 1000,
+): boolean {
+  return now >= session.signedInAt + maxSeconds;
+}
 
 export const SESSION_COOKIE = "eunomia_session";
 export const SIGN_IN_COOKIE = "eunomia_signin";
@@ -180,6 +193,8 @@ export function readStoredSession(
     typeof session.accessToken !== "string" ||
     typeof session.subject !== "string" ||
     typeof session.expiresAt !== "number" ||
+    typeof session.signedInAt !== "number" ||
+    (session.name !== undefined && typeof session.name !== "string") ||
     (session.refreshToken !== undefined && typeof session.refreshToken !== "string")
   ) {
     return null;

@@ -22,6 +22,7 @@ const ENV_NAMES = [
   "EUNOMIA_WEB_OIDC_CLIENT_SECRET",
   "EUNOMIA_WEB_OIDC_REDIRECT_URI",
   "EUNOMIA_WEB_SESSION_SECRET",
+  "EUNOMIA_WEB_SESSION_MAX_HOURS",
   "EUNOMIA_WEB_OIDC_SCOPE",
 ];
 
@@ -226,7 +227,7 @@ test("callback without the sign-in cookie gives 400", async () => {
 });
 
 test("a good callback sets an HttpOnly session cookie, and the session route shows the subject but not the token", async () => {
-  const provider = await startFakeProvider({ endSession: true });
+  const provider = await startFakeProvider({ endSession: true, name: "Alex Morgan" });
   try {
     switchOn(provider);
     const { cookie, state, challenge } = await startSignIn(provider, "/chat?tab=2");
@@ -254,6 +255,7 @@ test("a good callback sets an HttpOnly session cookie, and the session route sho
     const body = JSON.parse(text);
     assert.equal(body.signedIn, true);
     assert.equal(body.subject, "person-123");
+    assert.equal(body.name, "Alex Morgan");
     assert.ok(typeof body.expiresAt === "number");
     assert.ok(!text.includes("access-token-abc") && !text.includes("refresh-token-xyz"));
 
@@ -374,4 +376,19 @@ test("settings: the previous session secret is optional, read-only, and must be 
     () => webOidcSettingsFromEnv({ ...full, EUNOMIA_WEB_SESSION_SECRET_PREVIOUS: "short" }),
     WebOidcConfigError,
   );
+});
+
+test("settings: the longest sign-in is 12 hours by default, and a bad value is refused", () => {
+  assert.equal(webOidcSettingsFromEnv(full)?.sessionMaxSeconds, 12 * 3600);
+  assert.equal(
+    webOidcSettingsFromEnv({ ...full, EUNOMIA_WEB_SESSION_MAX_HOURS: "0.5" })?.sessionMaxSeconds,
+    1800,
+  );
+  for (const bad of ["0", "-1", "abc", "721"]) {
+    assert.throws(
+      () => webOidcSettingsFromEnv({ ...full, EUNOMIA_WEB_SESSION_MAX_HOURS: bad }),
+      WebOidcConfigError,
+      bad,
+    );
+  }
 });

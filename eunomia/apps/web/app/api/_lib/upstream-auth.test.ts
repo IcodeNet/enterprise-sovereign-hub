@@ -48,6 +48,7 @@ function signedInCookie(overrides: Partial<Session> = {}): string {
     accessToken: "session-access-token",
     expiresAt: Math.floor(Date.now() / 1000) + 3600,
     subject: "person-123",
+    signedInAt: Math.floor(Date.now() / 1000) - 60,
     ...overrides,
   };
   return cookieHeaderFrom(sessionCookieHeaders(new Request(`${WEB}/`), session, SECRET));

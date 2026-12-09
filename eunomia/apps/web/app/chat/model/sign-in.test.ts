@@ -11,6 +11,10 @@ test("the session answer is read, and anything odd means sign-in is off", () => 
     parseSessionInfo({ signInEnabled: true, signedIn: true, subject: "person-1", expiresAt: 5 }),
     { signInEnabled: true, signedIn: true, subject: "person-1" },
   );
+  assert.equal(
+    parseSessionInfo({ signInEnabled: true, signedIn: true, subject: "p", name: "Alex" }).name,
+    "Alex",
+  );
   assert.deepEqual(parseSessionInfo({ signInEnabled: true, signedIn: false }), {
     signInEnabled: true,
     signedIn: false,
@@ -36,14 +40,24 @@ test("only the web server's 'not signed in' 401 ends the session on screen", () 
 test("what the screen shows: off, signed out, signed in, or ended", () => {
   const off = { signInEnabled: false, signedIn: false };
   const out = { signInEnabled: true, signedIn: false };
-  const inn = { signInEnabled: true, signedIn: true, subject: "person-1" };
+  const inn = { signInEnabled: true, signedIn: true, subject: "person-1", name: "Alex Morgan" };
   assert.deepEqual(signInView(null, false, "/chat"), { kind: "off" });
   assert.deepEqual(signInView(off, true, "/chat"), { kind: "off" });
   assert.deepEqual(signInView(out, false, "/chat"), {
     kind: "signed-out",
     href: "/api/auth/sign-in?returnTo=%2Fchat",
+    prompted: false,
   });
-  assert.deepEqual(signInView(inn, false, "/chat"), { kind: "signed-in", subject: "person-1" });
+  assert.deepEqual(signInView(inn, false, "/chat"), {
+    kind: "signed-in",
+    subject: "person-1",
+    name: "Alex Morgan",
+  });
+  // Ended only after a signed-in session; nobody signed in gets the plain prompt.
   assert.equal(signInView(inn, true, "/chat").kind, "ended");
-  assert.equal(signInView(out, true, "/chat").kind, "ended");
+  assert.deepEqual(signInView(out, true, "/chat"), {
+    kind: "signed-out",
+    href: "/api/auth/sign-in?returnTo=%2Fchat",
+    prompted: true,
+  });
 });

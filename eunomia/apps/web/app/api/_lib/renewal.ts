@@ -22,6 +22,8 @@ import type { Session } from "./session";
 export const RENEW_MARGIN_SECONDS = 60;
 /** How long we wait for the provider to answer a renewal: 10 s (10,000 ms), like the calls to the API. */
 const RENEWAL_TIMEOUT_MS = 10_000;
+/** What tests change (the clock and the wait); `resetRenewals` puts them back. */
+export const renewalTuning = { now: () => Date.now(), timeoutMs: RENEWAL_TIMEOUT_MS };
 /**
  * A finished renewal is remembered for 30 s (30,000 ms). The browser keeps
  * sending the old cookie until it has received the new one, so a request that
@@ -53,11 +55,22 @@ function sessionKey(session: Session): string {
 /** Test hook: forget remembered renewals. */
 export function resetRenewals(): void {
   renewals.clear();
+  renewalTuning.now = () => Date.now();
+  renewalTuning.timeoutMs = RENEWAL_TIMEOUT_MS;
+}
+
+/** Drops what is remembered for this session (used at sign-out), so its old refresh token cannot be answered from memory. */
+export function forgetRenewal(session: Session): void {
+  renewals.delete(sessionKey(session));
 }
 
 async function renewOnce(settings: WebOidcSettings, session: Session): Promise<RenewalResult> {
+  let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<RenewalResult>((resolve) => {
-    setTimeout(() => resolve({ ok: false, reason: "unavailable" }), RENEWAL_TIMEOUT_MS).unref();
+    timer = setTimeout(
+      () => resolve({ ok: false, reason: "unavailable" }),
+      renewalTuning.timeoutMs,
+    );
   });
   const attempt = (async (): Promise<RenewalResult> => {
     try {
@@ -72,6 +85,9 @@ async function renewOnce(settings: WebOidcSettings, session: Session): Promise<R
           expiresAt:
             Math.floor(Date.now() / 1000) + (tokens.expiresIn() ?? FALLBACK_TOKEN_LIFETIME_SECONDS),
           subject: session.subject,
+          // The original sign-in time and name carry over: renewing does not restart the session's lifetime.
+          signedInAt: session.signedInAt,
+          ...(session.name ? { name: session.name } : {}),
         },
       };
     } catch (error) {
@@ -81,7 +97,7 @@ async function renewOnce(settings: WebOidcSettings, session: Session): Promise<R
       return { ok: false, reason: refused ? "refused" : "unavailable" };
     }
   })();
-  return Promise.race([attempt, timeout]);
+  return Promise.race([attempt, timeout]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -93,12 +109,14 @@ async function renewOnce(settings: WebOidcSettings, session: Session): Promise<R
  * app behind one address, two copies can renew the same session at the same
  * moment, and a provider that gives a new refresh token each time may refuse
  * the second. That ends the session (the person signs in again). See "Known
- * limits" in docs/decisions/0003-web-sign-in-through-the-provider.md.
+ * limits" in docs/decisions/0003-web-sign-in-through-the-provider.md. The 30 s
+ * reuse above also means the provider's own "this refresh token was used twice"
+ * alarm is not raised for requests inside that window.
  */
 export function renewSession(
   settings: WebOidcSettings,
   session: Session,
-  now: number = Date.now(),
+  now: number = renewalTuning.now(),
 ): Promise<RenewalResult> {
   if (!session.refreshToken) return Promise.resolve({ ok: false, reason: "refused" });
   for (const [key, entry] of renewals) {
@@ -112,7 +130,7 @@ export function renewSession(
   renewals.set(key, entry);
   void entry.promise.then((result) => {
     // A failure is forgotten at once; a success is kept briefly (see REUSE_RESULT_MS).
-    if (result.ok) entry.finishedAt = Date.now();
+    if (result.ok) entry.finishedAt = renewalTuning.now();
     else if (renewals.get(key) === entry) renewals.delete(key);
   });
   return entry.promise;

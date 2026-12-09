@@ -18,6 +18,10 @@ export type FakeProvider = {
   refreshMode: "ok" | "refuse" | "down";
   /** Milliseconds each refresh answer is held back, so tests can overlap requests. */
   refreshDelayMs: number;
+  /** The tokens sign-out asked the provider to revoke, in order. */
+  revoked: string[];
+  /** When true, the revocation address answers 500. */
+  revokeFails: boolean;
   /** The only refresh token the provider accepts now (it rotates: each renewal makes a new one). Starts as the one given at sign-in. */
   currentRefresh: string;
   close(): Promise<void>;
@@ -48,6 +52,10 @@ export async function startFakeProvider(
     clientSecret?: string;
     subject?: string;
     endSession?: boolean;
+    /** Advertise a token revocation address (and record what it is asked to revoke). */
+    revocation?: boolean;
+    /** A `name` claim for the person in the ID token. */
+    name?: string;
   } = {},
 ): Promise<FakeProvider> {
   const clientId = options.clientId ?? "eunomia-web";
@@ -67,6 +75,8 @@ export async function startFakeProvider(
     tokenRequests: [],
     tokenOverrides: {},
     currentRefresh: "refresh-token-xyz",
+    revoked: [],
+    revokeFails: false,
     refreshMode: "ok",
     refreshDelayMs: 0,
     close: async () => {},
@@ -84,6 +94,7 @@ export async function startFakeProvider(
         authorization_endpoint: `${state.issuer}/authorize`,
         token_endpoint: `${state.issuer}/token`,
         jwks_uri: `${state.issuer}/jwks`,
+        ...(options.revocation ? { revocation_endpoint: `${state.issuer}/revoke` } : {}),
         ...(options.endSession ? { end_session_endpoint: `${state.issuer}/logout` } : {}),
         response_types_supported: ["code"],
         subject_types_supported: ["public"],
@@ -93,6 +104,12 @@ export async function startFakeProvider(
       });
     }
     if (path === "/jwks") return send(200, { keys: [jwk] });
+    if (path === "/revoke" && request.method === "POST") {
+      const form = await readForm(request);
+      state.revoked.push(form.get("token") ?? "");
+      if (state.revokeFails) return send(500, { error: "server_error" });
+      return send(200, {});
+    }
     if (path === "/token" && request.method === "POST") {
       const form = await readForm(request);
       state.tokenRequests.push(form);
@@ -123,7 +140,14 @@ export async function startFakeProvider(
         expires_in: 3600,
         id_token: signIdToken(
           privateKey,
-          { iss: state.issuer, aud: clientId, sub: subject, iat: now, exp: now + 3600 },
+          {
+            iss: state.issuer,
+            aud: clientId,
+            sub: subject,
+            iat: now,
+            exp: now + 3600,
+            ...(options.name ? { name: options.name } : {}),
+          },
           keyId,
         ),
         ...state.tokenOverrides,

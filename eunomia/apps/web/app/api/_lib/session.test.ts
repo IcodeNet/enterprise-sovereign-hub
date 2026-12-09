@@ -22,6 +22,7 @@ const session = (accessToken = "access-token-abc"): Session => ({
   refreshToken: "refresh-token-xyz",
   expiresAt: FAR_FUTURE,
   subject: "person-123",
+  signedInAt: FAR_FUTURE - 3600,
 });
 
 const requestWith = (cookie: string, url = "https://web.example/api/x") =>

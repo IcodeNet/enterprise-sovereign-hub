@@ -4,7 +4,9 @@ import { GET as sessionGet } from "../auth/session/route";
 import { GET as profilesGet } from "../profiles/route";
 import { GET as streamGet } from "../realtime/stream/route";
 import { resetProviderConfigurationCache } from "./oidc";
-import { resetRenewals } from "./renewal";
+import { POST as signOutPost } from "../auth/sign-out/route";
+import { renewalTuning, resetRenewals } from "./renewal";
+import { withUpstreamAuth } from "./upstream-auth";
 import { readSession, sessionCookieHeaders, type Session } from "./session";
 import { cookieHeaderFrom, startFakeProvider, type FakeProvider } from "./test-provider";
 
@@ -19,6 +21,7 @@ const ENV_NAMES = [
   "EUNOMIA_WEB_OIDC_REDIRECT_URI",
   "EUNOMIA_WEB_SESSION_SECRET",
   "EUNOMIA_WEB_SESSION_SECRET_PREVIOUS",
+  "EUNOMIA_WEB_SESSION_MAX_HOURS",
   "EUNOMIA_API_URL",
 ];
 
@@ -63,6 +66,7 @@ function cookieFor(overrides: Partial<Session> = {}, secret = SECRET): string {
     refreshToken: "refresh-token-xyz",
     expiresAt: now() - 10,
     subject: "person-123",
+    signedInAt: now() - 600,
     ...overrides,
   };
   return cookieHeaderFrom(sessionCookieHeaders(new Request(`${WEB}/`), session, secret));
@@ -73,8 +77,10 @@ const call = (path: string, cookie: string) =>
 
 const setCookies = (response: Response) => response.headers.getSetCookie();
 
+/** True only when there are Set-Cookie lines and every one of them removes a cookie. */
 function expired(response: Response) {
-  return setCookies(response).every((line) => line.includes("Max-Age=0"));
+  const lines = setCookies(response);
+  return lines.length > 0 && lines.every((line) => line.includes("Max-Age=0"));
 }
 
 test("renewal: an expired token is renewed, the new session is stored and the new token is forwarded", async () => {
@@ -138,7 +144,7 @@ test("renewal: expired with no refresh token gives 401, clears the session, and 
     const response = await profilesGet(call("profiles", cookieFor({ refreshToken: undefined })));
     assert.equal(response.status, 401);
     assert.deepEqual(await response.json(), { error: "not signed in" });
-    assert.ok(setCookies(response).length > 0 && expired(response));
+    assert.ok(expired(response));
     assert.equal(seen.length, 0);
     assert.equal(provider.tokenRequests.length, 0);
   } finally {
@@ -155,7 +161,7 @@ test("renewal: a refusal gives 401, clears the session, and does not call the AP
     const response = await profilesGet(call("profiles", cookieFor()));
     assert.equal(response.status, 401);
     assert.deepEqual(await response.json(), { error: "not signed in" });
-    assert.ok(setCookies(response).length > 0 && expired(response));
+    assert.ok(expired(response));
     assert.equal(seen.length, 0);
     assert.equal(provider.tokenRequests.length, 1);
   } finally {
@@ -248,6 +254,218 @@ test("previous secret: a session made with it is read, and written again with th
     const rewritten = cookieHeaderFrom(setCookies(response));
     assert.ok(readSession(call("profiles", rewritten), SECRET));
     assert.equal(readSession(call("profiles", rewritten), OLD_SECRET), null);
+  } finally {
+    await provider.close();
+  }
+});
+
+test("renewal keeps the original sign-in time and name", async () => {
+  const provider = await startFakeProvider();
+  try {
+    switchOn(provider);
+    stubApi();
+    const signedInAt = now() - 3000;
+    const response = await profilesGet(
+      call("profiles", cookieFor({ signedInAt, name: "Alex Morgan" })),
+    );
+    const next = readSession(call("profiles", cookieHeaderFrom(setCookies(response))), SECRET);
+    assert.equal(next?.signedInAt, signedInAt);
+    assert.equal(next?.name, "Alex Morgan");
+  } finally {
+    await provider.close();
+  }
+});
+
+test("lifetime: a session older than the longest sign-in is signed out and never renewed, even with a valid token", async () => {
+  const provider = await startFakeProvider();
+  try {
+    switchOn(provider, { EUNOMIA_WEB_SESSION_MAX_HOURS: "1" });
+    const seen = stubApi();
+    const tooOld = { signedInAt: now() - 7200 };
+    const valid = await profilesGet(
+      call("profiles", cookieFor({ ...tooOld, expiresAt: now() + 3000 })),
+    );
+    assert.equal(valid.status, 401);
+    assert.ok(expired(valid));
+    const renewable = await profilesGet(call("profiles", cookieFor(tooOld)));
+    assert.equal(renewable.status, 401);
+    assert.ok(expired(renewable));
+    assert.equal(seen.length, 0);
+    assert.equal(provider.tokenRequests.length, 0);
+    const info = await (await sessionGet(call("auth/session", cookieFor(tooOld)))).json();
+    assert.equal(info.signedIn, false);
+    // Inside the limit it still works.
+    const fine = await profilesGet(
+      call("profiles", cookieFor({ signedInAt: now() - 600, expiresAt: now() + 3000 })),
+    );
+    assert.equal(fine.status, 200);
+  } finally {
+    await provider.close();
+  }
+});
+
+test("two sessions of the same person do not share a renewal", async () => {
+  const provider = await startFakeProvider();
+  try {
+    switchOn(provider);
+    const seen = stubApi();
+    const first = cookieFor({ refreshToken: "refresh-token-xyz" });
+    const second = cookieFor({ refreshToken: "some-other-refresh-token" });
+    const [a, b] = await Promise.all([
+      profilesGet(call("profiles", first)),
+      profilesGet(call("profiles", second)),
+    ]);
+    assert.equal(provider.tokenRequests.length, 2);
+    assert.equal(a.status, 200);
+    // The provider knows only one refresh token, so the other session is refused, not given the first one's result.
+    assert.equal(b.status, 401);
+    assert.deepEqual(seen, ["Bearer renewed-access-1"]);
+  } finally {
+    await provider.close();
+  }
+});
+
+test("a finished renewal is reused for 30 seconds and not after", async () => {
+  const provider = await startFakeProvider();
+  try {
+    switchOn(provider);
+    const seen = stubApi();
+    let clock = 1_000_000;
+    renewalTuning.now = () => clock;
+    const cookie = cookieFor();
+    assert.equal((await profilesGet(call("profiles", cookie))).status, 200);
+    clock += 29_000;
+    assert.equal((await profilesGet(call("profiles", cookie))).status, 200);
+    assert.equal(provider.tokenRequests.length, 1);
+    clock += 2_000;
+    // Now the old refresh token goes to the provider again, which has already rotated it.
+    const late = await profilesGet(call("profiles", cookie));
+    assert.equal(provider.tokenRequests.length, 2);
+    assert.equal(late.status, 401);
+    assert.equal(seen.length, 2);
+  } finally {
+    await provider.close();
+  }
+});
+
+test("a provider that does not answer in time gives 401 and clears the session", async () => {
+  const provider = await startFakeProvider();
+  const warn = console.warn;
+  console.warn = () => undefined;
+  try {
+    switchOn(provider);
+    const seen = stubApi();
+    provider.refreshDelayMs = 500;
+    renewalTuning.timeoutMs = 50;
+    const response = await profilesGet(call("profiles", cookieFor()));
+    assert.equal(response.status, 401);
+    assert.ok(expired(response));
+    assert.equal(seen.length, 0);
+  } finally {
+    console.warn = warn;
+    await provider.close();
+  }
+});
+
+test("a provider that is down does not sign out a person whose token still works", async () => {
+  const provider = await startFakeProvider();
+  const warn = console.warn;
+  console.warn = () => undefined;
+  try {
+    switchOn(provider);
+    const seen = stubApi();
+    provider.refreshMode = "down";
+    const response = await profilesGet(call("profiles", cookieFor({ expiresAt: now() + 30 })));
+    assert.equal(response.status, 200);
+    assert.deepEqual(seen, ["Bearer old-access-token"]);
+    assert.deepEqual(setCookies(response), []);
+    // A refusal is different: the provider said no, so the session ends.
+    provider.refreshMode = "refuse";
+    resetRenewals();
+    const refused = await profilesGet(call("profiles", cookieFor({ expiresAt: now() + 30 })));
+    assert.equal(refused.status, 401);
+  } finally {
+    console.warn = warn;
+    await provider.close();
+  }
+});
+
+test("if the route fails after a renewal, the answer is 500 and still carries the new cookies", async () => {
+  const provider = await startFakeProvider();
+  const error = console.error;
+  console.error = () => undefined;
+  try {
+    switchOn(provider);
+    const response = await withUpstreamAuth(call("x", cookieFor()), {}, async () => {
+      throw new Error("boom");
+    });
+    assert.equal(response.status, 500);
+    assert.ok(setCookies(response).some((line) => line.startsWith("eunomia_session=")));
+    assert.equal(provider.tokenRequests.length, 1);
+  } finally {
+    console.error = error;
+    await provider.close();
+  }
+});
+
+const signOut = (cookie: string) =>
+  signOutPost(
+    new Request(`${WEB}/api/auth/sign-out`, { method: "POST", headers: { cookie, origin: WEB } }),
+  );
+
+test("sign-out asks the provider to revoke the refresh token and clears the cookies", async () => {
+  const provider = await startFakeProvider({ revocation: true });
+  try {
+    switchOn(provider);
+    const response = await signOut(cookieFor());
+    assert.equal(response.status, 303);
+    assert.deepEqual(provider.revoked, ["refresh-token-xyz"]);
+    assert.ok(expired(response));
+  } finally {
+    await provider.close();
+  }
+});
+
+test("sign-out still works when revocation fails or the provider offers none", async () => {
+  const provider = await startFakeProvider({ revocation: true });
+  const warn = console.warn;
+  const logged: string[] = [];
+  console.warn = (message: string) => logged.push(message);
+  try {
+    switchOn(provider);
+    provider.revokeFails = true;
+    const failed = await signOut(cookieFor());
+    assert.equal(failed.status, 303);
+    assert.ok(expired(failed));
+    assert.equal(logged.length, 1);
+    assert.doesNotMatch(logged[0], /refresh-token-xyz/);
+  } finally {
+    console.warn = warn;
+    await provider.close();
+  }
+  const plain = await startFakeProvider();
+  try {
+    resetProviderConfigurationCache();
+    switchOn(plain);
+    const response = await signOut(cookieFor());
+    assert.equal(response.status, 303);
+    assert.deepEqual(plain.revoked, []);
+  } finally {
+    await plain.close();
+  }
+});
+
+test("sign-out drops the remembered renewal, so the old cookie cannot be answered from memory", async () => {
+  const provider = await startFakeProvider({ revocation: true });
+  try {
+    switchOn(provider);
+    stubApi();
+    const cookie = cookieFor();
+    assert.equal((await profilesGet(call("profiles", cookie))).status, 200);
+    await signOut(cookie);
+    const again = await profilesGet(call("profiles", cookie));
+    assert.equal(again.status, 401);
+    assert.equal(provider.tokenRequests.length, 2);
   } finally {
     await provider.close();
   }

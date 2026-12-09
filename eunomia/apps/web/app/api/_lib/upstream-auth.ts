@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { WebOidcConfigError, webOidcSettingsFromEnv } from "./oidc";
 import { refuseCrossSiteChange } from "./origin";
 import { RENEW_MARGIN_SECONDS, renewSession } from "./renewal";
-import { clearSessionCookieHeaders, readStoredSession, sessionCookieHeaders } from "./session";
+import {
+  clearSessionCookieHeaders,
+  readStoredSession,
+  sessionCookieHeaders,
+  sessionLifetimeEnded,
+} from "./session";
 
 /**
  * Decides which Authorization header a server route sends to the API.
@@ -56,6 +61,13 @@ export async function resolveUpstreamAuth(
   const { session } = stored;
   const now = Date.now() / 1000;
 
+  if (sessionLifetimeEnded(session, settings.sessionMaxSeconds, now)) {
+    // Too old to keep, however valid its tokens still are: the person signs in again.
+    return options.allowAnonymous
+      ? { ok: true, authorization: null, setCookies: clearSessionCookieHeaders(request) }
+      : notSignedIn(clearSessionCookieHeaders(request));
+  }
+
   if (now < session.expiresAt - RENEW_MARGIN_SECONDS) {
     // A session opened with the previous secret is written again with the current one.
     return {
@@ -80,6 +92,13 @@ export async function resolveUpstreamAuth(
   if (!session.refreshToken) return notSignedIn(clear());
 
   const renewed = await renewSession(settings, session);
+  if (!renewed.ok && renewed.reason === "unavailable" && now < session.expiresAt) {
+    // The provider is down but the current token still works: carry on with it rather than signing the person out for an outage.
+    console.warn(
+      "web sign-in: the provider could not be reached to renew a session; the current token is still valid, so it is used",
+    );
+    return { ok: true, authorization: `Bearer ${session.accessToken}`, setCookies: [] };
+  }
   if (!renewed.ok) {
     console.warn(
       renewed.reason === "refused"
@@ -116,7 +135,14 @@ export async function withUpstreamAuth(
 ): Promise<Response> {
   const auth = await resolveUpstreamAuth(request, options);
   if (!auth.ok) return auth.response;
-  const response = await handler(auth);
+  let response: Response;
+  try {
+    response = await handler(auth);
+  } catch (error) {
+    // The renewal already happened: its cookies must still reach the browser.
+    console.error(`web route failed after sign-in checks: ${(error as Error)?.name ?? "error"}`);
+    response = NextResponse.json({ error: "internal error" }, { status: 500 });
+  }
   for (const cookie of auth.setCookies) response.headers.append("set-cookie", cookie);
   return response;
 }

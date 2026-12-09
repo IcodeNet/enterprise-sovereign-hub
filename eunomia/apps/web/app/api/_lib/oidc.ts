@@ -1,11 +1,13 @@
 import * as client from "openid-client";
 import { NextResponse } from "next/server";
+import { forgetRenewal } from "./renewal";
 import { refuseCrossSiteChange, expectedOrigin } from "./origin";
 import {
   MIN_SESSION_SECRET_BYTES,
   clearSessionCookieHeaders,
   clearSignInCookieHeader,
   readStoredSession,
+  sessionLifetimeEnded,
   readSignInRoundTrip,
   sessionCookieHeaders,
   signInCookieHeader,
@@ -18,6 +20,13 @@ import {
  * sign-in code being used by anyone else), done by the web server so the tokens
  * never reach scripts on the page.
  */
+
+/** A sign-in lasts at most 12 hours unless EUNOMIA_WEB_SESSION_MAX_HOURS says otherwise: a working day, so people sign in again each morning. */
+const DEFAULT_SESSION_MAX_HOURS = 12;
+/** The setting may not be longer than 720 hours (30 days): a longer-lived stolen cookie is the risk this limit exists to bound. */
+const MAX_SESSION_MAX_HOURS = 720;
+/** How long sign-out waits for the provider to revoke the refresh token: 3 s (3,000 ms); the person is signed out here either way. */
+const REVOKE_TIMEOUT_MS = 3_000;
 
 /** Used when EUNOMIA_WEB_OIDC_SCOPE is not set: "openid" gives an identity, "profile" the name, "offline_access" a refresh token to renew the sign-in. */
 const DEFAULT_SCOPE = "openid profile offline_access";
@@ -36,6 +45,8 @@ export type WebOidcSettings = {
   sessionSecret: string;
   /** Optional: the secret used before the last change. Only ever used to read sessions, never to write them, so the secret can be changed without signing everyone out. */
   previousSessionSecret?: string;
+  /** The longest a sign-in lasts, in seconds, however often it is renewed. */
+  sessionMaxSeconds: number;
   scope: string;
 };
 
@@ -98,6 +109,13 @@ export function webOidcSettingsFromEnv(
       `EUNOMIA_WEB_SESSION_SECRET_PREVIOUS must be at least ${MIN_SESSION_SECRET_BYTES} bytes long (or left empty).`,
     );
   }
+  const maxHoursText = read("EUNOMIA_WEB_SESSION_MAX_HOURS");
+  const maxHours = maxHoursText === "" ? DEFAULT_SESSION_MAX_HOURS : Number(maxHoursText);
+  if (!Number.isFinite(maxHours) || maxHours <= 0 || maxHours > MAX_SESSION_MAX_HOURS) {
+    throw new WebOidcConfigError(
+      `EUNOMIA_WEB_SESSION_MAX_HOURS must be a number of hours above 0 and at most ${MAX_SESSION_MAX_HOURS} (or left empty for ${DEFAULT_SESSION_MAX_HOURS}).`,
+    );
+  }
   return {
     issuer,
     clientId,
@@ -105,6 +123,7 @@ export function webOidcSettingsFromEnv(
     redirectUri,
     sessionSecret,
     ...(previousSessionSecret.trim() !== "" ? { previousSessionSecret } : {}),
+    sessionMaxSeconds: Math.round(maxHours * 3600),
     scope: read("EUNOMIA_WEB_OIDC_SCOPE") || DEFAULT_SCOPE,
   };
 }
@@ -244,11 +263,18 @@ export async function handleCallback(request: Request): Promise<Response> {
     });
     const subject = tokens.claims()?.sub;
     if (!subject) return json({ error: "the provider did not say who signed in" }, 502, clear);
+    const claims = tokens.claims();
+    const nameClaim = [claims?.name, claims?.preferred_username, claims?.email].find(
+      (value): value is string => typeof value === "string" && value.trim() !== "",
+    );
+    const nowSeconds = Math.floor(Date.now() / 1000);
     const session: Session = {
       accessToken: tokens.access_token,
+      signedInAt: nowSeconds,
+      // Capped at 100 characters: it is shown in the header and kept in the cookie.
+      ...(nameClaim ? { name: nameClaim.trim().slice(0, 100) } : {}),
       ...(tokens.refresh_token ? { refreshToken: tokens.refresh_token } : {}),
-      expiresAt:
-        Math.floor(Date.now() / 1000) + (tokens.expiresIn() ?? FALLBACK_TOKEN_LIFETIME_SECONDS),
+      expiresAt: nowSeconds + (tokens.expiresIn() ?? FALLBACK_TOKEN_LIFETIME_SECONDS),
       subject,
     };
     return redirect(roundTrip.returnTo, [
@@ -260,6 +286,29 @@ export async function handleCallback(request: Request): Promise<Response> {
   }
 }
 
+/**
+ * Asks the provider to cancel the refresh token, so a copy of the cookie cannot
+ * be renewed after sign-out. Best effort: it only happens when the provider
+ * publishes a revocation address, it is given 3 s, and a failure is logged (no
+ * token in the message) and ignored, because the person is signed out here anyway.
+ */
+async function revokeRefreshToken(config: client.Configuration, refreshToken: string) {
+  if (!config.serverMetadata().revocation_endpoint) return;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      client.tokenRevocation(config, refreshToken, { token_type_hint: "refresh_token" }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timed out")), REVOKE_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    console.warn("web sign-out: the provider did not confirm revoking the refresh token");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** POST /api/auth/sign-out: ends the session here and, if the provider has an end-session address, there too. */
 export async function handleSignOut(request: Request): Promise<Response> {
   const found = settingsOrAnswer();
@@ -268,9 +317,14 @@ export async function handleSignOut(request: Request): Promise<Response> {
   const refused = refuseCrossSiteChange(request, settings.redirectUri);
   if (refused) return refused;
   const cookies = [...clearSessionCookieHeaders(request), clearSignInCookieHeader(request)];
+  const stored = readStoredSession(request, settings.sessionSecret, settings.previousSessionSecret);
+  if (stored) forgetRenewal(stored.session);
   let location = "/";
   try {
     const config = await loadProviderConfiguration(settings);
+    if (stored?.session.refreshToken) {
+      await revokeRefreshToken(config, stored.session.refreshToken);
+    }
     if (config.serverMetadata().end_session_endpoint) {
       location = client.buildEndSessionUrl(config, {
         client_id: settings.clientId,
@@ -301,6 +355,7 @@ export function handleSession(request: Request): Response {
   const stored = readStoredSession(request, settings.sessionSecret, settings.previousSessionSecret);
   const session =
     stored &&
+    !sessionLifetimeEnded(stored.session, settings.sessionMaxSeconds) &&
     (Date.now() / 1000 < stored.session.expiresAt || stored.session.refreshToken !== undefined)
       ? stored.session
       : null;
@@ -310,6 +365,7 @@ export function handleSession(request: Request): Response {
           signInEnabled: true,
           signedIn: true,
           subject: session.subject,
+          ...(session.name ? { name: session.name } : {}),
           expiresAt: session.expiresAt,
         }
       : { signInEnabled: true, signedIn: false },
