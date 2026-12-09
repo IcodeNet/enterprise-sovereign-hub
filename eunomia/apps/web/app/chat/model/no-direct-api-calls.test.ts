@@ -3,6 +3,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+/**
+ * A guard, not a proof: it scans the chat code (where every browser call to
+ * the API lives today) for string literals that begin with a moved API path.
+ * A path built by joining strings would slip past it; review catches those.
+ */
 const CHAT_DIR = path.resolve(import.meta.dirname, "..");
 
 function sourceFiles(dir: string): string[] {
