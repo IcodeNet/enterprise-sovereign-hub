@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { DEMO_AUTH_TOKEN_MAP } from "./demo-tokens.js";
 import { errorReplyBody, TurnError } from "../errors/catalogue.js";
+import { markSignInCheck } from "./sign-in-check.js";
 
 export interface AuthenticatedUser {
   customerId: string;
@@ -162,9 +163,9 @@ async function authenticateRequestHeaders(
 }
 
 export function createAuthenticateRequest(identityResolver: IdentityResolver) {
-  return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+  return markSignInCheck(async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     await authenticateRequestHeaders(request, reply, identityResolver);
-  };
+  });
 }
 
 const authenticateDemoTokenRequest = createAuthenticateRequest(

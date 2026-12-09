@@ -1,4 +1,5 @@
 import type { FastifyInstance, RouteOptions } from "fastify";
+import { isSignInCheck } from "./sign-in-check.js";
 
 /**
  * Routes that answer without a bearer token or platform key, and why.
@@ -17,9 +18,11 @@ export const OPEN_ROUTES: Readonly<Record<string, string>> = {
     "messages from a chat channel; checks channel id, signature and timestamp in the handler",
 };
 
+/** True when one of the route's preHandlers is a marked sign-in check (sign-in-check.ts). */
 function hasSignInCheck(preHandler: RouteOptions["preHandler"]): boolean {
   if (preHandler === undefined || preHandler === null) return false;
-  return Array.isArray(preHandler) ? preHandler.length > 0 : true;
+  const steps: unknown[] = Array.isArray(preHandler) ? preHandler : [preHandler];
+  return steps.some(isSignInCheck);
 }
 
 /**
@@ -42,10 +45,11 @@ function isAutomatic(method: string, url: string): boolean {
  * Fastify's `onRoute` hook then sees every route, including routes that
  * plugins register later.
  *
- * It checks that a check exists, not which one: a bearer token, a platform
- * key or an idempotency step all count. The route inventory test
- * (route-auth-inventory.test.ts) proves each route really answers 401
- * without credentials.
+ * Only a preHandler marked with markSignInCheck counts (the bearer-token
+ * check and the platform-key check carry the mark), so a route whose only
+ * step is, for example, an idempotency check is refused. The route inventory
+ * test (route-auth-inventory.test.ts) also proves each route really answers
+ * 401 without credentials.
  */
 export function guardRouteSignIn(app: FastifyInstance): void {
   app.addHook("onRoute", (route) => {
@@ -56,7 +60,7 @@ export function guardRouteSignIn(app: FastifyInstance): void {
       if (key in OPEN_ROUTES) continue;
       if (hasSignInCheck(route.preHandler)) continue;
       throw new Error(
-        `${key} has no sign-in check: add a preHandler that authenticates the caller, or list it in OPEN_ROUTES (apps/api/src/auth/open-routes.ts) with the reason it is open`,
+        `${key} has no sign-in check: add a sign-in check (authenticateRequest, or a platform-key check) as a preHandler, or list it in OPEN_ROUTES (apps/api/src/auth/open-routes.ts) with the reason it is open`,
       );
     }
   });
