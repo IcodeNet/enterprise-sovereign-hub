@@ -13,3 +13,5 @@ Full source audit, grant work-package mapping, native milestones, runtime baseli
 
 ## Next safe actions
 Inspect production store selection and auth route registration; inspect tenant scope in repositories and tool bindings; inspect eval gate prerequisites and offline operation. Record source-specific findings. Use a suitable execution environment for baseline tests. Keep research innovations reserved. Grant eligibility rules and assessment criteria must still be confirmed before submission.
+
+Baseline run and the answers on offline evaluation and route authentication: [12-e00-baseline-gates.md](12-e00-baseline-gates.md).

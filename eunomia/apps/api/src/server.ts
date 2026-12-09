@@ -421,10 +421,9 @@ function registerRoutes(
  * limits (3 s to connect, 5 s per statement, 6 s client wait) stop it hanging
  * on a slow database. /ready is public, so its answer stays generic and the
  * database's own error (host, port, role, database name) goes to the log
- * only. A result is reused for 30 seconds (a failure for 5), as the dependency
- * probes are, so
- * frequent load-balancer polls never pile onto a slow database or take the
- * pool's few connections from real turns.
+ * only. A result is reused for 30 seconds (a failure for 5), as the
+ * dependency probes are, so frequent load-balancer polls never pile onto a
+ * slow database or take the pool's few connections from real turns.
  */
 const DATABASE_STORE_CHECK_CACHE_MS = 30_000;
 /** A failure is reused for less time, so a recovered database takes traffic again sooner. */
@@ -459,6 +458,27 @@ export function databaseStoreCheck(
     }
     return last.result;
   };
+}
+
+/**
+ * In production the records the API keeps (approvals, traces, the policy
+ * audit log, conversations, spend counts) must live in the database. Without
+ * EUNOMIA_DATABASE_URL those stores fall back to JSON files on the server's
+ * own disk (and goals to memory): lost when a container restarts, split
+ * between copies of the server, and outside any backup, which breaks the
+ * audit log's guarantees. So production refuses to start instead. A
+ * deployment that wants files on purpose (a single-machine showcase) says so
+ * with EUNOMIA_ALLOW_FILE_STORES=on, exactly that word.
+ */
+export function assertDurableStorageForProduction(
+  env: NodeJS.ProcessEnv = process.env,
+): "not production" | "database" | "files allowed" {
+  if (env.NODE_ENV !== "production") return "not production";
+  if ((env.EUNOMIA_DATABASE_URL ?? "").trim() !== "") return "database";
+  if (env.EUNOMIA_ALLOW_FILE_STORES === "on") return "files allowed";
+  throw new Error(
+    "EUNOMIA_DATABASE_URL is not set: in production the API refuses to keep approvals, traces and the policy audit log in local files. Set EUNOMIA_DATABASE_URL to the PostgreSQL address, or set EUNOMIA_ALLOW_FILE_STORES=on to keep files on purpose.",
+  );
 }
 
 /**
@@ -630,6 +650,12 @@ export function buildApp(options: BuildAppOptions = {}) {
     process.env.EUNOMIA_ALLOWED_ORIGINS,
     process.env.NODE_ENV,
   );
+  // Checked before any route exists, so a server that would lose its records never listens.
+  if (assertDurableStorageForProduction() === "files allowed") {
+    app.log.warn(
+      "EUNOMIA_ALLOW_FILE_STORES=on: production keeps its records in local files, not the database",
+    );
+  }
   const exposeGuardrailVerdict = resolveExposeGuardrailVerdict(
     options.exposeGuardrailVerdict,
     process.env.EUNOMIA_EXPOSE_GUARDRAIL_VERDICT,
