@@ -2,7 +2,7 @@
 
 Date: 9 December 2026. Commit checked: [`12a5548`](https://github.com/IcodeNet/enterprise-sovereign-hub/commit/12a5548b585acdd085c28663b2ef72e5780e7d3f), the head of branch `industrialisation/eunomia` ("docs(eunomia): record verified E00 CI and architecture checkpoint"). Code files at this commit are the same as on `main`.
 
-This document records what the free checks did when they were run, and answers the two audit questions that [11-execution-checkpoint.md](11-execution-checkpoint.md) leaves open. It is the evidence for E00 (the audit and baseline workstream) and the starting point for Wave 1, the first delivery wave: E02 enterprise authentication ([issue #3](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/3)) and E08 persistent storage and audit integrity ([issue #9](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/9)).
+This document records what the free checks did when they were run, and answers the two audit questions that [11-execution-checkpoint.md](11-execution-checkpoint.md) leaves open. It is the evidence for E00 (the audit and baseline workstream) and the starting point for Wave 1, the first delivery wave in [05-implementation-plan.md](05-implementation-plan.md): E02 enterprise authentication ([issue #3](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/3)) and E08 persistent storage and audit integrity ([issue #9](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/9)), with E07 evaluation and E10 deployment running alongside.
 
 "Free" here means no paid model calls and no paid evaluation runs. The workspace had no model API key set, so nothing could call a paid model.
 
