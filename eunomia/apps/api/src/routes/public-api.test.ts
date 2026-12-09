@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
+import { withoutEnv } from "../shared/test-env.js";
 import { newPlatformKey, MemoryPlatformKeyStore } from "../platform/keys.js";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
 import { AgentMessage, ConversationView, ConversationWithTurns } from "./public-api-schemas.js";
@@ -271,19 +272,22 @@ test("bad input keeps the public shape: unknown conversation, bad fields, malfor
 });
 
 test("no stores, no public API: the routes do not exist", async () => {
-  await withTempDir("eunomia-public-api-off-", async (dir) => {
-    const app = buildApp({
-      approvalStorePath: join(dir, "approvals.json"),
-      challengeStorePath: join(dir, "challenges.json"),
-      traceStorePath: join(dir, "traces.json"),
-      policyAuditPath: join(dir, "policy-audit.jsonl"),
-      logger: false,
+  // Describes a server with no database: true even where EUNOMIA_DATABASE_URL is set for the PostgreSQL tests.
+  await withoutEnv(["EUNOMIA_DATABASE_URL"], async () => {
+    await withTempDir("eunomia-public-api-off-", async (dir) => {
+      const app = buildApp({
+        approvalStorePath: join(dir, "approvals.json"),
+        challengeStorePath: join(dir, "challenges.json"),
+        traceStorePath: join(dir, "traces.json"),
+        policyAuditPath: join(dir, "policy-audit.jsonl"),
+        logger: false,
+      });
+      try {
+        const response = await app.inject({ method: "GET", url: "/public/v1/conversations/c" });
+        assert.equal(response.statusCode, 404);
+      } finally {
+        await app.close();
+      }
     });
-    try {
-      const response = await app.inject({ method: "GET", url: "/public/v1/conversations/c" });
-      assert.equal(response.statusCode, 404);
-    } finally {
-      await app.close();
-    }
   });
 });

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/**/*.test.ts",
+    "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "preflight": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/preflight-probe.ts",
     "eval": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/offline-gate-runner.ts",
     "gate": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/full-gate-runner.ts",
