@@ -199,7 +199,9 @@ test(
         writeStorePath: undefined,
       };
       await withHarness(checkIsolation, { app: noFiles });
-      // Proof the records really went to this schema's tables, not to files.
+      // Proof the records really went to this schema's tables, not to files:
+      // 001's two chat turns (the balance question and the notice request) each
+      // keep a trace, and 001 set one goal.
       const kept = await admin.query<{ traces: number; goals: number }>(
         `select (select count(*)::int from ${schema}.traces) as traces,
                 (select count(*)::int from ${schema}.customer_goals) as goals`,
