@@ -21,7 +21,8 @@
     "policy-audit:verify": "tsx src/policy-audit/verify.ts",
     "policy-audit:migrate": "tsx src/policy-audit/migrate.ts",
     "policy-audit:anchor": "tsx src/policy-audit/anchor.ts",
-    "policy-audit:verify-anchor": "tsx src/policy-audit/verify-anchor.ts"
+    "policy-audit:verify-anchor": "tsx src/policy-audit/verify-anchor.ts",
+    "policy-audit:db": "tsx src/policy-audit/database-audit-cli.ts"
   },
   "dependencies": {
     "@eunomia/design-tokens": "workspace:*",
