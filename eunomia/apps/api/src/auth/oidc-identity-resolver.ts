@@ -1,0 +1,134 @@
+import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
+import { AuthUnavailableError, type AuthenticatedUser, type IdentityResolver } from "./auth.js";
+
+/**
+ * Sign-in through an organisation's identity provider (OIDC: OpenID Connect,
+ * the standard behind "sign in with Microsoft / Google / Okta").
+ *
+ * The provider signs a token (a JWT: JSON Web Token) saying who the person
+ * is. Eunomia checks that token itself: it was signed by one of the
+ * provider's published keys (the JWKS: JSON Web Key Set, fetched from the
+ * provider and cached), it was issued by the expected provider (issuer), it
+ * was issued for Eunomia (audience), and it has not expired. Only then does
+ * the request get a customer id and a role.
+ *
+ * - A token that fails any check is refused (the caller answers 401).
+ * - When the provider's keys cannot be fetched at all, the request is refused
+ *   as "identity service unavailable" (503), never let through.
+ */
+export interface OidcSettings {
+  /** The provider's issuer URL; tokens must carry exactly this `iss`. */
+  issuer: string;
+  /** Who the token is for; tokens must list this in `aud` (Eunomia's client id). */
+  audience: string;
+  /** Where the provider publishes its signing keys (the JWKS URL). */
+  jwksUrl: string;
+  /** The token claim holding the customer id. Default: `sub` (the subject). */
+  customerClaim: string;
+  /** The token claim listing the person's roles. Default: `roles`. */
+  rolesClaim: string;
+  /** The role, inside that list, that makes someone a reviewer. */
+  reviewerRole: string;
+  /** Signing algorithms accepted; anything else, including unsigned, is refused. */
+  algorithms: string[];
+  /** Allowed clock difference with the provider, in seconds, for expiry checks. */
+  clockToleranceSeconds: number;
+}
+
+const DEFAULTS = {
+  customerClaim: "sub",
+  rolesClaim: "roles",
+  reviewerRole: "eunomia.reviewer",
+  // RS256 and ES256 are what the common identity providers sign with.
+  algorithms: ["RS256", "ES256"],
+  clockToleranceSeconds: 30,
+} as const;
+
+/**
+ * Errors that mean "this token is not acceptable": the caller answers 401.
+ * Every other error (the key set could not be fetched, timed out, or was
+ * malformed) means the token could not be checked: 503, fail closed.
+ */
+const REJECTED_TOKEN_ERRORS = [
+  errors.JWTExpired,
+  errors.JWTClaimValidationFailed,
+  errors.JWTInvalid,
+  errors.JWSInvalid,
+  errors.JWSSignatureVerificationFailed,
+  errors.JOSEAlgNotAllowed,
+  errors.JOSENotSupported,
+  errors.JWKSNoMatchingKey,
+  errors.JWKSMultipleMatchingKeys,
+];
+
+/** Reads the settings from the environment; null when OIDC is not configured. */
+export function oidcSettingsFromEnv(env: NodeJS.ProcessEnv = process.env): OidcSettings | null {
+  const issuer = env.EUNOMIA_OIDC_ISSUER?.trim() ?? "";
+  const audience = env.EUNOMIA_OIDC_AUDIENCE?.trim() ?? "";
+  const jwksUrl = env.EUNOMIA_OIDC_JWKS_URL?.trim() ?? "";
+  if (issuer === "" && audience === "" && jwksUrl === "") return null;
+  const missing = [
+    ["EUNOMIA_OIDC_ISSUER", issuer],
+    ["EUNOMIA_OIDC_AUDIENCE", audience],
+    ["EUNOMIA_OIDC_JWKS_URL", jwksUrl],
+  ]
+    .filter(([, value]) => value === "")
+    .map(([name]) => name);
+  if (missing.length > 0) {
+    throw new Error(`OIDC sign-in is half configured: set ${missing.join(" and ")} as well.`);
+  }
+  if (!jwksUrl.startsWith("https://") && env.NODE_ENV === "production") {
+    throw new Error("EUNOMIA_OIDC_JWKS_URL must use https in production.");
+  }
+  return {
+    issuer,
+    audience,
+    jwksUrl,
+    customerClaim: env.EUNOMIA_OIDC_CUSTOMER_CLAIM?.trim() || DEFAULTS.customerClaim,
+    rolesClaim: env.EUNOMIA_OIDC_ROLES_CLAIM?.trim() || DEFAULTS.rolesClaim,
+    reviewerRole: env.EUNOMIA_OIDC_REVIEWER_ROLE?.trim() || DEFAULTS.reviewerRole,
+    algorithms: [...DEFAULTS.algorithms],
+    clockToleranceSeconds: DEFAULTS.clockToleranceSeconds,
+  };
+}
+
+function roleFrom(payload: JWTPayload, settings: OidcSettings): AuthenticatedUser["role"] {
+  const roles = payload[settings.rolesClaim];
+  return Array.isArray(roles) && roles.includes(settings.reviewerRole) ? "reviewer" : "customer";
+}
+
+/**
+ * Builds the resolver. `keys` replaces the remote key set in tests; in
+ * service the keys are fetched from `settings.jwksUrl` and cached by jose.
+ */
+export function createOidcIdentityResolver(
+  settings: OidcSettings,
+  keys: JWTVerifyGetKey = createRemoteJWKSet(new URL(settings.jwksUrl)),
+): IdentityResolver {
+  return {
+    async resolve(token) {
+      let payload: JWTPayload;
+      try {
+        ({ payload } = await jwtVerify(token, keys, {
+          issuer: settings.issuer,
+          audience: settings.audience,
+          algorithms: settings.algorithms,
+          clockTolerance: settings.clockToleranceSeconds,
+          requiredClaims: ["exp", settings.customerClaim],
+        }));
+      } catch (error) {
+        if (REJECTED_TOKEN_ERRORS.some((kind) => error instanceof kind)) return null;
+        throw new AuthUnavailableError("identity provider keys unavailable", { cause: error });
+      }
+      const customerId = payload[settings.customerClaim];
+      if (typeof customerId !== "string" || customerId === "") return null;
+      return {
+        customerId,
+        // Stable per person, not per token, so spend limits follow the person
+        // across sign-ins (spend/spend-guard.ts hashes it before use).
+        tokenId: `oidc:${settings.issuer}#${customerId}`,
+        role: roleFrom(payload, settings),
+      };
+    },
+  };
+}
