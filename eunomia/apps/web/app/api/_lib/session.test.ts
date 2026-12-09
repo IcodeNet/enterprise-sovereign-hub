@@ -138,3 +138,17 @@ test("cookie header parsing keeps the first of a repeated name", () => {
   assert.equal(parseCookies("a=1; b=2; a=3").get("a"), "1");
   assert.equal(parseCookies(null).size, 0);
 });
+
+test("only the first 8 cookie pieces are read, and a session too big for 8 is not written", () => {
+  const big = session("x".repeat(COOKIE_CHUNK_BYTES * 8));
+  assert.throws(() => sessionCookieHeaders(new Request("https://web.example/"), big, SECRET));
+  // Eight pieces made by hand, then a ninth that must be ignored (it would break the seal).
+  const sealed = seal(session(), SECRET, SESSION_COOKIE);
+  const cut = Math.ceil(sealed.length / 8);
+  const pieces = Array.from({ length: 8 }, (_, i) => sealed.slice(i * cut, (i + 1) * cut));
+  const cookies = pieces.map((piece, i) => `${SESSION_COOKIE}.${i}=${piece}`);
+  assert.ok(
+    readSession(requestWith([...cookies, `${SESSION_COOKIE}.8=ignored`].join("; ")), SECRET),
+  );
+  assert.equal(readSession(requestWith(cookies.slice(0, 7).join("; ")), SECRET), null);
+});

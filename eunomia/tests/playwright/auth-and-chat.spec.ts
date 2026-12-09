@@ -1496,3 +1496,15 @@ test("the installation panel shows the domain, the FAQ source, the tools and whe
     panel.getByTestId("installation-branding").locator('li[data-from="domain"]').first(),
   ).toContainText("domains/savings/pack.json");
 });
+
+// Sign-in is off in the test setup (no EUNOMIA_WEB_OIDC_* settings), so the screen must stay as it was:
+// no sign-in control, no "session ended" notice, and the demo profile switcher still there.
+test("with web sign-in off the screen shows no sign-in control and keeps the demo switcher", async ({
+  page,
+}) => {
+  await page.goto("/chat");
+  await expect(page.getByTestId("demo-access-control")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await expect(page.getByTestId("session-ended")).toHaveCount(0);
+});

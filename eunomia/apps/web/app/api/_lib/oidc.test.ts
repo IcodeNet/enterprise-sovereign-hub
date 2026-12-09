@@ -361,3 +361,17 @@ test("a half-configured web app answers the auth routes with a clear 500", async
   assert.equal(response.status, 500);
   assert.match((await response.json()).error, /half configured/);
 });
+
+test("settings: the previous session secret is optional, read-only, and must be long enough", () => {
+  assert.equal(webOidcSettingsFromEnv(full)?.previousSessionSecret, undefined);
+  const older = "fedcba9876543210fedcba9876543210-older";
+  assert.equal(
+    webOidcSettingsFromEnv({ ...full, EUNOMIA_WEB_SESSION_SECRET_PREVIOUS: older })
+      ?.previousSessionSecret,
+    older,
+  );
+  assert.throws(
+    () => webOidcSettingsFromEnv({ ...full, EUNOMIA_WEB_SESSION_SECRET_PREVIOUS: "short" }),
+    WebOidcConfigError,
+  );
+});

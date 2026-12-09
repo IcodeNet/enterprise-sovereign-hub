@@ -69,15 +69,18 @@ Status: **proposed 2026-12-09** (E02, enterprise authentication and authorisatio
    - signing out also ends the session at the provider;
    - without the settings, the demo token and the profile switcher stay.
 
-   Status: Step 2 (sign-in and sign-out) is done, in pull request #43. There is no "Sign in" button in the chat screen yet (the address `/api/auth/sign-in` starts it); the button and the "sign in again" prompt come with step 3.
+   Status: Step 2 (sign-in and sign-out) is done, in pull request #43. The chat screen's "Sign in" button and "sign in again" prompt came with step 3.
 3. Renew the token before it expires, one renewal at a time. Show "sign in again" in the chat screen when the session ends.
+
+   Status: Step 3 (token renewal, the sign-in controls in the chat screen, and the cookie hardening) is done, in pull request #TODO. A token with less than 60 seconds left is renewed with the refresh token before the call goes on; if the provider refuses or cannot be reached, the session is cleared and the call answers 401 "not signed in" without calling the API. Requests that need a renewal at the same moment share one (a finished renewal is also reused for 30 seconds, because the browser still sends the old cookie until it has the new one). The chat screen shows "Sign in" when signed out, the person's id and "Sign out" when signed in, and "Your session has ended. Sign in again." when a call is refused. With sign-in on, the demo profile switcher is hidden, because the web server ignores the browser's token. `EUNOMIA_WEB_SESSION_SECRET_PREVIOUS` lets the session secret be changed without signing everyone out, and at most 8 cookie pieces are read for a session.
 4. Take the demo token out of the browser bundle: `NEXT_PUBLIC_EUNOMIA_BEARER_TOKEN` becomes a server-only setting for development.
 
 ## Known limits of step 2 (from its critical review), to settle in step 3 or later
 
 - Sessions are kept only in the cookie. Signing out clears the browser's copy, but a stolen copy keeps working until its access token expires. A server-side session list, with an id in the cookie, would let sign-out end it everywhere.
 - The cookie names have no `__Host-` prefix. With the prefix, browsers only accept the cookie from this exact site over https, so a neighbouring subdomain could not plant its own session.
-- There is no limit on how many cookie pieces a session may use. A very large token set could pass the web server's limit on request headers.
+- Renewal is one at a time only inside one web server process. With several copies of the web app, two copies can renew the same session at once, and a provider that gives a new refresh token each time may refuse the second, which signs the person out. Fixing that needs the server-side session list above (or sticky routing of a person to one copy).
+- The realtime stream is checked when it connects. A stream already open is not cut when its token expires; the next connection renews the token first.
 - `EUNOMIA_WEB_SESSION_SECRET` must be random, for example from `openssl rand -base64 48`. A memorable phrase of 32 characters is accepted, but it is weak.
 - A half-configured app answers sign-in requests with a 500 that names the missing setting names. No secrets are shown.
 

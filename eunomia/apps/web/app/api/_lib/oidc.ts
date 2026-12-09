@@ -5,7 +5,7 @@ import {
   MIN_SESSION_SECRET_BYTES,
   clearSessionCookieHeaders,
   clearSignInCookieHeader,
-  readSession,
+  readStoredSession,
   readSignInRoundTrip,
   sessionCookieHeaders,
   signInCookieHeader,
@@ -19,10 +19,10 @@ import {
  * never reach scripts on the page.
  */
 
-/** Used when EUNOMIA_WEB_OIDC_SCOPE is not set: "openid" gives an identity, "profile" the name, "offline_access" a refresh token for step 3. */
+/** Used when EUNOMIA_WEB_OIDC_SCOPE is not set: "openid" gives an identity, "profile" the name, "offline_access" a refresh token to renew the sign-in. */
 const DEFAULT_SCOPE = "openid profile offline_access";
 /** If the provider does not say how long the access token lasts, assume 5 minutes (300 s): short, so a mistake errs towards signing in again. */
-const FALLBACK_TOKEN_LIFETIME_SECONDS = 300;
+export const FALLBACK_TOKEN_LIFETIME_SECONDS = 300;
 /** How long a provider's discovery answer is reused: 10 minutes (600 s), so a busy site does not ask on every request. */
 const DISCOVERY_CACHE_MS = 600_000;
 
@@ -34,6 +34,8 @@ export type WebOidcSettings = {
   /** The address the provider sends people back to: https://<this site>/api/auth/callback. */
   redirectUri: string;
   sessionSecret: string;
+  /** Optional: the secret used before the last change. Only ever used to read sessions, never to write them, so the secret can be changed without signing everyone out. */
+  previousSessionSecret?: string;
   scope: string;
 };
 
@@ -87,12 +89,22 @@ export function webOidcSettingsFromEnv(
       `EUNOMIA_WEB_SESSION_SECRET must be at least ${MIN_SESSION_SECRET_BYTES} bytes long (for example 64 random hex characters).`,
     );
   }
+  const previousSessionSecret = env.EUNOMIA_WEB_SESSION_SECRET_PREVIOUS ?? "";
+  if (
+    previousSessionSecret.trim() !== "" &&
+    Buffer.byteLength(previousSessionSecret, "utf8") < MIN_SESSION_SECRET_BYTES
+  ) {
+    throw new WebOidcConfigError(
+      `EUNOMIA_WEB_SESSION_SECRET_PREVIOUS must be at least ${MIN_SESSION_SECRET_BYTES} bytes long (or left empty).`,
+    );
+  }
   return {
     issuer,
     clientId,
     ...(clientSecret ? { clientSecret } : {}),
     redirectUri,
     sessionSecret,
+    ...(previousSessionSecret.trim() !== "" ? { previousSessionSecret } : {}),
     scope: read("EUNOMIA_WEB_OIDC_SCOPE") || DEFAULT_SCOPE,
   };
 }
@@ -284,7 +296,14 @@ export function handleSession(request: Request): Response {
   if (!settings) {
     return NextResponse.json({ signInEnabled: false, signedIn: false }, { headers: noStore });
   }
-  const session = readSession(request, settings.sessionSecret);
+  // An expired access token with a refresh token still counts as signed in:
+  // the next call renews it. This route never calls the provider itself.
+  const stored = readStoredSession(request, settings.sessionSecret, settings.previousSessionSecret);
+  const session =
+    stored &&
+    (Date.now() / 1000 < stored.session.expiresAt || stored.session.refreshToken !== undefined)
+      ? stored.session
+      : null;
   return NextResponse.json(
     session
       ? {

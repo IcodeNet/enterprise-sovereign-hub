@@ -19,13 +19,21 @@ const TAG_BYTES = 16;
 const KEY_SALT = "eunomia-web-session";
 /** Browsers keep at least 4,096 bytes per cookie, name and flags included; 3,800 leaves room for those. */
 export const COOKIE_CHUNK_BYTES = 3_800;
+/**
+ * Most cookie pieces read back for one session. 8 pieces of 3,800 bytes is
+ * about 30 KB, far more than any real token set needs, and keeps a hostile or
+ * broken browser from making the web server join and decrypt an endless
+ * number of pieces. Pieces past this are ignored (and removed when the session
+ * is next written or cleared).
+ */
+export const MAX_COOKIE_PIECES = 8;
 /** The shortest session secret accepted: 32 bytes, the size of an AES-256 key. */
 export const MIN_SESSION_SECRET_BYTES = 32;
 
 /** What the session cookie carries. The access token is what the API checks. */
 export type Session = {
   accessToken: string;
-  /** Kept for token renewal (decision 0003, step 3); not used yet. */
+  /** Used to get a new access token before the old one stops working (see renewal.ts). */
   refreshToken?: string;
   /** When the access token stops working, in seconds since 1 January 1970 (Unix time). */
   expiresAt: number;
@@ -139,32 +147,56 @@ function readSealedSession(cookies: Map<string, string>): string | null {
   const single = cookies.get(SESSION_COOKIE);
   if (single) return single;
   let joined = "";
-  for (let index = 0; cookies.has(chunkName(index)); index += 1) {
+  for (let index = 0; index < MAX_COOKIE_PIECES && cookies.has(chunkName(index)); index += 1) {
     joined += cookies.get(chunkName(index));
   }
   return joined === "" ? null : joined;
 }
 
-/** The signed-in session in this request, or null when there is none, it was changed, it was made with another secret, or the access token has expired. */
-export function readSession(
+/** A session read from the cookie. `sealedWithPreviousSecret` is true when only the old secret opened it, so the caller can write it again with the current one. */
+export type StoredSession = { session: Session; sealedWithPreviousSecret: boolean };
+
+/**
+ * The session in this request's cookies, whether or not its access token has
+ * expired (renewal needs the expired ones). Null when there is none, it was
+ * changed, or neither secret opens it. `previousSecret` is only ever used to
+ * read: a session is always written with the current secret.
+ */
+export function readStoredSession(
   request: Request,
   secret: string,
-  now: number = Date.now() / 1000,
-): Session | null {
+  previousSecret?: string,
+): StoredSession | null {
   const sealed = readSealedSession(parseCookies(request.headers.get("cookie")));
   if (!sealed) return null;
-  const session = unseal<Session>(sealed, secret, SESSION_COOKIE);
+  let session = unseal<Session>(sealed, secret, SESSION_COOKIE);
+  let sealedWithPreviousSecret = false;
+  if (!session && previousSecret) {
+    session = unseal<Session>(sealed, previousSecret, SESSION_COOKIE);
+    sealedWithPreviousSecret = session !== null;
+  }
   if (
     !session ||
     typeof session.accessToken !== "string" ||
     typeof session.subject !== "string" ||
-    typeof session.expiresAt !== "number"
+    typeof session.expiresAt !== "number" ||
+    (session.refreshToken !== undefined && typeof session.refreshToken !== "string")
   ) {
     return null;
   }
-  // Renewal is step 3 of decision 0003: until then an expired access token ends the session.
-  if (now >= session.expiresAt) return null;
-  return session;
+  return { session, sealedWithPreviousSecret };
+}
+
+/** The signed-in session in this request, or null when there is none, it was changed, it was made with another secret, or the access token has expired. Renewal of an expired one happens in upstream-auth.ts. */
+export function readSession(
+  request: Request,
+  secret: string,
+  now: number = Date.now() / 1000,
+  previousSecret?: string,
+): Session | null {
+  const stored = readStoredSession(request, secret, previousSecret);
+  if (!stored || now >= stored.session.expiresAt) return null;
+  return stored.session;
 }
 
 /** `Set-Cookie` values that store the session (split into pieces when large) and remove any leftover pieces from an earlier, larger session. */
@@ -176,6 +208,10 @@ export function sessionCookieHeaders(request: Request, session: Session, secret:
     written.add(SESSION_COOKIE);
     headers.push(setCookieHeader(request, SESSION_COOKIE, sealed));
   } else {
+    if (Math.ceil(sealed.length / COOKIE_CHUNK_BYTES) > MAX_COOKIE_PIECES) {
+      // Better to fail than to store a session that could not be read back.
+      throw new Error("the session is too large to store in cookies");
+    }
     for (let index = 0; index * COOKIE_CHUNK_BYTES < sealed.length; index += 1) {
       const name = chunkName(index);
       written.add(name);

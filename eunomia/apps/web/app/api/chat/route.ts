@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { resolveUpstreamAuth } from "../_lib/upstream-auth";
+import { withUpstreamAuth, type UpstreamAuth } from "../_lib/upstream-auth";
 
 const UPSTREAM_CHAT_ROUTE = "/v1/chat";
 /**
@@ -82,10 +82,14 @@ async function fetchWithTimeout(url: URL, init: RequestInit, timeoutMs: number):
  * Server-side adapter that keeps browser chat requests on same-origin Next.js
  * routes while forwarding auth and payload to the Eunomia API chat endpoint.
  */
-export async function POST(request: Request): Promise<Response> {
+export const POST = (request: Request): Promise<Response> =>
+  withUpstreamAuth(request, {}, (auth) => postChat(request, auth));
+
+async function postChat(
+  request: Request,
+  auth: Extract<UpstreamAuth, { ok: true }>,
+): Promise<Response> {
   const upstreamUrl = new URL(UPSTREAM_CHAT_ROUTE, resolveApiBaseUrl());
-  const auth = resolveUpstreamAuth(request);
-  if (!auth.ok) return auth.response;
   const authorization = auth.authorization;
   const contentType = request.headers.get("content-type") ?? "application/json";
   const idempotencyKey = request.headers.get("idempotency-key");
