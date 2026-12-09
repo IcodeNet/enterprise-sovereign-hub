@@ -1,0 +1,278 @@
+/**
+ * The role matrix: who may use each route the API serves (E02, enterprise
+ * authentication, issue #3).
+ *
+ * route-auth-inventory.test.ts proves that every route refuses a caller who
+ * is not signed in. This test goes one step further and proves WHO is let in
+ * once they are. It keeps one explicit table, ROLE_MATRIX below, with every
+ * route and one plain category saying who may use it:
+ *
+ *   open                  nobody needs to sign in (the routes in OPEN_ROUTES,
+ *                         open-routes.ts, each with its reason there)
+ *   signed-in             any signed-in person: a customer or a reviewer
+ *   reviewer only         reviewers; a customer is answered 403 ("forbidden")
+ *   customer only         customers; a reviewer is answered 403
+ *   developer tool        any signed-in person, but only while the server's
+ *                         developer tools are switched on (the `devTools`
+ *                         option, or EUNOMIA_DEV_TOOLS=on; they are off in
+ *                         production by default). Switched off, the routes
+ *                         answer 404 "not found". They check no role.
+ *   partner (platform key) the public API (/public/v1): called by another
+ *                         system with a platform key (a secret the business
+ *                         gave that system), not by a signed-in person
+ *
+ * A "customer" and a "reviewer" are the two roles a signed-in person can
+ * have. This test uses the demo sign-in tokens from demo-tokens.ts (the
+ * same ones the other tests use): "demo-customer-001" is a customer and
+ * "demo-reviewer-001" is a reviewer.
+ *
+ * What it checks:
+ *  1. The table and the server's real route table match exactly. A route
+ *     added or removed fails the test, naming it, so a new route cannot
+ *     appear without someone deciding who may use it.
+ *  2. Neither demo token is ever answered 401 ("not signed in") on a
+ *     signed-in, reviewer-only, customer-only or developer-tool route. A
+ *     reviewer-only route answers the customer 403 and never 403s the
+ *     reviewer; a customer-only route does the opposite. (The requests
+ *     carry no useful content, so 400 "bad request" or 404 "not found" is
+ *     fine: it means the role check passed and the route then looked at
+ *     the request.)
+ *  3. A partner route answers a person's sign-in token 401: a person's
+ *     token is not a platform key.
+ *  4. An open route needs nothing: it never answers 401.
+ *  5. With developer tools switched off, the developer-tool routes answer
+ *     404, even to a signed-in person.
+ *
+ * No request here reaches a paid model: the chat route runs offline unless
+ * a model key is configured, and the requests are empty anyway.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { OPEN_ROUTES } from "./open-routes.js";
+import { concrete, withRouteTableApp } from "./test-route-table.js";
+
+type Category =
+  | "open"
+  | "signed-in"
+  | "reviewer only"
+  | "customer only"
+  | "developer tool"
+  | "partner (platform key)";
+
+/** The demo sign-in tokens (demo-tokens.ts): one customer, one reviewer. */
+const CUSTOMER_TOKEN = "demo-customer-001";
+const REVIEWER_TOKEN = "demo-reviewer-001";
+
+/** Every route, written out by hand on purpose: a new route must be added here deliberately. */
+const ROLE_MATRIX: Readonly<Record<string, Category>> = {
+  // Open: no sign-in (see OPEN_ROUTES for the reason for each).
+  "GET /health": "open",
+  "GET /ready": "open",
+  "GET /v1/installation": "open",
+  "POST /v1/alerts/langfuse": "open",
+  "POST /v1/inbound/:channel": "open",
+
+  // Any signed-in person. Where a route holds a person's records, a customer
+  // sees only their own and a reviewer sees everyone's (checked in the handler).
+  "POST /v1/chat": "signed-in",
+  "POST /v1/challenges": "signed-in",
+  "GET /v1/challenges": "signed-in",
+  "GET /v1/challenges/:challengeId": "signed-in",
+  "POST /v1/approvals/request": "signed-in",
+  "GET /v1/approvals/:approvalId": "signed-in",
+  "GET /v1/writes/:writeId": "signed-in",
+  "GET /v1/traces/:traceId": "signed-in",
+  "GET /v1/realtime/stream": "signed-in",
+  "POST /v1/feedback": "signed-in",
+  "GET /v1/goal": "signed-in",
+  "PUT /v1/goal": "signed-in",
+  "DELETE /v1/goal": "signed-in",
+  "GET /v1/profiles": "signed-in",
+
+  // Reviewers only: the people who approve or reject what the assistant proposes.
+  "POST /v1/approvals/:approvalId/decision": "reviewer only",
+  "PATCH /v1/challenges/:challengeId/status": "reviewer only",
+
+  // Customers only: the card asks the customer to confirm their own request,
+  // so a reviewer may not confirm it for them (routes/writes.ts).
+  "POST /v1/writes/:writeId/confirm": "customer only",
+
+  // Developer tools: no role check, only the on/off switch described above.
+  "GET /v1/models": "developer tool",
+  "GET /v1/dev/questions": "developer tool",
+  "GET /v1/dev/customer-record": "developer tool",
+  "GET /v1/dev/readiness": "developer tool",
+  "GET /v1/dev/rows": "developer tool",
+  "POST /v1/dev/rows": "developer tool",
+  "POST /v1/dev/rows/activate": "developer tool",
+  "POST /v1/dev/labels": "developer tool",
+  "GET /v1/dev/installation": "developer tool",
+  "GET /v1/dev/scored-sets": "developer tool",
+  "GET /v1/dev/experiments": "developer tool",
+  "POST /v1/dev/experiments": "developer tool",
+  "GET /v1/dev/experiments/:id": "developer tool",
+  "POST /v1/dev/experiments/:id/runs": "developer tool",
+  "POST /v1/dev/experiments/:id/runs/:runId/sets": "developer tool",
+  "POST /v1/dev/experiments/:id/runs/:runId/turns": "developer tool",
+  "GET /v1/dev/error-analysis": "developer tool",
+  "POST /v1/dev/failure-kinds": "developer tool",
+  "POST /v1/dev/failure-kinds/assign": "developer tool",
+
+  // Partner systems using the public API with a platform key ("runtime" scope).
+  "POST /public/v1/conversations": "partner (platform key)",
+  "GET /public/v1/conversations/:id": "partner (platform key)",
+  "PUT /public/v1/conversations/:id/assignee": "partner (platform key)",
+  "PUT /public/v1/conversations/:id/finish": "partner (platform key)",
+  "POST /public/v1/conversations/:id/messages": "partner (platform key)",
+  "GET /public/v1/writes/:id": "partner (platform key)",
+  "POST /public/v1/writes/:id/confirm": "partner (platform key)",
+};
+
+type App = Parameters<Parameters<typeof withRouteTableApp>[0]>[0];
+
+/**
+ * Sends one request to a route with a made-up id and an empty body, and
+ * returns the status code. The realtime stream never ends, so it is asked
+ * over a real local connection and dropped as soon as its status arrives.
+ */
+async function statusOf(app: App, route: string, token: string | null): Promise<number> {
+  const [method, path] = route.split(" ") as [string, string];
+  const headers: Record<string, string> =
+    token === null ? {} : { authorization: `Bearer ${token}` };
+  if (path === "/v1/realtime/stream") {
+    if (app.server.address() === null) await app.listen({ port: 0, host: "127.0.0.1" });
+    const address = app.server.address();
+    assert.ok(address !== null && typeof address === "object", "the test server has no port");
+    const stop = new AbortController();
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}${path}`, {
+        headers,
+        signal: stop.signal,
+      });
+      return response.status;
+    } finally {
+      stop.abort();
+    }
+  }
+  const hasBody = method === "POST" || method === "PUT" || method === "PATCH";
+  const response = await app.inject({
+    method: method as "GET",
+    url: concrete(path, "role-matrix-check"),
+    headers: hasBody ? { ...headers, "content-type": "application/json" } : headers,
+    ...(hasBody ? { payload: {} } : {}),
+  });
+  return response.statusCode;
+}
+
+function routesIn(...categories: Category[]): string[] {
+  return Object.entries(ROLE_MATRIX)
+    .filter(([, category]) => categories.includes(category))
+    .map(([route]) => route);
+}
+
+test("the role matrix lists exactly the routes the server serves", async () => {
+  await withRouteTableApp(async (_app, routes) => {
+    const listed = Object.keys(ROLE_MATRIX);
+    assert.deepEqual(
+      routes.filter((route) => !listed.includes(route)),
+      [],
+      "routes the server serves that are missing from ROLE_MATRIX: decide who may use each and add it",
+    );
+    assert.deepEqual(
+      listed.filter((route) => !routes.includes(route)),
+      [],
+      "routes in ROLE_MATRIX that the server no longer serves: remove them",
+    );
+  });
+});
+
+test("the open routes in the role matrix are exactly OPEN_ROUTES", () => {
+  assert.deepEqual(routesIn("open").sort(), Object.keys(OPEN_ROUTES).sort());
+});
+
+test("signed-in routes let both a customer and a reviewer in", async () => {
+  await withRouteTableApp(async (app) => {
+    const problems: string[] = [];
+    for (const route of routesIn("signed-in", "developer tool")) {
+      for (const [who, token] of [
+        ["customer", CUSTOMER_TOKEN],
+        ["reviewer", REVIEWER_TOKEN],
+      ] as const) {
+        const status = await statusOf(app, route, token);
+        if (status === 401 || status === 403)
+          problems.push(`${route} answered the ${who} ${status}`);
+      }
+    }
+    assert.deepEqual(problems, [], "routes that turned away a signed-in person they should admit");
+  });
+});
+
+test("reviewer-only routes answer a customer 403 and let a reviewer through", async () => {
+  await withRouteTableApp(async (app) => {
+    const problems: string[] = [];
+    for (const route of routesIn("reviewer only")) {
+      const asCustomer = await statusOf(app, route, CUSTOMER_TOKEN);
+      if (asCustomer !== 403)
+        problems.push(`${route} answered the customer ${asCustomer}, not 403`);
+      const asReviewer = await statusOf(app, route, REVIEWER_TOKEN);
+      if (asReviewer === 401 || asReviewer === 403) {
+        problems.push(`${route} answered the reviewer ${asReviewer}`);
+      }
+    }
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("customer-only routes answer a reviewer 403 and let a customer through", async () => {
+  await withRouteTableApp(async (app) => {
+    const problems: string[] = [];
+    for (const route of routesIn("customer only")) {
+      const asReviewer = await statusOf(app, route, REVIEWER_TOKEN);
+      if (asReviewer !== 403)
+        problems.push(`${route} answered the reviewer ${asReviewer}, not 403`);
+      const asCustomer = await statusOf(app, route, CUSTOMER_TOKEN);
+      if (asCustomer === 401 || asCustomer === 403) {
+        problems.push(`${route} answered the customer ${asCustomer}`);
+      }
+    }
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("partner routes answer a person's sign-in token 401: it is not a platform key", async () => {
+  await withRouteTableApp(async (app) => {
+    const problems: string[] = [];
+    for (const route of routesIn("partner (platform key)")) {
+      for (const token of [CUSTOMER_TOKEN, REVIEWER_TOKEN]) {
+        const status = await statusOf(app, route, token);
+        if (status !== 401) problems.push(`${route} answered ${token} ${status}, not 401`);
+      }
+    }
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("open routes need no sign-in", async () => {
+  await withRouteTableApp(async (app) => {
+    const problems: string[] = [];
+    for (const route of routesIn("open")) {
+      const status = await statusOf(app, route, null);
+      if (status === 401) problems.push(`${route} answered 401 with no credentials`);
+    }
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("with developer tools off, the developer-tool routes answer 404 to a signed-in person", async () => {
+  await withRouteTableApp(
+    async (app) => {
+      const problems: string[] = [];
+      for (const route of routesIn("developer tool")) {
+        const status = await statusOf(app, route, CUSTOMER_TOKEN);
+        if (status !== 404) problems.push(`${route} answered ${status}, not 404`);
+      }
+      assert.deepEqual(problems, []);
+    },
+    { devTools: false },
+  );
+});
