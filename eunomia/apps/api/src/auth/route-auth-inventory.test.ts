@@ -1,6 +1,7 @@
 /**
  * Every route the API serves refuses a caller with no credentials, unless it
- * is on the short list below (E02, enterprise authentication, issue #3).
+ * is listed in OPEN_ROUTES in open-routes.ts (E02, enterprise authentication,
+ * issue #3).
  *
  * Authentication is opted into route by route (a `preHandler` on each route),
  * so a new route written without one would be open to anyone. This test reads
@@ -15,22 +16,7 @@ import { buildApp } from "../server.js";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
 import { MemoryPlatformKeyStore } from "../platform/keys.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
-
-/**
- * Routes that answer without a bearer token or platform key, and why.
- * Adding a route here is a security decision: say why in the comment.
- */
-const OPEN_ROUTES: Record<string, string> = {
-  "GET /health":
-    "the container platform asks it whether the process is up (a liveness probe); answers only that",
-  "GET /ready":
-    "the container platform asks it whether the server can take traffic (a readiness probe); no customer data",
-  "GET /v1/installation": "branding and settings the web app shows before sign-in",
-  "POST /v1/alerts/langfuse":
-    "webhook from Langfuse (the tracing service); checks its HMAC signature (a code made from the message and a shared secret) in the handler",
-  "POST /v1/inbound/:channel":
-    "messages from a chat channel; checks channel id, signature and timestamp in the handler",
-};
+import { OPEN_ROUTES } from "./open-routes.js";
 
 /**
  * The exact number of routes the server serves with these options. A new
