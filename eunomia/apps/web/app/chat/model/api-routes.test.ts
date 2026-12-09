@@ -41,6 +41,10 @@ test("developer-tool routes built from ids encode them", () => {
   assert.equal(ROUTES.devRuns("exp-1"), "/api/dev/experiments/exp-1/runs");
   assert.equal(ROUTES.devRunTurns("exp-1", "run-1"), "/api/dev/experiments/exp-1/runs/run-1/turns");
   assert.equal(ROUTES.devRunSets("exp-1", "run-1"), "/api/dev/experiments/exp-1/runs/run-1/sets");
+  assert.equal(
+    ROUTES.devRunProgress("exp-1", "run-1"),
+    "/api/dev/experiments/exp-1/runs/run-1/progress",
+  );
   assert.equal(ROUTES.devRuns("a/b"), "/api/dev/experiments/a%2Fb/runs");
   assert.equal(ROUTES.devRowsActivate, "/api/dev/rows/activate");
   assert.equal(ROUTES.devFailureKindsAssign, "/api/dev/failure-kinds/assign");

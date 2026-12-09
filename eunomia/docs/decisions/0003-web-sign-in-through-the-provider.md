@@ -61,7 +61,7 @@ Status: **proposed 2026-12-09** (E02, enterprise authentication and authorisatio
 
    Tests: no browser code calls the API's address directly.
 
-   Status: step 1a (the everyday calls) is done, in pull request #38. Step 1b (the realtime stream) is done, in pull request #39. Step 1c (the developer tools) is done, in pull request #40. Step 1 is complete: no browser call goes straight to the API any more.
+   Status: step 1a (the everyday calls) is done, in pull request #38. Step 1b (the realtime stream) is done, in pull request #39. Step 1c (the developer tools) is done, in pull request #40. Step 1 is complete: no browser call goes straight to the API any more. Follow-up (issue #41): playing a scored dataset from the developer view used to need a longer wait (4 minutes 50 seconds) on the web server, because the API answered only when every row was played; the API now answers at once and the page reads progress from a second route, so that special case is gone and every developer route waits the usual 10 seconds.
 2. Sign-in and sign-out with `openid-client`, switched on by settings (`EUNOMIA_WEB_OIDC_ISSUER`, `EUNOMIA_WEB_OIDC_CLIENT_ID`, `EUNOMIA_WEB_OIDC_CLIENT_SECRET` and the session secret, all documented in `apps/web/.env.example`):
    - a sign-in route, a callback route and the session (as decided above);
    - the `Origin` check on changes;

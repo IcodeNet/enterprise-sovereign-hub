@@ -52,6 +52,8 @@ export const ROUTES = {
     `/api/dev/experiments/${encodeURIComponent(experimentId)}/runs/${encodeURIComponent(runId)}/turns`,
   devRunSets: (experimentId: string, runId: string) =>
     `/api/dev/experiments/${encodeURIComponent(experimentId)}/runs/${encodeURIComponent(runId)}/sets`,
+  devRunProgress: (experimentId: string, runId: string) =>
+    `/api/dev/experiments/${encodeURIComponent(experimentId)}/runs/${encodeURIComponent(runId)}/progress`,
   installation: "/api/installation",
   profiles: "/api/profiles",
 } as const;

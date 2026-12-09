@@ -16,6 +16,7 @@ import { GET as experimentGet } from "./experiments/[id]/route";
 import { POST as runsPost } from "./experiments/[id]/runs/route";
 import { POST as runTurnsPost } from "./experiments/[id]/runs/[runId]/turns/route";
 import { POST as runSetsPost } from "./experiments/[id]/runs/[runId]/sets/route";
+import { GET as runProgressGet } from "./experiments/[id]/runs/[runId]/progress/route";
 import { POST as feedbackPost } from "../feedback/route";
 
 /** Plan 0003, step 1c: the developer tools go through the web server's own routes, one fixed upstream path each. */
@@ -133,8 +134,18 @@ test("each developer route goes to its one fixed upstream path, with the method 
       "POST",
       "/v1/dev/experiments/exp-1/runs/run-2/sets",
     ],
+    [
+      "run progress",
+      () =>
+        runProgressGet(
+          call("experiments/exp-1/runs/run-2/progress"),
+          params({ id: "exp-1", runId: "run-2" }),
+        ),
+      "GET",
+      "/v1/dev/experiments/exp-1/runs/run-2/progress",
+    ],
   ];
-  assert.equal(cases.length, 18, "every developer route and method is covered");
+  assert.equal(cases.length, 19, "every developer route and method is covered");
   for (const [name, run, method, path] of cases) {
     const seen = stubFetch();
     const response = await run();
@@ -170,6 +181,8 @@ test("an experiment or run id that is not a plain id is refused with 400 and nev
         call("experiments/x/runs/y/sets", "POST", "{}"),
         params({ id: "exp-1", runId: bad }),
       ),
+      runProgressGet(call("experiments/x/runs/y/progress"), params({ id: bad, runId: "run-2" })),
+      runProgressGet(call("experiments/x/runs/y/progress"), params({ id: "exp-1", runId: bad })),
     ];
     for (const attempt of attempts) assert.equal((await attempt).status, 400, JSON.stringify(bad));
   }
@@ -181,6 +194,7 @@ test("a route without a method the screen uses does not exist", async () => {
     import("./questions/route"),
     import("./experiments/[id]/route"),
     import("./experiments/[id]/runs/[runId]/sets/route"),
+    import("./experiments/[id]/runs/[runId]/progress/route"),
     import("./failure-kinds/assign/route"),
   ]);
   for (const mod of modules) {
@@ -200,15 +214,30 @@ function recordTimeouts(): number[] {
   return waits;
 }
 
-test("only playing a scored dataset waits longer than the usual 10 seconds", async () => {
+test("starting a play and reading its progress wait only the usual 10 seconds: the API answers at once", async () => {
   stubFetch();
   const waits = recordTimeouts();
-  await runsPost(call("experiments/e/runs", "POST", "{}"), params({ id: "e" }));
   await runSetsPost(
     call("experiments/e/runs/r/sets", "POST", "{}"),
     params({ id: "e", runId: "r" }),
   );
-  assert.deepEqual(waits, [10_000, 290_000]);
+  await runProgressGet(call("experiments/e/runs/r/progress"), params({ id: "e", runId: "r" }));
+  assert.deepEqual(waits, [10_000, 10_000]);
+});
+
+test("the API's 202 Accepted and 409 Conflict reach the browser as they are", async () => {
+  for (const status of [202, 409]) {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ status: "running" }), {
+        status,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch;
+    const response = await runSetsPost(
+      call("experiments/e/runs/r/sets", "POST", "{}"),
+      params({ id: "e", runId: "r" }),
+    );
+    assert.equal(response.status, status);
+  }
 });
 
 test("a long note or row is passed on, an oversized one gets 413", async () => {

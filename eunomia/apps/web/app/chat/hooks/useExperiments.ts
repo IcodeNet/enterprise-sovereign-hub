@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { authHeaders, ROUTES } from "../model/api";
+import type { PlayProgressView } from "../model/play-progress";
 import type {
   ComparisonView,
   ExperimentView,
-  GuardPlayView,
   LabelComparisonView,
   ProgressView,
   RunExpectedView,
@@ -93,7 +93,12 @@ export function useExperiments(token: string, enabled: boolean) {
     [token],
   );
 
-  /** Plays a scored dataset on the server into a run; resolves when every row is scored. */
+  /**
+   * Starts playing a scored dataset on the server into a run. The server
+   * answers at once (HTTP 202) with how many rows there are to play; it plays
+   * on in the background. Follow it with `playProgress`. A run already being
+   * played into answers HTTP 409.
+   */
   const playScoredSet = useCallback(
     (
       experimentId: string,
@@ -101,11 +106,19 @@ export function useExperiments(token: string, enabled: boolean) {
       file: string,
       how: { mode: "offline" | "online"; tries: number; guards: boolean },
     ) =>
-      call<{ splits: ProgressView["splits"]; signInRefused: string[]; guards: GuardPlayView[] }>(
-        token,
-        ROUTES.devRunSets(experimentId, runId),
-        { file, mode: how.mode, tries: how.tries, guards: how.guards },
-      ),
+      call<PlayProgressView>(token, ROUTES.devRunSets(experimentId, runId), {
+        file,
+        mode: how.mode,
+        tries: how.tries,
+        guards: how.guards,
+      }),
+    [token],
+  );
+
+  /** How the play into a run is going: running, done (with its results), failed or interrupted. */
+  const playProgress = useCallback(
+    (experimentId: string, runId: string) =>
+      call<PlayProgressView>(token, ROUTES.devRunProgress(experimentId, runId)),
     [token],
   );
 
@@ -119,5 +132,6 @@ export function useExperiments(token: string, enabled: boolean) {
     detail,
     scoredSets,
     playScoredSet,
+    playProgress,
   };
 }
