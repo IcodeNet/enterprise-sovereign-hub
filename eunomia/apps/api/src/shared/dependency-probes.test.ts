@@ -3,6 +3,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { buildApp } from "../server.js";
 import { withTempDir } from "./test-temp-dir.js";
+import { withoutEnv } from "./test-env.js";
 import { DependencyProbes, httpProbe } from "./dependency-probes.js";
 
 const answer = (status: number) =>
@@ -46,36 +47,39 @@ test("probes run at most once per 30 seconds, so polling cannot pile onto a slow
 });
 
 test("/ready checks the account data for real and lists the optional dependencies", async () => {
-  await withTempDir("eunomia-ready-", async (dir) => {
-    const app = buildApp({
-      approvalStorePath: join(dir, "approvals.json"),
-      challengeStorePath: join(dir, "challenges.json"),
-      traceStorePath: join(dir, "traces.json"),
-      policyAuditPath: join(dir, "policy-audit.jsonl"),
+  // Describes a server with no database: true even where EUNOMIA_DATABASE_URL is set for the PostgreSQL tests.
+  await withoutEnv(["EUNOMIA_DATABASE_URL"], async () => {
+    await withTempDir("eunomia-ready-", async (dir) => {
+      const app = buildApp({
+        approvalStorePath: join(dir, "approvals.json"),
+        challengeStorePath: join(dir, "challenges.json"),
+        traceStorePath: join(dir, "traces.json"),
+        policyAuditPath: join(dir, "policy-audit.jsonl"),
+      });
+      try {
+        const response = await app.inject({ method: "GET", url: "/ready" });
+        const body = response.json() as {
+          ready: boolean;
+          checks: Record<string, string>;
+          dependencies: Record<string, { status: string }>;
+        };
+        assert.equal(response.statusCode, 200);
+        assert.equal(body.checks.accountData, "ok");
+        assert.deepEqual(Object.keys(body.dependencies).sort(), [
+          "goalStore",
+          "langfuse",
+          "ollama",
+          "openai",
+          "qualityAlerts",
+          "reviewQueue",
+        ]);
+        assert.equal(body.dependencies.qualityAlerts?.status, "ok");
+        // No EUNOMIA_DATABASE_URL in tests: goals are in memory, and /ready says so.
+        assert.equal(body.dependencies.goalStore?.status, "not configured");
+      } finally {
+        await app.close();
+      }
     });
-    try {
-      const response = await app.inject({ method: "GET", url: "/ready" });
-      const body = response.json() as {
-        ready: boolean;
-        checks: Record<string, string>;
-        dependencies: Record<string, { status: string }>;
-      };
-      assert.equal(response.statusCode, 200);
-      assert.equal(body.checks.accountData, "ok");
-      assert.deepEqual(Object.keys(body.dependencies).sort(), [
-        "goalStore",
-        "langfuse",
-        "ollama",
-        "openai",
-        "qualityAlerts",
-        "reviewQueue",
-      ]);
-      assert.equal(body.dependencies.qualityAlerts?.status, "ok");
-      // No EUNOMIA_DATABASE_URL in tests: goals are in memory, and /ready says so.
-      assert.equal(body.dependencies.goalStore?.status, "not configured");
-    } finally {
-      await app.close();
-    }
   });
 });
 

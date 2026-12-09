@@ -175,6 +175,10 @@ Eunomia demo uses a simple API-token map, not OAuth and not JWT verification.
   - Origins with paths, query strings, or hash fragments fail startup (fail closed).
   - Outside tests, startup fails closed when `EUNOMIA_ALLOWED_ORIGINS` is unset.
   - Test runs (`NODE_ENV=test`) use `http://localhost:3000` as a local default.
+- Production keeps its records in the database:
+  - With `NODE_ENV=production`, the API refuses to start (fails closed: when in doubt it stops rather than runs unsafely) when `EUNOMIA_DATABASE_URL` (the PostgreSQL address) is unset. Without it, approvals, traces, the policy audit log, conversations and spend counts would go to JSON files on the server's own disk, and goals to memory. A restart loses them, and a second copy of the server would keep a separate set.
+  - A single-machine showcase that wants files on purpose sets `EUNOMIA_ALLOW_FILE_STORES=on`. Only that exact lowercase word counts (not `ON` or `true`), and the API logs a warning at start.
+  - Development and test runs keep the files and in-memory stores when no database is set.
 
 Preferred env var (API):
 

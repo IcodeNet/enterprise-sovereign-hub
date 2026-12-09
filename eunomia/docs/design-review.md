@@ -293,9 +293,11 @@ not runtime.
   A killed intent goes to the policy's deny path with its own reason.
 - **Liveness vs readiness**: `/health` (process up) stays; `/ready` checks each
   dependency (audit store, identity, tool APIs) and fails if a fail-closed
-  one is down. `/ready` is public, so a failing check or probe shows a
-  generic reason; the underlying error, which can name hosts and database
-  users, goes to the server log only.
+  one is down. Each store is checked where it lives: with a database, the
+  audit log, approvals and traces by their PostgreSQL table and a bounded
+  read; without one, by their files. `/ready` is public, so a failing check
+  or probe shows a generic reason; the underlying error, which can name
+  hosts and database users, goes to the server log only.
 - **Graceful shutdown**: stop accepting turns, finish in-flight turns within
   the deadline, then exit. Pending approvals live in the store and survive.
 
