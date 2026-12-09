@@ -1,0 +1,116 @@
+# Free checks for Eunomia (the capstone in eunomia/) on every pull request
+# that touches it, and on every push to its integration branch.
+#
+# Free means: GitHub's standard runners (no cost for a public repository),
+# no repository secrets and no paid model calls. Model keys are set empty on
+# purpose, and the evaluation gate runs offline (it forces the rule-based
+# classifier and fails a case if a model is tried). The paid checks stay in
+# ci.yml, which only runs when started by hand.
+name: Eunomia checks
+
+on:
+  pull_request:
+    paths:
+      - "eunomia/**"
+      - ".github/workflows/eunomia-pr.yml"
+  push:
+    branches:
+      - industrialisation/eunomia
+    paths:
+      - "eunomia/**"
+      - ".github/workflows/eunomia-pr.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# On a pull request, a newer push cancels its older run. Every push to
+# industrialisation/eunomia gets a group of its own (its commit), so each
+# merged commit keeps its own finished run, however close the merges are.
+concurrency:
+  group: eunomia-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  eunomia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: eunomia
+    env:
+      # No model keys: nothing here can call a paid model.
+      OPENAI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+    services:
+      # PostgreSQL 17, the version the project's own docker-compose uses,
+      # so the database tests run instead of being skipped.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: eunomia
+          POSTGRES_PASSWORD: eunomia-ci
+          POSTGRES_DB: eunomia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U eunomia"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable corepack (uses the pnpm version pinned in package.json)
+        run: corepack enable
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Build
+        run: pnpm build
+
+      - name: Test (with the PostgreSQL tests)
+        env:
+          EUNOMIA_DATABASE_URL: postgres://eunomia:eunomia-ci@127.0.0.1:5432/eunomia
+        run: pnpm test
+
+      - name: Offline evaluation gate
+        run: pnpm eval:gate
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Browser tests (Playwright)
+        run: pnpm e2e:playwright
+
+      - name: Build .NET end-to-end solution
+        run: dotnet build e2e/Eunomia.E2E.sln --configuration Release
+
+      - name: Test .NET end-to-end solution
+        run: dotnet test e2e/Eunomia.E2E.sln --configuration Release --no-build
+
+      - name: Build API image
+        run: docker build -f apps/api/Dockerfile -t eunomia-api:ci .
+
+      - name: Build web image
+        run: docker build -f apps/web/Dockerfile -t eunomia-web:ci .
