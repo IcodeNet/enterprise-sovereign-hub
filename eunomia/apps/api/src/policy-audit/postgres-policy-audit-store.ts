@@ -126,7 +126,7 @@ export class PostgresPolicyAuditStore implements PolicyAuditStore {
   /**
    * The chain's head right now: how many entries and the newest entry's hash,
    * with brokenAt set (and no hash) if the chain does not verify.
-   * Kept somewhere the database's writers can't change (a separate file, a
+   * Kept somewhere anyone who can change the database can't reach (a separate file, a
    * ticket, a signed message), it lets verifyAgainstAnchor catch what verify
    * alone cannot: someone who rewrites every entry and recomputes every hash.
    */
