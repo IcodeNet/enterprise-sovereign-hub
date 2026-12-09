@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import { eventKeys } from "../model/event-keys";
 import { configuredLangfuseLinks, type LangfuseLinks } from "../model/langfuse-link";
 import styles from "../page.module.css";
@@ -79,7 +79,7 @@ export function ObservabilityPane({
     }));
 
     try {
-      const response = await fetch(apiUrl(ROUTES.trace(traceId)), {
+      const response = await fetch(ROUTES.trace(traceId), {
         headers: authHeaders(token, { Accept: "application/json" }),
       });
       const body = (await response.json()) as { trace?: unknown; error?: string };

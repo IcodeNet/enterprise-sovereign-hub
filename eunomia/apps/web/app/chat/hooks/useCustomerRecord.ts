@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import type { CustomerRecord } from "../model/customer-record";
 
 export type CustomerRecordState = {
@@ -29,7 +29,7 @@ export function useCustomerRecord(
     if (!enabled || !token) return;
     let cancelled = false;
     setState((current) => ({ ...current, loading: true, error: null }));
-    fetch(apiUrl(ROUTES.devCustomerRecord), { headers: authHeaders(token) })
+    fetch(ROUTES.devCustomerRecord, { headers: authHeaders(token) })
       .then(async (response) => {
         if (!response.ok)
           throw new Error(`The customer record could not be read (HTTP ${response.status}).`);

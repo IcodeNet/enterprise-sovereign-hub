@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import { rowPayload, type RowChoicesView } from "../model/scenario-player";
 import styles from "../page.module.css";
 
@@ -34,7 +34,7 @@ export function RowFromTurn({ token, traceId, addedBy, note }: Props) {
   async function load(again = false) {
     if (sets && !again) return;
     try {
-      const response = await fetch(apiUrl(ROUTES.devRows), { headers: authHeaders(token) });
+      const response = await fetch(ROUTES.devRows, { headers: authHeaders(token) });
       const listed = response.ok
         ? ((await response.json()) as { sets: RowChoicesView[] })
         : { sets: [] };
@@ -52,7 +52,7 @@ export function RowFromTurn({ token, traceId, addedBy, note }: Props) {
 
   async function add() {
     if (!set) return;
-    const response = await fetch(apiUrl(ROUTES.devRows), {
+    const response = await fetch(ROUTES.devRows, {
       method: "POST",
       headers: json(token),
       body: JSON.stringify(rowPayload({ traceId, set, split, recordTool, passage, note, addedBy })),
@@ -69,7 +69,7 @@ export function RowFromTurn({ token, traceId, addedBy, note }: Props) {
   }
 
   async function activate(id: string) {
-    const response = await fetch(apiUrl(`${ROUTES.devRows}/activate`), {
+    const response = await fetch(ROUTES.devRowsActivate, {
       method: "POST",
       headers: json(token),
       body: JSON.stringify({ file, id }),

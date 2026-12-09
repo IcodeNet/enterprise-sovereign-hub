@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import {
   errorAnalysisLine,
   VERDICT_LABEL,
@@ -36,7 +36,7 @@ export function ErrorAnalysis({ token, person }: Props) {
   const [choice, setChoice] = useState<Record<string, string>>({});
 
   async function load() {
-    const response = await fetch(apiUrl(ROUTES.devErrorAnalysis), {
+    const response = await fetch(ROUTES.devErrorAnalysis, {
       headers: authHeaders(token),
     }).catch(() => null);
     if (response?.ok) setView((await response.json()) as ErrorAnalysisView);
@@ -45,7 +45,7 @@ export function ErrorAnalysis({ token, person }: Props) {
 
   async function makeKind() {
     if (!name.trim()) return;
-    const response = await fetch(apiUrl(ROUTES.devFailureKinds), {
+    const response = await fetch(ROUTES.devFailureKinds, {
       method: "POST",
       headers: json(token),
       body: JSON.stringify({
@@ -67,7 +67,7 @@ export function ErrorAnalysis({ token, person }: Props) {
   }
 
   async function assign(note: FailureNoteView, kind: string | null) {
-    const response = await fetch(apiUrl(`${ROUTES.devFailureKinds}/assign`), {
+    const response = await fetch(ROUTES.devFailureKindsAssign, {
       method: "POST",
       headers: json(token),
       body: JSON.stringify({ labelId: note.labelId, kind }),

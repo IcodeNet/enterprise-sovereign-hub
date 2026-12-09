@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import type { InstallationPanelView } from "../model/installation-panel";
 
 export type DevInstallationState = {
@@ -21,7 +21,7 @@ export function useDevInstallation(token: string, enabled: boolean): DevInstalla
     if (!enabled || !token) return;
     let cancelled = false;
     setState((current) => ({ ...current, loading: true, error: null }));
-    fetch(apiUrl(ROUTES.devInstallation), { headers: authHeaders(token) })
+    fetch(ROUTES.devInstallation, { headers: authHeaders(token) })
       .then(async (response) => {
         if (!response.ok)
           throw new Error(`The installation could not be read (HTTP ${response.status}).`);

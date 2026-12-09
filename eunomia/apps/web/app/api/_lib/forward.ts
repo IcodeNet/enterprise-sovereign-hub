@@ -14,6 +14,8 @@ const MIN_UPSTREAM_TIMEOUT_MS = 100;
 const MAX_UPSTREAM_TIMEOUT_MS = 30_000;
 /** Largest request body passed on: 8 KiB. Goals, votes and write confirmations are a few hundred bytes. */
 export const DEFAULT_MAX_BODY_BYTES = 8 * 1024;
+/** Largest body for the developer tools that carry free text (labels, eval rows): 32 KiB. A 2,000-character note can take up to 8,000 bytes, and a row can hold ten passages as well. */
+export const DEV_BODY_BYTES = 32 * 1024;
 
 /** The only request headers passed to the API; everything else the browser sent is dropped. */
 const FORWARDED_REQUEST_HEADERS = ["authorization", "content-type", "idempotency-key"] as const;
@@ -73,6 +75,12 @@ export type ForwardOptions = {
   label: string;
   /** Largest body to pass on, in bytes; defaults to 8 KiB. */
   maxBodyBytes?: number;
+  /**
+   * How long to wait for the API, in milliseconds. Leave it out for the usual
+   * wait (10 s by default). Only a route whose work is known to take longer,
+   * and says why next to its value, should set it.
+   */
+  timeoutMs?: number;
 };
 
 /**
@@ -114,7 +122,13 @@ export async function forwardToApi(request: Request, options: ForwardOptions): P
 
   const upstreamUrl = new URL(options.upstreamPath, resolveApiBaseUrl());
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), resolveUpstreamTimeoutMs());
+  // The browser cancelling (closing the page, pressing stop) stops the API call too.
+  const stopWhenBrowserLeaves = () => controller.abort();
+  request.signal?.addEventListener("abort", stopWhenBrowserLeaves, { once: true });
+  const timer = setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? resolveUpstreamTimeoutMs(),
+  );
   try {
     const upstream = await fetch(upstreamUrl, {
       method,
@@ -134,6 +148,7 @@ export async function forwardToApi(request: Request, options: ForwardOptions): P
       headers: responseHeaders,
     });
   } catch {
+    request.signal?.removeEventListener("abort", stopWhenBrowserLeaves);
     return NextResponse.json(
       { error: `${options.label} upstream unavailable.`, upstreamUnavailable: true },
       { status: 502 },
