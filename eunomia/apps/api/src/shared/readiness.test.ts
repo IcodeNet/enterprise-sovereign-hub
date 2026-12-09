@@ -101,12 +101,14 @@ test("database unreachable: /ready fails on the database stores, though their un
           assert.equal(ready.statusCode, 503);
           assert.equal(body.ready, false);
           for (const store of ["auditStore", "approvalStore", "traceStore"]) {
-            assert.match(
-              body.checks[store] ?? "",
-              /^unavailable/,
-              `${store}: ${body.checks[store]}`,
+            // Generic on purpose: /ready is public, so no host, port or database name.
+            assert.equal(
+              body.checks[store],
+              "unavailable: database not reachable or table not ready",
+              store,
             );
           }
+          assert.doesNotMatch(JSON.stringify(body.checks), /127\.0\.0\.1|ECONNREFUSED|eunomia@/);
           assert.equal((await app.inject({ method: "GET", url: "/health" })).statusCode, 200);
         } finally {
           await app.close();
@@ -148,3 +150,31 @@ test(
     });
   },
 );
+
+test("a database store check is reused for 30 seconds, so polling cannot pile onto the database", async () => {
+  const { databaseStoreCheck } = await import("../server.js");
+  let queries = 0;
+  let now = 0;
+  const pool = {
+    query: async () => {
+      queries += 1;
+      return { rows: [] };
+    },
+  } as unknown as Parameters<typeof databaseStoreCheck>[0];
+  const warnings: object[] = [];
+  const check = databaseStoreCheck(
+    pool,
+    { ready: async () => undefined },
+    "traces",
+    { warn: (details) => warnings.push(details) },
+    () => now,
+  );
+  assert.equal(await check(), "ok (database)");
+  now = 29_000;
+  assert.equal(await check(), "ok (database)");
+  assert.equal(queries, 1);
+  now = 30_000;
+  await check();
+  assert.equal(queries, 2);
+  assert.deepEqual(warnings, []);
+});

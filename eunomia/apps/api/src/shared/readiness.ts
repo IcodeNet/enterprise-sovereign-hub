@@ -49,13 +49,20 @@ export async function readiness(
   /** A real read of the account data through its tool (schema-checked); no customer data, no cost. */
   accountData: () => Promise<string> = async () => "ok (in-process)",
 ) {
+  // All at once, so a slow store adds its wait once, not once per store.
+  const [auditStore, approvalStore, traceStore, accountDataResult] = await Promise.all([
+    check(stores.auditStore),
+    check(stores.approvalStore),
+    check(stores.traceStore),
+    accountData(),
+  ]);
   const checks: Record<string, string> = {
-    auditStore: await check(stores.auditStore),
-    approvalStore: await check(stores.approvalStore),
-    traceStore: await check(stores.traceStore),
+    auditStore,
+    approvalStore,
+    traceStore,
     // Loaded at start-up: the server refuses to start without a token map.
     identity: "ok",
-    accountData: await accountData(),
+    accountData: accountDataResult,
   };
   const ready = Object.values(checks).every((value) => value.startsWith("ok"));
   return { ready, checks };

@@ -415,6 +415,45 @@ function registerRoutes(
 }
 
 /**
+ * Readiness for a store kept in Postgres: its table exists (the store's own
+ * ready(), an idempotent "create table if not exists" run at most once) and a
+ * bounded read of that table answers. The read only selects; the pool's time
+ * limits (3 s to connect, 5 s per statement, 6 s client wait) stop it hanging
+ * on a slow database. /ready is public, so its answer stays generic and the
+ * database's own error (host, port, role, database name) goes to the log
+ * only. A result is reused for 30 seconds, as the dependency probes are, so
+ * frequent load-balancer polls never pile onto a slow database or take the
+ * pool's few connections from real turns.
+ */
+const DATABASE_STORE_CHECK_CACHE_MS = 30_000;
+
+export function databaseStoreCheck(
+  pool: pg.Pool,
+  store: { ready(): Promise<void> },
+  table: "policy_audit" | "approvals" | "traces",
+  log: { warn(details: object, message: string): void },
+  now: () => number = Date.now,
+): () => Promise<string> {
+  let last: { at: number; result: Promise<string> } | null = null;
+  const run = async () => {
+    try {
+      await store.ready();
+      await pool.query(`select 1 from ${table} limit 1`);
+      return "ok (database)";
+    } catch (error) {
+      log.warn({ err: error, table }, "readiness: database store unavailable");
+      return "unavailable: database not reachable or table not ready";
+    }
+  };
+  return () => {
+    if (last === null || now() - last.at >= DATABASE_STORE_CHECK_CACHE_MS) {
+      last = { at: now(), result: run() };
+    }
+    return last.result;
+  };
+}
+
+/**
  * Goals in Postgres when EUNOMIA_DATABASE_URL is set (decision 0001): the
  * table is created on start, and the pool closes with the server. Without
  * it, goals are kept in memory and lost on restart: fine for tests, said
@@ -425,28 +464,6 @@ function registerRoutes(
  * every store that lives there (goals, conversations), closed with the
  * server. Null without the setting.
  */
-/**
- * Readiness for a store kept in Postgres: its table exists (prepare is the
- * store's own idempotent "create table if not exists", run at most once) and
- * a bounded read of that table answers. The read only selects; the pool's
- * time limits stop it hanging on a slow database.
- */
-function databaseStoreCheck(
-  pool: pg.Pool,
-  store: { ready(): Promise<void> },
-  table: "policy_audit" | "approvals" | "traces",
-): () => Promise<string> {
-  return async () => {
-    try {
-      await store.ready();
-      await pool.query(`select 1 from ${table} limit 1`);
-      return "ok (database)";
-    } catch (error) {
-      return `unavailable: ${error instanceof Error ? error.message : "database read failed"}`;
-    }
-  };
-}
-
 function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
   const url = process.env.EUNOMIA_DATABASE_URL;
   if (!url) return null;
@@ -873,21 +890,25 @@ export function buildApp(options: BuildAppOptions = {}) {
         : { status: "ok" };
     },
   });
+  // Each store checked where it lives: its Postgres table, or its file.
+  const auditStoreCheck =
+    pool && policyAuditStore
+      ? databaseStoreCheck(pool, policyAuditStore, "policy_audit", app.log)
+      : policyAuditPath;
+  const approvalStoreCheck =
+    pool && approvalRepository
+      ? databaseStoreCheck(pool, approvalRepository, "approvals", app.log)
+      : approvalStorePath;
+  const traceStoreCheck =
+    pool && traceRepository
+      ? databaseStoreCheck(pool, traceRepository, "traces", app.log)
+      : traceStorePath;
   app.get("/ready", async (_request, reply) => {
     const result = await readiness(
       {
-        auditStore:
-          pool && policyAuditStore
-            ? databaseStoreCheck(pool, policyAuditStore, "policy_audit")
-            : policyAuditPath,
-        approvalStore:
-          pool && approvalRepository
-            ? databaseStoreCheck(pool, approvalRepository, "approvals")
-            : approvalStorePath,
-        traceStore:
-          pool && traceRepository
-            ? databaseStoreCheck(pool, traceRepository, "traces")
-            : traceStorePath,
+        auditStore: auditStoreCheck,
+        approvalStore: approvalStoreCheck,
+        traceStore: traceStoreCheck,
       },
       async () => {
         try {
