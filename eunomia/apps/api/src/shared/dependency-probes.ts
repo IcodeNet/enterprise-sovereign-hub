@@ -52,6 +52,8 @@ export class DependencyProbes {
   public constructor(
     private readonly probes: Record<string, Probe>,
     private readonly now: () => number = Date.now,
+    /** Where a probe's real error goes (the server log), since the answer stays generic. */
+    private readonly onError: (name: string, error: unknown) => void = () => undefined,
   ) {}
 
   public async check(): Promise<Record<string, ProbeResult>> {
@@ -61,13 +63,9 @@ export class DependencyProbes {
         try {
           return [name, await probe()] as const;
         } catch (error) {
-          return [
-            name,
-            {
-              status: "degraded" as const,
-              detail: error instanceof Error ? error.message : "failed",
-            },
-          ] as const;
+          // /ready is public, so a probe's own error text (which can name hosts) is never shown.
+          this.onError(name, error);
+          return [name, { status: "degraded" as const, detail: "probe failed" }] as const;
         }
       }),
     );
