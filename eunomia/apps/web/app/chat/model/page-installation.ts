@@ -1,4 +1,3 @@
-import { ROUTES } from "./api";
 import type { PlatformLogo } from "./platform-logo";
 import type { ThemeView } from "./theme";
 
@@ -9,6 +8,9 @@ export type PageInstallation = {
   /** Null: the installation uses the built-in mark. */
   logo?: PlatformLogo | null;
 };
+
+/** The API's own address for the installation. The web server reads it directly while rendering; the browser goes through `ROUTES.installation` (`/api/installation`). */
+const UPSTREAM_INSTALLATION_PATH = "/v1/installation";
 
 /** The page waits this long at most; after that it renders and the browser reads the theme itself. */
 const PAGE_READ_TIMEOUT_MS = 1_000;
@@ -25,7 +27,7 @@ export async function readPageInstallation(
 ): Promise<PageInstallation | null> {
   const base = env.EUNOMIA_API_URL ?? env.NEXT_PUBLIC_EUNOMIA_API_URL ?? "http://localhost:8787";
   try {
-    const response = await fetchImpl(`${base}${ROUTES.installation}`, {
+    const response = await fetchImpl(`${base}${UPSTREAM_INSTALLATION_PATH}`, {
       cache: "no-store",
       signal: AbortSignal.timeout(PAGE_READ_TIMEOUT_MS),
     });
