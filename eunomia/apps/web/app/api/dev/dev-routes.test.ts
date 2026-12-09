@@ -16,6 +16,7 @@ import { GET as experimentGet } from "./experiments/[id]/route";
 import { POST as runsPost } from "./experiments/[id]/runs/route";
 import { POST as runTurnsPost } from "./experiments/[id]/runs/[runId]/turns/route";
 import { POST as runSetsPost } from "./experiments/[id]/runs/[runId]/sets/route";
+import { POST as feedbackPost } from "../feedback/route";
 
 /** Plan 0003, step 1c: the developer tools go through the web server's own routes, one fixed upstream path each. */
 
@@ -207,7 +208,7 @@ test("only playing a scored dataset waits longer than the usual 10 seconds", asy
     call("experiments/e/runs/r/sets", "POST", "{}"),
     params({ id: "e", runId: "r" }),
   );
-  assert.deepEqual(waits, [10_000, 600_000]);
+  assert.deepEqual(waits, [10_000, 290_000]);
 });
 
 test("a long note or row is passed on, an oversized one gets 413", async () => {
@@ -218,7 +219,11 @@ test("a long note or row is passed on, an oversized one gets 413", async () => {
   assert.equal(seen.length, 2);
   const huge = JSON.stringify({ note: "x".repeat(40 * 1024) });
   assert.equal((await labelsPost(call("labels", "POST", huge))).status, 413);
-  // The usual routes keep the smaller 8 KiB limit.
+  // Starting an experiment takes the same larger limit (its "testing" note can
+  // be 2,000 characters); a 10 KiB body passes, a 40 KiB one does not.
   const mid = JSON.stringify({ note: "x".repeat(10 * 1024) });
-  assert.equal((await experimentsPost(call("experiments", "POST", mid))).status, 413);
+  assert.equal((await experimentsPost(call("experiments", "POST", mid))).status, 200);
+  assert.equal((await experimentsPost(call("experiments", "POST", huge))).status, 413);
+  // The usual routes keep the smaller 8 KiB limit.
+  assert.equal((await feedbackPost(call("feedback", "POST", mid))).status, 413);
 });

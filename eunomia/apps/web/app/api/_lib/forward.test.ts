@@ -180,3 +180,20 @@ test("the timeout setting is honoured only between 0.1 s and 30 s", () => {
   assert.equal(resolveUpstreamTimeoutMs({ EUNOMIA_WEB_UPSTREAM_TIMEOUT_MS: "5" }), 10_000);
   assert.equal(resolveUpstreamTimeoutMs({ EUNOMIA_WEB_UPSTREAM_TIMEOUT_MS: "abc" }), 10_000);
 });
+
+test("the browser cancelling stops the API call at once, not when the timer runs out", async () => {
+  let upstreamStopped = false;
+  globalThis.fetch = ((_input: URL | RequestInfo, init?: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => {
+        upstreamStopped = true;
+        reject(new Error("aborted"));
+      });
+    })) as typeof fetch;
+  const browser = new AbortController();
+  const pending = goalGet(call("goal", { signal: browser.signal }));
+  browser.abort();
+  const response = await pending;
+  assert.equal(upstreamStopped, true);
+  assert.equal(response.status, 502);
+});

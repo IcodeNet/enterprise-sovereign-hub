@@ -122,6 +122,9 @@ export async function forwardToApi(request: Request, options: ForwardOptions): P
 
   const upstreamUrl = new URL(options.upstreamPath, resolveApiBaseUrl());
   const controller = new AbortController();
+  // The browser cancelling (closing the page, pressing stop) stops the API call too.
+  const stopWhenBrowserLeaves = () => controller.abort();
+  request.signal?.addEventListener("abort", stopWhenBrowserLeaves, { once: true });
   const timer = setTimeout(
     () => controller.abort(),
     options.timeoutMs ?? resolveUpstreamTimeoutMs(),
@@ -145,6 +148,7 @@ export async function forwardToApi(request: Request, options: ForwardOptions): P
       headers: responseHeaders,
     });
   } catch {
+    request.signal?.removeEventListener("abort", stopWhenBrowserLeaves);
     return NextResponse.json(
       { error: `${options.label} upstream unavailable.`, upstreamUnavailable: true },
       { status: 502 },
