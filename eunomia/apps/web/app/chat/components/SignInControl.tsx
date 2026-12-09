@@ -6,7 +6,7 @@ import {
 } from "../model/sign-in";
 import styles from "../page.module.css";
 
-/** The header's sign-in control: a "Sign in" link when signed out, the person's id and a "Sign out" button when signed in. Nothing when sign-in is off. */
+/** The header's sign-in control: a "Sign in" link when signed out, "Signed in as" with the person's name (the id only in a tooltip) and a "Sign out" button when signed in. Nothing when sign-in is off. */
 export function SignInControl({ view }: { view: SignInView }) {
   if (view.kind === "off") return null;
   if (view.kind === "signed-in") {
