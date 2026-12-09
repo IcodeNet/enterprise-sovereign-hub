@@ -1180,17 +1180,29 @@ test("the Scenario Player plays a question and a series, and marks each turn", a
  * are recorded to it as a run, and "Run again" plays the same questions as a
  * new run, compared with the last. Customer 003, so other tests' threads stay apart.
  */
-test("an experiment records a played question and runs it again, compared", async ({ page }) => {
+/**
+ * The development server builds each server route the first time it is asked
+ * for. This test is the first to use the experiment routes (start a run, add
+ * a turn, read the experiment back), so its first play can take longer than
+ * Playwright's usual 5-second wait for text. Allow 20 seconds there.
+ */
+const FIRST_PLAY_MS = 20_000;
+
+test("an experiment records a played question and runs it again, compared", async ({
+  page,
+}, testInfo) => {
+  // Experiment ids are the date plus the name, so a retry needs a name of its own.
+  const experimentName = `e2e limit check ${testInfo.retry}`;
   await page.goto("/chat");
   await setBearerToken(page, "demo-customer-003");
   await page.getByTestId("scenario-player-button").click();
   const player = page.getByTestId("scenario-player");
   const lab = player.getByTestId("scenario-experiment");
   await lab.getByText("Start an experiment").click();
-  await lab.getByTestId("scenario-experiment-name").fill("e2e limit check");
+  await lab.getByTestId("scenario-experiment-name").fill(experimentName);
   await lab.getByTestId("scenario-experiment-start").click();
   await expect(lab.getByTestId("scenario-experiment-note")).toHaveText(
-    "Recording to: e2e limit check",
+    `Recording to: ${experimentName}`,
   );
 
   await player.getByTestId("scenario-set").selectOption("fscs-grounding.jsonl");
@@ -1201,7 +1213,9 @@ test("an experiment records a played question and runs it again, compared", asyn
     /^Written for .+; you are signed in as .+\. Its figures are .+'s\./,
   );
   await item.getByRole("button", { name: "Play" }).click();
-  await expect(lab.getByTestId("scenario-experiment-note")).toHaveText(/^1 run\. /);
+  await expect(lab.getByTestId("scenario-experiment-note")).toHaveText(/^1 run\. /, {
+    timeout: FIRST_PLAY_MS,
+  });
 
   // Step 8: labelling the recorded turn makes it the run's expected value.
   const label = item.getByTestId("scenario-label");
