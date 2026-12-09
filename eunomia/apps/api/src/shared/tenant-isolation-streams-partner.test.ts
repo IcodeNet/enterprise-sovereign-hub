@@ -13,10 +13,10 @@
  * 2. The partner API (/public/v1). A partner system names the customer with
  *    `customer_id`, and the routes check ownership themselves. Writes are
  *    covered in writes/public-writes.test.ts. Here: a conversation id already in
- *    use by one customer cannot be taken over by naming another, the other
- *    customer cannot be named on an existing conversation's message or
- *    assignee routes (a body naming another customer is refused), a partner chat turn's trace is readable only by its own
- *    customer, and its events reach only that customer's stream.
+ *    use by one customer cannot be taken over by naming another. On an
+ *    existing conversation's message or assignee route, a body naming another
+ *    customer is refused. A partner chat turn's trace is readable only by its
+ *    own customer, and its events reach only that customer's stream.
  *
  * Everything runs offline (the rule-based classifier, a fictional savings
  * platform on loopback): no paid model is called.
@@ -144,6 +144,16 @@ test("the realtime stream carries a customer's own events and never another cust
           "002's own turn on 002's stream",
         );
 
+        // And 001 once more: 001's stream receives events in order, so once this
+        // turn has arrived, anything 002's turn leaked to 001 would be here too.
+        const third = await chatAs(h, TOKEN_001, "show my balance");
+        assert.equal(third.statusCode, 200, third.body);
+        const trace001Again = (third.json() as { traceId: string }).traceId;
+        await stream001.waitFor(
+          (e) => e.type === "turn_received" && e.traceId === trace001Again,
+          "001's second turn on 001's stream",
+        );
+
         assert.ok(stream002.events.length > 1, "002 saw only its own events, not nothing at all");
         for (const e of stream002.events) {
           assert.equal(e.customerId, ID_002, `002's stream carried ${JSON.stringify(e)}`);
@@ -203,7 +213,7 @@ test("a partner conversation belongs to its customer: another customer cannot ta
     assert.equal(stillMine.customer_id, ID_001, "the failed takeover changed the owner");
 
     // A customer_id is not accepted on the routes that act on an existing conversation (the
-    // conversation already knows its customer), so a message, assignment or finish cannot
+    // conversation already knows its customer), so a message or assignment cannot
     // be redirected to another customer; the body is refused as invalid and nothing changes.
     for (const [method, url, payload] of [
       ["POST", "/conversations/conv-001/messages", { id: "m-x", body: "hi", customer_id: ID_002 }],
@@ -244,7 +254,8 @@ test("a partner chat turn for one customer sends events to that customer's strea
       await withStream(h, TOKEN_002, async (stream002) => {
         await stream001.waitFor((e) => e.type === "connected", "001 connected");
         await stream002.waitFor((e) => e.type === "connected", "002 connected");
-        await call("POST", "/conversations", { id: "c-1", customer_id: ID_001, channel: "api" });
+        const c1 = { id: "c-1", customer_id: ID_001, channel: "api" };
+        assert.equal((await call("POST", "/conversations", c1)).statusCode, 201);
         const answered = await call("POST", "/conversations/c-1/messages", {
           id: "m-1",
           body: "show my balance",
@@ -254,8 +265,10 @@ test("a partner chat turn for one customer sends events to that customer's strea
         await stream001.waitFor((e) => e.traceId === traceId, "the partner turn on 001's stream");
 
         // 002 then acts for itself; once that shows, a leak of 001's turn would have shown too.
-        await call("POST", "/conversations", { id: "c-2", customer_id: ID_002, channel: "api" });
-        await call("POST", "/conversations/c-2/messages", { id: "m-2", body: "show my balance" });
+        const c2 = { id: "c-2", customer_id: ID_002, channel: "api" };
+        assert.equal((await call("POST", "/conversations", c2)).statusCode, 201);
+        const m2 = { id: "m-2", body: "show my balance" };
+        assert.equal((await call("POST", "/conversations/c-2/messages", m2)).statusCode, 200);
         await stream002.waitFor((e) => e.type === "turn_received", "002's own partner turn");
         for (const e of stream002.events) {
           assert.equal(e.customerId, ID_002, `002's stream carried ${JSON.stringify(e)}`);
