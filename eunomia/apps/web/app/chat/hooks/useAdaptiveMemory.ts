@@ -7,7 +7,7 @@ import {
   updateAdaptiveMemoryFromReply,
 } from "../model/adaptive-memory";
 import { promptsForThread } from "../model/adaptive-prompts";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import type { ChatApiResponse } from "../model/types";
 
 /**
@@ -21,7 +21,7 @@ export function useAdaptiveMemory(token: string) {
   const refreshChallengeState = useCallback(async (authToken: string) => {
     if (!authToken) return;
     try {
-      const response = await fetch(apiUrl(ROUTES.challenges), { headers: authHeaders(authToken) });
+      const response = await fetch(ROUTES.challenges, { headers: authHeaders(authToken) });
       if (!response.ok) return;
       const body = (await response.json()) as { items?: Array<{ status?: string }> };
       const hasOpenChallenge = (body.items ?? []).some(

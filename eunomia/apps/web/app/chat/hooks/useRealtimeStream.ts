@@ -1,5 +1,5 @@
 import { type MutableRefObject, useEffect, useState } from "react";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import { nextRetryDelayMs, sleep } from "../model/retry";
 import { parseSseEvent } from "../model/sse";
 import type { RealtimeEvent, StreamStatus } from "../model/types";
@@ -27,7 +27,7 @@ export function useRealtimeStream(token: string, currentTokenRef: MutableRefObje
       let attempts = 0;
       while (!controller.signal.aborted) {
         try {
-          const response = await fetch(apiUrl(ROUTES.realtimeStream), {
+          const response = await fetch(ROUTES.realtimeStream, {
             headers: authHeaders(token, { Accept: "text/event-stream" }),
             signal: controller.signal,
           });

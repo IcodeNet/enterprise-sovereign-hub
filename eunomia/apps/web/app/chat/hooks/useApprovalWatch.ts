@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { APPROVAL_POLL_MS, apiUrl, authHeaders, ROUTES } from "../model/api";
+import { APPROVAL_POLL_MS, authHeaders, ROUTES } from "../model/api";
 import { approvalSettled, type ApprovalView } from "../model/approval-outcome";
 
 /**
@@ -28,7 +28,7 @@ export function useApprovalWatch(
 
     const check = async () => {
       try {
-        const response = await fetch(apiUrl(ROUTES.approval(approvalId)), {
+        const response = await fetch(ROUTES.approval(approvalId), {
           headers: authHeaders(token),
         });
 

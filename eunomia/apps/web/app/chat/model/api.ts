@@ -1,10 +1,11 @@
 /**
- * The one place that knows where the Eunomia API lives and how to talk to it.
- * Components and hooks call these helpers instead of building URLs and
- * Authorization headers by hand.
+ * The one place that names the web server's own routes (`/api/...`) and builds
+ * the Authorization header. The browser never calls the Eunomia API's own
+ * address: every call goes through a route under `app/api`, which passes it on
+ * (docs/decisions/0003-web-sign-in-through-the-provider.md, step 1).
+ * Components and hooks use these helpers instead of building URLs and headers
+ * by hand.
  */
-
-export const apiBaseUrl = process.env.NEXT_PUBLIC_EUNOMIA_API_URL ?? "http://localhost:8787";
 
 export const defaultToken =
   process.env.NEXT_PUBLIC_EUNOMIA_BEARER_TOKEN ??
@@ -30,26 +31,30 @@ export const ROUTES = {
   goal: "/api/goal",
   feedback: "/api/feedback",
   writeConfirm: (writeId: string) => `/api/writes/${encodeURIComponent(writeId)}/confirm`,
-  devQuestions: "/v1/dev/questions",
-  devCustomerRecord: "/v1/dev/customer-record",
-  devInstallation: "/v1/dev/installation",
-  devLabels: "/v1/dev/labels",
-  devExperiments: "/v1/dev/experiments",
-  devReadiness: "/v1/dev/readiness",
-  devScoredSets: "/v1/dev/scored-sets",
-  devRows: "/v1/dev/rows",
-  devErrorAnalysis: "/v1/dev/error-analysis",
-  devFailureKinds: "/v1/dev/failure-kinds",
+  devQuestions: "/api/dev/questions",
+  devCustomerRecord: "/api/dev/customer-record",
+  devInstallation: "/api/dev/installation",
+  devLabels: "/api/dev/labels",
+  devExperiments: "/api/dev/experiments",
+  devReadiness: "/api/dev/readiness",
+  devScoredSets: "/api/dev/scored-sets",
+  devRows: "/api/dev/rows",
+  devRowsActivate: "/api/dev/rows/activate",
+  devFailureKindsAssign: "/api/dev/failure-kinds/assign",
+  devErrorAnalysis: "/api/dev/error-analysis",
+  devFailureKinds: "/api/dev/failure-kinds",
+  /** One experiment, and the runs under it. Ids are encoded so they cannot change the path. */
+  devExperiment: (experimentId: string) =>
+    `/api/dev/experiments/${encodeURIComponent(experimentId)}`,
+  devRuns: (experimentId: string) =>
+    `/api/dev/experiments/${encodeURIComponent(experimentId)}/runs`,
+  devRunTurns: (experimentId: string, runId: string) =>
+    `/api/dev/experiments/${encodeURIComponent(experimentId)}/runs/${encodeURIComponent(runId)}/turns`,
+  devRunSets: (experimentId: string, runId: string) =>
+    `/api/dev/experiments/${encodeURIComponent(experimentId)}/runs/${encodeURIComponent(runId)}/sets`,
   installation: "/api/installation",
   profiles: "/api/profiles",
 } as const;
-
-export function apiUrl(path: string): string {
-  if (path.startsWith("/api/")) {
-    return path;
-  }
-  return `${apiBaseUrl}${path}`;
-}
 
 export function authHeaders(token: string, extra: Record<string, string> = {}) {
   return { Authorization: `Bearer ${token}`, ...extra };

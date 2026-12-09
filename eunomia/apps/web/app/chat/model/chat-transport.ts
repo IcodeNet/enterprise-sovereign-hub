@@ -1,4 +1,4 @@
-import { apiUrl, authHeaders, ROUTES } from "./api";
+import { authHeaders, ROUTES } from "./api";
 import type { ModelChoice } from "./model-mode";
 import type { ChatApiResponse, GivenConsent, RiskProfile } from "./types";
 
@@ -39,7 +39,7 @@ export async function postChat(
   extras: ChatExtras = {},
   fetchImpl: typeof fetch = fetch,
 ): Promise<ChatTransportResult> {
-  const response = await fetchImpl(apiUrl(ROUTES.chat), {
+  const response = await fetchImpl(ROUTES.chat, {
     method: "POST",
     headers: authHeaders(token, {
       "Content-Type": "application/json",

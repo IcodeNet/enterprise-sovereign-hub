@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SentTurn } from "../hooks/useChatTurns";
 import { useExperiments } from "../hooks/useExperiments";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import { useQuestionLibrary } from "../hooks/useQuestionLibrary";
 import {
   asCustomer,
@@ -98,7 +98,7 @@ export function ScenarioPlayer({
   useEffect(() => {
     if (!open || !token) return;
     let cancelled = false;
-    fetch(apiUrl(ROUTES.devReadiness), { headers: authHeaders(token) })
+    fetch(ROUTES.devReadiness, { headers: authHeaders(token) })
       .then(async (response) => (response.ok ? ((await response.json()) as ReadinessView) : null))
       .then((view) => {
         if (!cancelled) setReadiness(view ? readinessLine(view) : null);

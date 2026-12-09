@@ -22,3 +22,26 @@ test("goal, models, profiles, installation, feedback and write confirmation use 
     "the id is encoded so it cannot change the path",
   );
 });
+
+/**
+ * Plan 0003, step 1c: the developer tools go through `/api/dev/...` too, so no
+ * route in ROUTES points at the API's own address any more.
+ */
+test("every route, the developer tools included, is a /api/ path", () => {
+  const ids = ["exp-1", "run-1"] as const;
+  const all = Object.values(ROUTES).map((route) =>
+    typeof route === "function" ? route(ids[0], ids[1]) : route,
+  );
+  for (const path of all) assert.ok(path.startsWith("/api/"), path);
+  assert.ok(ROUTES.devQuestions.startsWith("/api/dev/"));
+});
+
+test("developer-tool routes built from ids encode them", () => {
+  assert.equal(ROUTES.devExperiment("exp-1"), "/api/dev/experiments/exp-1");
+  assert.equal(ROUTES.devRuns("exp-1"), "/api/dev/experiments/exp-1/runs");
+  assert.equal(ROUTES.devRunTurns("exp-1", "run-1"), "/api/dev/experiments/exp-1/runs/run-1/turns");
+  assert.equal(ROUTES.devRunSets("exp-1", "run-1"), "/api/dev/experiments/exp-1/runs/run-1/sets");
+  assert.equal(ROUTES.devRuns("a/b"), "/api/dev/experiments/a%2Fb/runs");
+  assert.equal(ROUTES.devRowsActivate, "/api/dev/rows/activate");
+  assert.equal(ROUTES.devFailureKindsAssign, "/api/dev/failure-kinds/assign");
+});

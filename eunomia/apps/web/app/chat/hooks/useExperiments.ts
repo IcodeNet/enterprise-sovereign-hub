@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import type {
   ComparisonView,
   ExperimentView,
@@ -14,7 +14,7 @@ import type {
 const json = (token: string) => authHeaders(token, { "Content-Type": "application/json" });
 
 async function call<T>(token: string, path: string, body?: object): Promise<T> {
-  const response = await fetch(apiUrl(path), {
+  const response = await fetch(path, {
     method: body ? "POST" : "GET",
     headers: body ? json(token) : authHeaders(token),
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -61,11 +61,7 @@ export function useExperiments(token: string, enabled: boolean) {
 
   const startRun = useCallback(
     (experimentId: string, replays?: string) =>
-      call<RunView>(
-        token,
-        `${ROUTES.devExperiments}/${experimentId}/runs`,
-        replays ? { replays } : {},
-      ),
+      call<RunView>(token, ROUTES.devRuns(experimentId), replays ? { replays } : {}),
     [token],
   );
 
@@ -74,12 +70,7 @@ export function useExperiments(token: string, enabled: boolean) {
       experimentId: string,
       runId: string,
       turn: { traceId: string; set?: string; scenarioId?: string; turnIndex: number },
-    ) =>
-      call<{ attached: boolean }>(
-        token,
-        `${ROUTES.devExperiments}/${experimentId}/runs/${runId}/turns`,
-        turn,
-      ),
+    ) => call<{ attached: boolean }>(token, ROUTES.devRunTurns(experimentId, runId), turn),
     [token],
   );
 
@@ -92,7 +83,7 @@ export function useExperiments(token: string, enabled: boolean) {
         progress?: ProgressView[];
         expected?: RunExpectedView[];
         labelComparisons?: LabelComparisonView[];
-      }>(token, `${ROUTES.devExperiments}/${experimentId}`),
+      }>(token, ROUTES.devExperiment(experimentId)),
     [token],
   );
 
@@ -112,7 +103,7 @@ export function useExperiments(token: string, enabled: boolean) {
     ) =>
       call<{ splits: ProgressView["splits"]; signInRefused: string[]; guards: GuardPlayView[] }>(
         token,
-        `${ROUTES.devExperiments}/${experimentId}/runs/${runId}/sets`,
+        ROUTES.devRunSets(experimentId, runId),
         { file, mode: how.mode, tries: how.tries, guards: how.guards },
       ),
     [token],
