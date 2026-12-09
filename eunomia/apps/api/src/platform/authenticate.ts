@@ -1,9 +1,9 @@
-import { markSignInCheck } from "../auth/sign-in-check.js";
 /**
  * Signing in a platform's server. Fails closed: an unknown, revoked or expired
  * key is 401, the wrong scope 403, and a key store that cannot answer 503,
  * never let through. The secret itself is never logged.
  */
+import { markSignInCheck } from "../auth/sign-in-check.js";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { CustomerRateLimiter } from "../shared/rate-limit.js";
 import { sendPublicError } from "./errors.js";

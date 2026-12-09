@@ -5,19 +5,20 @@
  * step does something else (an idempotency check, a rate limit) can't pass
  * as signed in (E02, enterprise authentication, issue #3).
  *
- * Symbol.for gives one shared key even if this module were loaded twice.
+ * The mark is membership of a set private to this module, so nothing outside
+ * it can add a function without calling markSignInCheck. A wrapped or bound
+ * copy of a marked function is not marked: the guard then refuses the route,
+ * which is the safe way to fail.
  */
-const SIGN_IN_CHECK = Symbol.for("eunomia.signInCheck");
+const signInChecks = new WeakSet<object>();
 
 /** Marks a sign-in check and returns the same function. */
 export function markSignInCheck<T extends (...args: never[]) => unknown>(check: T): T {
-  Object.defineProperty(check, SIGN_IN_CHECK, { value: true });
+  signInChecks.add(check);
   return check;
 }
 
+/** True when the value is a function marked with markSignInCheck. */
 export function isSignInCheck(value: unknown): boolean {
-  return (
-    typeof value === "function" &&
-    (value as unknown as Record<symbol, unknown>)[SIGN_IN_CHECK] === true
-  );
+  return typeof value === "function" && signInChecks.has(value);
 }

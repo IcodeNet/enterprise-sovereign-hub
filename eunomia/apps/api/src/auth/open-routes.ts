@@ -60,7 +60,7 @@ export function guardRouteSignIn(app: FastifyInstance): void {
       if (key in OPEN_ROUTES) continue;
       if (hasSignInCheck(route.preHandler)) continue;
       throw new Error(
-        `${key} has no sign-in check: add a sign-in check (authenticateRequest, or a platform-key check) as a preHandler, or list it in OPEN_ROUTES (apps/api/src/auth/open-routes.ts) with the reason it is open`,
+        `${key} has no sign-in check: add a sign-in check (authenticateRequest for bearer tokens, or platformAuthenticator for platform keys) as a preHandler, or list it in OPEN_ROUTES (apps/api/src/auth/open-routes.ts) with the reason it is open`,
       );
     }
   });
