@@ -91,6 +91,7 @@ async function checkIsolation(h: Harness): Promise<void> {
 
   // --- 001 can read and use every one of them ------------------------------
   const ownTrace = await as(OWNER, "GET", `/v1/traces/${traceId}`);
+  // The token demo-customer-001 signs in as customer id "customer-001" (auth/demo-tokens.ts).
   assert.equal(json<{ trace: { customerId: string } }>(ownTrace).trace.customerId, "customer-001");
   assert.equal((await as(OWNER, "GET", `/v1/challenges/${challengeId}`)).statusCode, 200);
   const ownList = await as(OWNER, "GET", "/v1/challenges");
@@ -111,11 +112,25 @@ async function checkIsolation(h: Harness): Promise<void> {
   // A trace and a write read as missing (404): its existence is not theirs to learn.
   assert.equal((await as(OTHER, "GET", `/v1/traces/${traceId}`)).statusCode, 404);
   assert.equal((await as(OTHER, "GET", `/v1/writes/${writeId}`)).statusCode, 404);
-  const press = { accountId: "acc-2001" }; // the notice account, as on 001's card
+  // acc-2001 is the demo notice-savings account the write request was offered for.
+  const press = { accountId: "acc-2001" };
   assert.equal((await as(OTHER, "POST", `/v1/writes/${writeId}/confirm`, press)).statusCode, 404);
   // A challenge and an approval are found, then refused (403 forbidden).
   assert.equal((await as(OTHER, "GET", `/v1/challenges/${challengeId}`)).statusCode, 403);
   assert.equal((await as(OTHER, "GET", `/v1/approvals/${approvalId}`)).statusCode, 403);
+  // Deciding an approval or a challenge is for reviewers only, never for a customer.
+  const decision = { decision: "approved" };
+  assert.equal(
+    (await as(OTHER, "POST", `/v1/approvals/${approvalId}/decision`, decision)).statusCode,
+    403,
+  );
+  const status = { status: "resolved" };
+  assert.equal(
+    (await as(OTHER, "PATCH", `/v1/challenges/${challengeId}/status`, status)).statusCode,
+    403,
+  );
+  // Withdrawing "my goal" as 002 touches only 002's (empty) goal.
+  await as(OTHER, "DELETE", "/v1/goal");
   // 002's own lists and goal are empty, not 001's.
   assert.deepEqual(json<{ items: unknown[] }>(await as(OTHER, "GET", "/v1/challenges")).items, []);
   assert.deepEqual(json(await as(OTHER, "GET", "/v1/goal")), { goal: null, history: [] });
@@ -144,6 +159,13 @@ async function checkIsolation(h: Harness): Promise<void> {
     [1],
     "002 appended nothing to 001's conversation",
   );
+  assert.equal(
+    json<{ goal: { targetDate: string } | null }>(await as(OWNER, "GET", "/v1/goal")).goal
+      ?.targetDate,
+    GOAL.targetDate,
+    "002 withdrawing their goal left 001's in place",
+  );
+  assert.equal((await as(OWNER, "GET", `/v1/approvals/${approvalId}`)).statusCode, 200);
   assert.equal((await as(OWNER, "GET", `/v1/writes/${writeId}`)).statusCode, 200);
   assert.equal((await as(OWNER, "POST", `/v1/writes/${writeId}/confirm`, press)).statusCode, 200);
 }
@@ -161,12 +183,12 @@ test(
     // A schema of its own, so the real tables are never touched.
     const schema = `isolation_test_${randomUUID().replaceAll("-", "")}`;
     const admin = new pg.Pool({ connectionString: databaseUrl });
-    await admin.query(`create schema ${schema}`);
     const url = new URL(databaseUrl ?? "");
     url.searchParams.set("options", `-c search_path=${schema}`);
     const saved = process.env.EUNOMIA_DATABASE_URL;
-    process.env.EUNOMIA_DATABASE_URL = url.toString();
     try {
+      await admin.query(`create schema ${schema}`);
+      process.env.EUNOMIA_DATABASE_URL = url.toString();
       // With no file paths given, every store falls back to the database.
       const noFiles = {
         approvalStorePath: undefined,
@@ -177,9 +199,16 @@ test(
         writeStorePath: undefined,
       };
       await withHarness(checkIsolation, { app: noFiles });
+      // Proof the records really went to this schema's tables, not to files.
+      const kept = await admin.query<{ traces: number; goals: number }>(
+        `select (select count(*)::int from ${schema}.traces) as traces,
+                (select count(*)::int from ${schema}.customer_goals) as goals`,
+      );
+      assert.ok(kept.rows[0]!.traces >= 2 && kept.rows[0]!.goals >= 1, JSON.stringify(kept.rows));
     } finally {
-      process.env.EUNOMIA_DATABASE_URL = saved;
-      await admin.query(`drop schema ${schema} cascade`);
+      if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+      else process.env.EUNOMIA_DATABASE_URL = saved;
+      await admin.query(`drop schema if exists ${schema} cascade`);
       await admin.end();
     }
   },
