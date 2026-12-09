@@ -182,7 +182,14 @@ export function identityResolverFromEnv(env: NodeJS.ProcessEnv = process.env): {
   resolver: IdentityResolver;
 } {
   const oidc = oidcSettingsFromEnv(env);
-  if (oidc !== null) return { method: "oidc", resolver: createOidcIdentityResolver(oidc) };
+  if (oidc !== null) {
+    if ((env.EUNOMIA_AUTH_TOKENS_JSON ?? env.EUNOMIA_DEMO_TOKENS ?? "").trim() !== "") {
+      console.warn(
+        "[eunomia-auth] Organisation sign-in (OIDC) is configured, so the token list in EUNOMIA_AUTH_TOKENS_JSON / EUNOMIA_DEMO_TOKENS is ignored",
+      );
+    }
+    return { method: "oidc", resolver: createOidcIdentityResolver(oidc) };
+  }
   const tokenMap = loadTokenMap(env);
   assertNoPublishedDemoTokensInProduction(tokenMap, env);
   return { method: "token list", resolver: createTokenMapIdentityResolver(tokenMap) };

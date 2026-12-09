@@ -50,6 +50,17 @@ test("in production, the published demo tokens stop start-up unless allowed on p
   assert.equal((await showcase.resolver.resolve("demo-customer-001"))?.customerId, "customer-001");
 });
 
+test("in production, the legacy EUNOMIA_DEMO_TOKENS setting is checked the same way", () => {
+  assert.throws(
+    () =>
+      identityResolverFromEnv({
+        NODE_ENV: "production",
+        EUNOMIA_DEMO_TOKENS: DEMO_AUTH_TOKENS_JSON,
+      }),
+    /demo token\(s\) published in this repository/,
+  );
+});
+
 test("in production, a list of private tokens still works", async () => {
   const chosen = identityResolverFromEnv({
     NODE_ENV: "production",
