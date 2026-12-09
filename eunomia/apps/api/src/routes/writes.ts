@@ -8,6 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authenticateRequest } from "../auth/auth.js";
 import type { WriteService } from "../writes/service.js";
+import { allowedOrRefused } from "../auth/permissions.js";
 
 const Params = z.object({ writeId: z.string().uuid() });
 const ConfirmBody = z.object({
@@ -21,9 +22,7 @@ export function registerWriteRoutes(app: FastifyInstance, writes: WriteService):
     "/v1/writes/:writeId/confirm",
     { preHandler: authenticateRequest },
     async (request, reply) => {
-      if (request.user.role !== "customer") {
-        return reply.status(403).send({ error: "only the customer can confirm their own request" });
-      }
+      if (!allowedOrRefused(request, reply, "write.confirm")) return reply;
       const params = Params.safeParse(request.params);
       const body = ConfirmBody.safeParse(request.body);
       if (!params.success || !body.success)
