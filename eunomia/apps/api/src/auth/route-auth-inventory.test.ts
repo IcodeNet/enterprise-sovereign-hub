@@ -21,36 +21,53 @@ import { withTempDir } from "../shared/test-temp-dir.js";
  * Adding a route here is a security decision: say why in the comment.
  */
 const OPEN_ROUTES: Record<string, string> = {
-  "GET /health": "liveness probe for the container platform; says only that the process is up",
-  "GET /ready": "readiness probe for the container platform; no customer data",
+  "GET /health":
+    "the container platform asks it whether the process is up (a liveness probe); answers only that",
+  "GET /ready":
+    "the container platform asks it whether the server can take traffic (a readiness probe); no customer data",
   "GET /v1/installation": "branding and settings the web app shows before sign-in",
   "POST /v1/alerts/langfuse":
-    "webhook from Langfuse (the tracing service); checks its HMAC signature in the handler",
+    "webhook from Langfuse (the tracing service); checks its HMAC signature (a code made from the message and a shared secret) in the handler",
   "POST /v1/inbound/:channel":
     "messages from a chat channel; checks channel id, signature and timestamp in the handler",
 };
 
-/** Methods Fastify adds on its own: HEAD mirrors GET, OPTIONS answers browsers' CORS checks. */
-const AUTOMATIC_METHODS = new Set(["HEAD", "OPTIONS"]);
+/**
+ * The exact number of routes the server serves with these options. A new
+ * route changes it on purpose: check that the route is protected (or listed
+ * above), then update the number. A route that disappears shows up here too.
+ */
+const EXPECTED_ROUTE_COUNT = 48;
 
 /**
  * Turns Fastify's printed route tree into "METHOD /full/path" entries. Each
  * line is one path segment; its indent (4 characters a level) says which
- * line above it continues.
+ * line above it continues. A line it cannot read fails loudly, so a change
+ * in Fastify's output can never make routes drop out of the check unseen.
+ *
+ * Fastify adds two kinds of route itself, and only those are left out: HEAD
+ * on a path that also has GET (it mirrors the GET), and OPTIONS on the
+ * catch-all path "*" (it answers browsers' CORS checks). A HEAD or OPTIONS
+ * route written by hand anywhere else is checked like any other.
  */
 function routesFromTree(tree: string): string[] {
   const stack: string[] = [];
   const routes: string[] = [];
-  for (const line of tree.split("\n")) {
-    const match = /^([│ ]*)[├└]── (\S+)(?: \(([^)]+)\))?$/.exec(line.replace(/\s+$/, ""));
-    if (!match) continue;
+  for (const raw of tree.split("\n")) {
+    const line = raw.replace(/\s+$/, "");
+    if (line === "") continue;
+    const match = /^([│ ]*)[├└]── (\S+)(?: \(([^)]+)\))?$/.exec(line);
+    if (!match) throw new Error(`cannot read this line of the route tree: ${JSON.stringify(line)}`);
     const depth = match[1].length / 4;
     stack.length = depth;
     stack.push(match[2]);
     if (match[3] === undefined) continue;
     const path = stack.join("");
-    for (const method of match[3].split(", ")) {
-      if (!AUTOMATIC_METHODS.has(method)) routes.push(`${method} ${path}`);
+    const methods = match[3].split(", ");
+    for (const method of methods) {
+      if (method === "HEAD" && methods.includes("GET")) continue;
+      if (method === "OPTIONS" && path === "*") continue;
+      routes.push(`${method} ${path}`);
     }
   }
   return routes;
@@ -78,11 +95,12 @@ test("every route refuses a request with no credentials, except the listed open 
     });
     try {
       await app.ready();
-      const routes = routesFromTree(app.printRoutes({ commonPrefix: false })).filter(
-        (route) => route !== "* undefined",
+      const routes = routesFromTree(app.printRoutes({ commonPrefix: false }));
+      assert.equal(
+        routes.length,
+        EXPECTED_ROUTE_COUNT,
+        `the server serves ${routes.length} routes, not ${EXPECTED_ROUTE_COUNT}: check any new route is protected, then update EXPECTED_ROUTE_COUNT`,
       );
-      // A floor, so a parsing slip that finds no routes cannot pass as "all refused".
-      assert.ok(routes.length >= 40, `expected at least 40 routes, found ${routes.length}`);
 
       const open: string[] = [];
       for (const route of routes) {
@@ -94,7 +112,14 @@ test("every route refuses a request with no credentials, except the listed open 
           url: concrete(path),
           ...(hasBody ? { payload: {}, headers: { "content-type": "application/json" } } : {}),
         });
-        if (response.statusCode !== 401) open.push(`${route} answered ${response.statusCode}`);
+        if (response.statusCode === 400) {
+          // Fastify checks a body against its schema before the preHandler runs.
+          open.push(
+            `${route} answered 400 before checking who is calling (a body schema runs first; check sign-in in onRequest for this route)`,
+          );
+        } else if (response.statusCode !== 401) {
+          open.push(`${route} answered ${response.statusCode}`);
+        }
       }
       assert.deepEqual(
         open,
@@ -115,7 +140,7 @@ test("every route refuses a request with no credentials, except the listed open 
   });
 });
 
-test("the route tree parser reads nested paths and skips automatic methods", () => {
+test("the route tree parser reads nested paths and skips only the routes Fastify adds itself", () => {
   const tree = [
     "├── /health (GET, HEAD)",
     "├── /v1/dev/experiments (GET, HEAD, POST)",
@@ -123,6 +148,8 @@ test("the route tree parser reads nested paths and skips automatic methods", () 
     "│       └── /runs (POST)",
     "│           ├── /:runId/sets (POST)",
     "│           └── /:runId/turns (POST)",
+    "├── /v1/head-only (HEAD)",
+    "├── /v1/preflight (OPTIONS)",
     "└── * (OPTIONS)",
   ].join("\n");
   assert.deepEqual(routesFromTree(tree), [
@@ -133,5 +160,14 @@ test("the route tree parser reads nested paths and skips automatic methods", () 
     "POST /v1/dev/experiments/:id/runs",
     "POST /v1/dev/experiments/:id/runs/:runId/sets",
     "POST /v1/dev/experiments/:id/runs/:runId/turns",
+    "HEAD /v1/head-only",
+    "OPTIONS /v1/preflight",
   ]);
+});
+
+test("the route tree parser fails on a line it cannot read", () => {
+  assert.throws(
+    () => routesFromTree("├── /health (GET, HEAD)\n├─ /changed-shape (GET)"),
+    /cannot read this line of the route tree/,
+  );
 });
