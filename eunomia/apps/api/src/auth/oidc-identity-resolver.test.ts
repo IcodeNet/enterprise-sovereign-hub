@@ -10,16 +10,13 @@ import {
 
 const ISSUER = "https://login.example-bank.test/tenant-a";
 const AUDIENCE = "eunomia-api";
-const settings: OidcSettings = {
-  issuer: ISSUER,
-  audience: AUDIENCE,
-  jwksUrl: `${ISSUER}/keys`,
-  customerClaim: "sub",
-  rolesClaim: "roles",
-  reviewerRole: "eunomia.reviewer",
-  algorithms: ["RS256", "ES256"],
-  clockToleranceSeconds: 30,
-};
+// Built through the real settings reader, so the defaults (allowed signature
+// kinds, claim names, clock allowance) are the ones the service will use.
+const settings: OidcSettings = oidcSettingsFromEnv({
+  EUNOMIA_OIDC_ISSUER: ISSUER,
+  EUNOMIA_OIDC_AUDIENCE: AUDIENCE,
+  EUNOMIA_OIDC_JWKS_URL: `${ISSUER}/keys`,
+})!;
 
 /** The provider's signing key, and a stranger's key that is not published. */
 const provider = await generateKeyPair("RS256");
@@ -71,11 +68,21 @@ test("expired, wrong-issuer, wrong-audience, unknown-key and unsigned tokens are
   const unsigned = [
     Buffer.from(JSON.stringify({ alg: "none" })).toString("base64url"),
     Buffer.from(
+      // exp 4102444800 is 1 January 2100, in seconds since 1970: not expired.
       JSON.stringify({ sub: "customer-001", iss: ISSUER, aud: AUDIENCE, exp: 4102444800 }),
     ).toString("base64url"),
     "",
   ].join(".");
+  // Signed with a shared secret (HS256), not the provider's key pair: not on
+  // the allowed list, so refused even before any key is looked at.
+  const sharedSecret = await new SignJWT({ sub: "customer-001" })
+    .setProtectedHeader({ alg: "HS256", kid: "key-1" })
+    .setIssuer(ISSUER)
+    .setAudience(AUDIENCE)
+    .setExpirationTime("5m")
+    .sign(new TextEncoder().encode("a-shared-secret-of-at-least-32-bytes!"));
   for (const [name, bad] of Object.entries({
+    sharedSecret,
     expired,
     wrongIssuer,
     wrongAudience,
@@ -85,6 +92,11 @@ test("expired, wrong-issuer, wrong-audience, unknown-key and unsigned tokens are
   })) {
     assert.equal(await resolver.resolve(bad), null, name);
   }
+});
+
+test("a token that expired within the 30-second clock allowance is still accepted", async () => {
+  const justExpired = await token({}, { expires: Math.floor(Date.now() / 1000) - 10 });
+  assert.equal((await resolver.resolve(justExpired))?.customerId, "customer-001");
 });
 
 test("a token without a customer id, or without an expiry, is refused", async () => {
@@ -123,6 +135,17 @@ test("settings come from the environment; half a configuration is an error", () 
   assert.deepEqual(
     [full?.customerClaim, full?.rolesClaim, full?.reviewerRole],
     ["sub", "roles", "bank.reviewer"],
+  );
+  // Only the two provider signature kinds; never "none" or a shared secret.
+  assert.deepEqual(full?.algorithms, ["RS256", "ES256"]);
+  assert.throws(
+    () =>
+      oidcSettingsFromEnv({
+        EUNOMIA_OIDC_ISSUER: ISSUER,
+        EUNOMIA_OIDC_AUDIENCE: AUDIENCE,
+        EUNOMIA_OIDC_JWKS_URL: "not a url",
+      }),
+    /not a valid web address/,
   );
   assert.throws(
     () => oidcSettingsFromEnv({ EUNOMIA_OIDC_ISSUER: ISSUER }),

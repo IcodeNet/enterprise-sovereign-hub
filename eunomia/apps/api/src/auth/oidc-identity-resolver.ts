@@ -56,6 +56,8 @@ const REJECTED_TOKEN_ERRORS = [
   errors.JWSInvalid,
   errors.JWSSignatureVerificationFailed,
   errors.JOSEAlgNotAllowed,
+  // Mostly a token naming something unsupported; very rarely a provider key
+  // jose can't import, which would also show as 401 rather than 503.
   errors.JOSENotSupported,
   errors.JWKSNoMatchingKey,
   errors.JWKSMultipleMatchingKeys,
@@ -76,6 +78,9 @@ export function oidcSettingsFromEnv(env: NodeJS.ProcessEnv = process.env): OidcS
     .map(([name]) => name);
   if (missing.length > 0) {
     throw new Error(`OIDC sign-in is half configured: set ${missing.join(" and ")} as well.`);
+  }
+  if (!URL.canParse(jwksUrl)) {
+    throw new Error("EUNOMIA_OIDC_JWKS_URL is not a valid web address.");
   }
   if (!jwksUrl.startsWith("https://") && env.NODE_ENV === "production") {
     throw new Error("EUNOMIA_OIDC_JWKS_URL must use https in production.");
@@ -99,7 +104,11 @@ function roleFrom(payload: JWTPayload, settings: OidcSettings): AuthenticatedUse
 
 /**
  * Builds the resolver. `keys` replaces the remote key set in tests; in
- * service the keys are fetched from `settings.jwksUrl` and cached by jose.
+ * service jose fetches the keys from `settings.jwksUrl` (5-second timeout,
+ * no redirects followed), keeps them for 10 minutes, and refetches at most
+ * every 30 seconds when a token names a key it hasn't seen. If a refetch
+ * fails, sign-in answers 503 until the provider is reachable again; jose has
+ * no "use the last good keys" option.
  */
 export function createOidcIdentityResolver(
   settings: OidcSettings,
@@ -125,7 +134,9 @@ export function createOidcIdentityResolver(
       return {
         customerId,
         // Stable per person, not per token, so spend limits follow the person
-        // across sign-ins (spend/spend-guard.ts hashes it before use).
+        // across sign-ins (spend/spend-guard.ts hashes it before use). The
+        // customer claim must be unique per person: a shared value such as a
+        // company id would give everyone in that company one spend limit.
         tokenId: `oidc:${settings.issuer}#${customerId}`,
         role: roleFrom(payload, settings),
       };

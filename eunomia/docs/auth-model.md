@@ -76,8 +76,8 @@ What this is NOT
 - Not JWT signature verification
 
 Not present in this demo
-1) Signed JWT validation (JWKS).
-2) Token expiry and rotation.
+1) Signed JWT validation (JWKS). In progress (issue #3): `apps/api/src/auth/oidc-identity-resolver.ts` checks a provider's signed token (signature against the provider's published keys, issuer, audience, expiry; unsigned tokens refused). It is not switched on yet; the demo token list above still decides who is signed in.
+2) Token expiry and rotation (provider tokens carry an expiry, checked by the resolver above once it is switched on).
 3) Tenant and capability claims.
 4) Auth decision audit logs.
 5) Per-identity and per-channel rate limits.
