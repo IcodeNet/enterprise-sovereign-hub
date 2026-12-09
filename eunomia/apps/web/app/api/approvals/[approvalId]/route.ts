@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { resolveUpstreamAuth } from "../../_lib/upstream-auth";
 
 const UPSTREAM_APPROVAL_ROUTE_PREFIX = "/v1/approvals/";
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
@@ -56,7 +57,9 @@ export async function GET(
     `${UPSTREAM_APPROVAL_ROUTE_PREFIX}${safeApprovalId}`,
     resolveApiBaseUrl(),
   );
-  const authorization = request.headers.get("authorization");
+  const auth = resolveUpstreamAuth(request);
+  if (!auth.ok) return auth.response;
+  const authorization = auth.authorization;
   const accept = request.headers.get("accept") ?? "application/json";
 
   try {

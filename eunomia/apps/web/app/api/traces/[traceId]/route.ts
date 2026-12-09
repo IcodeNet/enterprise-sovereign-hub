@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { resolveUpstreamAuth } from "../../_lib/upstream-auth";
 
 const UPSTREAM_TRACE_ROUTE_PREFIX = "/v1/traces/";
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
@@ -54,7 +55,9 @@ export async function GET(
 
   const safeTraceId = encodeURIComponent(traceId);
   const upstreamUrl = new URL(`${UPSTREAM_TRACE_ROUTE_PREFIX}${safeTraceId}`, resolveApiBaseUrl());
-  const authorization = request.headers.get("authorization");
+  const auth = resolveUpstreamAuth(request);
+  if (!auth.ok) return auth.response;
+  const authorization = auth.authorization;
   const accept = request.headers.get("accept") ?? "application/json";
 
   try {

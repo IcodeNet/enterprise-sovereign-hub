@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { resolveUpstreamAuth } from "../_lib/upstream-auth";
 
 const UPSTREAM_CHAT_ROUTE = "/v1/chat";
 /**
@@ -83,7 +84,9 @@ async function fetchWithTimeout(url: URL, init: RequestInit, timeoutMs: number):
  */
 export async function POST(request: Request): Promise<Response> {
   const upstreamUrl = new URL(UPSTREAM_CHAT_ROUTE, resolveApiBaseUrl());
-  const authorization = request.headers.get("authorization");
+  const auth = resolveUpstreamAuth(request);
+  if (!auth.ok) return auth.response;
+  const authorization = auth.authorization;
   const contentType = request.headers.get("content-type") ?? "application/json";
   const idempotencyKey = request.headers.get("idempotency-key");
   let body: string;

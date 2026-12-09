@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { resolveUpstreamAuth } from "./upstream-auth";
 
 /**
  * Shared "pass this call on to the Eunomia API" helper for the web server's own
@@ -17,8 +18,8 @@ export const DEFAULT_MAX_BODY_BYTES = 8 * 1024;
 /** Largest body for the developer tools that carry free text (labels, eval rows): 32 KiB. A 2,000-character note can take up to 8,000 bytes, and a row can hold ten passages as well. */
 export const DEV_BODY_BYTES = 32 * 1024;
 
-/** The only request headers passed to the API; everything else the browser sent is dropped. */
-const FORWARDED_REQUEST_HEADERS = ["authorization", "content-type", "idempotency-key"] as const;
+/** The only request headers passed to the API; everything else the browser sent is dropped. The Authorization header is not copied from the browser: see resolveUpstreamAuth. */
+const FORWARDED_REQUEST_HEADERS = ["content-type", "idempotency-key"] as const;
 
 class RequestBodyTooLargeError extends Error {}
 
@@ -81,15 +82,25 @@ export type ForwardOptions = {
    * and says why next to its value, should set it.
    */
   timeoutMs?: number;
+  /**
+   * For a call the API answers without sign-in (for example branding): with
+   * sign-in on and nobody signed in, still call the API, without a token.
+   */
+  allowAnonymous?: boolean;
 };
 
 /**
  * Sends the browser's call on to the API and hands back the API's status and
- * body. The browser still supplies its own Authorization header for now; it is
- * passed on unchanged. A slow or unreachable API gives 502 with
+ * body. With sign-in off, the browser's own Authorization header (the demo
+ * token) is passed on unchanged. With sign-in on, the token comes from the
+ * session cookie and the browser's header is ignored (see resolveUpstreamAuth).
+ * A slow or unreachable API gives 502 with
  * `upstreamUnavailable: true`, like the other routes.
  */
 export async function forwardToApi(request: Request, options: ForwardOptions): Promise<Response> {
+  const auth = resolveUpstreamAuth(request, { allowAnonymous: options.allowAnonymous });
+  if (!auth.ok) return auth.response;
+
   const method = request.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD" && method !== "DELETE";
 
@@ -118,6 +129,7 @@ export async function forwardToApi(request: Request, options: ForwardOptions): P
     const value = request.headers.get(name);
     if (value) headers[name] = value;
   }
+  if (auth.authorization) headers.authorization = auth.authorization;
   if (hasBody && !headers["content-type"]) headers["content-type"] = "application/json";
 
   const upstreamUrl = new URL(options.upstreamPath, resolveApiBaseUrl());
