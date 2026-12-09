@@ -415,6 +415,27 @@ function registerRoutes(
 }
 
 /**
+ * In production the records the API keeps (approvals, traces, the policy
+ * audit log, conversations, spend counts) must live in the database. Without
+ * EUNOMIA_DATABASE_URL those stores fall back to JSON files on the server's
+ * own disk (and goals to memory): lost when a container restarts, split
+ * between copies of the server, and outside any backup, which breaks the
+ * audit log's guarantees. So production refuses to start instead. A
+ * deployment that wants files on purpose (a single-machine showcase) says so
+ * with EUNOMIA_ALLOW_FILE_STORES=on, exactly that word.
+ */
+export function assertDurableStorageForProduction(
+  env: NodeJS.ProcessEnv = process.env,
+): "not production" | "database" | "files allowed" {
+  if (env.NODE_ENV !== "production") return "not production";
+  if ((env.EUNOMIA_DATABASE_URL ?? "").trim() !== "") return "database";
+  if (env.EUNOMIA_ALLOW_FILE_STORES === "on") return "files allowed";
+  throw new Error(
+    "EUNOMIA_DATABASE_URL is not set: in production the API refuses to keep approvals, traces and the policy audit log in local files. Set EUNOMIA_DATABASE_URL to the PostgreSQL address, or set EUNOMIA_ALLOW_FILE_STORES=on to keep files on purpose.",
+  );
+}
+
+/**
  * Goals in Postgres when EUNOMIA_DATABASE_URL is set (decision 0001): the
  * table is created on start, and the pool closes with the server. Without
  * it, goals are kept in memory and lost on restart: fine for tests, said
@@ -425,26 +446,6 @@ function registerRoutes(
  * every store that lives there (goals, conversations), closed with the
  * server. Null without the setting.
  */
-/**
- * In production the records the API keeps (approvals, traces, the policy
- * audit log, conversations, spend counts) must live in the database. Without
- * EUNOMIA_DATABASE_URL every store falls back to JSON files on the server's
- * own disk: lost when a container restarts, split between replicas, and
- * outside any backup, which breaks the audit log's guarantees. So production
- * refuses to start instead. A deployment that wants files on purpose (a
- * single-machine showcase) says so with EUNOMIA_ALLOW_FILE_STORES=on.
- */
-export function assertDurableStorageForProduction(
-  env: NodeJS.ProcessEnv = process.env,
-): "not production" | "database" | "files allowed" {
-  if (env.NODE_ENV !== "production") return "not production";
-  if ((env.EUNOMIA_DATABASE_URL ?? "").trim() !== "") return "database";
-  if ((env.EUNOMIA_ALLOW_FILE_STORES ?? "").trim().toLowerCase() === "on") return "files allowed";
-  throw new Error(
-    "EUNOMIA_DATABASE_URL is not set: in production the API refuses to keep approvals, traces and the policy audit log in local files. Set EUNOMIA_DATABASE_URL to the PostgreSQL address, or set EUNOMIA_ALLOW_FILE_STORES=on to keep files on purpose.",
-  );
-}
-
 function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
   const url = process.env.EUNOMIA_DATABASE_URL;
   if (!url) return null;

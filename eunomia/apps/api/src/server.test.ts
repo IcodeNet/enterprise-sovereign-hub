@@ -310,15 +310,18 @@ test("production starts with a database address, or when file stores are allowed
     assertDurableStorageForProduction({ NODE_ENV: "production", EUNOMIA_ALLOW_FILE_STORES: "on" }),
     "files allowed",
   );
-  // Only the exact word "on" allows it: a typo must not quietly allow files.
-  assert.throws(
-    () =>
-      assertDurableStorageForProduction({
-        NODE_ENV: "production",
-        EUNOMIA_ALLOW_FILE_STORES: "yes",
-      }),
-    /EUNOMIA_DATABASE_URL is not set/,
-  );
+  // Only the exact word "on" allows it: a typo or another spelling must not quietly allow files.
+  for (const value of ["yes", "ON", " on ", "On", "true", "1"]) {
+    assert.throws(
+      () =>
+        assertDurableStorageForProduction({
+          NODE_ENV: "production",
+          EUNOMIA_ALLOW_FILE_STORES: value,
+        }),
+      /EUNOMIA_DATABASE_URL is not set/,
+      `EUNOMIA_ALLOW_FILE_STORES=${JSON.stringify(value)} must not allow files`,
+    );
+  }
 });
 
 test("outside production the database stays optional", () => {
