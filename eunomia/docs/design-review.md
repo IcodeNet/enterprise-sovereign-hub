@@ -293,7 +293,9 @@ not runtime.
   A killed intent goes to the policy's deny path with its own reason.
 - **Liveness vs readiness**: `/health` (process up) stays; `/ready` checks each
   dependency (audit store, identity, tool APIs) and fails if a fail-closed
-  one is down.
+  one is down. Each store is checked where it lives: with a database, the
+  audit log, approvals and traces by their PostgreSQL table and a bounded
+  read; without one, by their files.
 - **Graceful shutdown**: stop accepting turns, finish in-flight turns within
   the deadline, then exit. Pending approvals live in the store and survive.
 

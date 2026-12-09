@@ -415,6 +415,52 @@ function registerRoutes(
 }
 
 /**
+ * Readiness for a store kept in Postgres: its table exists (the store's own
+ * ready(), an idempotent "create table if not exists" run at most once) and a
+ * bounded read of that table answers. The read only selects; the pool's time
+ * limits (3 s to connect, 5 s per statement, 6 s client wait) stop it hanging
+ * on a slow database. /ready is public, so its answer stays generic and the
+ * database's own error (host, port, role, database name) goes to the log
+ * only. A result is reused for 30 seconds (a failure for 5), as the
+ * dependency probes are, so frequent load-balancer polls never pile onto a
+ * slow database or take the pool's few connections from real turns.
+ */
+const DATABASE_STORE_CHECK_CACHE_MS = 30_000;
+/** A failure is reused for less time, so a recovered database takes traffic again sooner. */
+const DATABASE_STORE_FAILURE_CACHE_MS = 5_000;
+
+export function databaseStoreCheck(
+  pool: pg.Pool,
+  store: { ready(): Promise<void> },
+  table: "policy_audit" | "approvals" | "traces",
+  log: { warn(details: object, message: string): void },
+  now: () => number = Date.now,
+): () => Promise<string> {
+  let last: { at: number; result: Promise<string>; failed: boolean } | null = null;
+  const run = async () => {
+    try {
+      await store.ready();
+      await pool.query(`select 1 from ${table} limit 1`);
+      return "ok (database)";
+    } catch (error) {
+      log.warn({ err: error, table }, "readiness: database store unavailable");
+      return "unavailable: database not reachable or table not ready";
+    }
+  };
+  return () => {
+    const keepFor = last?.failed ? DATABASE_STORE_FAILURE_CACHE_MS : DATABASE_STORE_CHECK_CACHE_MS;
+    if (last === null || now() - last.at >= keepFor) {
+      const entry = { at: now(), result: run(), failed: false };
+      void entry.result.then((answer) => {
+        entry.failed = !answer.startsWith("ok");
+      });
+      last = entry;
+    }
+    return last.result;
+  };
+}
+
+/**
  * In production the records the API keeps (approvals, traces, the policy
  * audit log, conversations, spend counts) must live in the database. Without
  * EUNOMIA_DATABASE_URL those stores fall back to JSON files on the server's
@@ -674,6 +720,13 @@ export function buildApp(options: BuildAppOptions = {}) {
   const executors = options.approvalExecutors ?? defaultApprovalExecutors();
   // Refuse to start if an action the policy can send to a reviewer could never run.
   assertExecutorsCover(executors);
+  // Each store is in Postgres with a database, unless a path was given (tests, e2e).
+  const traceRepository =
+    pool && !options.traceStorePath ? new PostgresTraceRepository(pool) : undefined;
+  const approvalRepository =
+    pool && !options.approvalStorePath ? new PostgresApprovalRepository(pool) : undefined;
+  const policyAuditStore =
+    pool && !options.policyAuditPath ? new PostgresPolicyAuditStore(pool) : undefined;
   const services = createServices(
     {
       approvalStorePath,
@@ -682,10 +735,10 @@ export function buildApp(options: BuildAppOptions = {}) {
       policyAuditPath,
     },
     executors,
-    pool && !options.traceStorePath ? new PostgresTraceRepository(pool) : undefined,
-    pool && !options.approvalStorePath ? new PostgresApprovalRepository(pool) : undefined,
+    traceRepository,
+    approvalRepository,
     pool && !options.challengeStorePath ? new PostgresChallengeRepository(pool) : undefined,
-    pool && !options.policyAuditPath ? new PostgresPolicyAuditStore(pool) : undefined,
+    policyAuditStore,
   );
   /**
    * Human review requests go to a Langfuse annotation queue through an outbox
@@ -871,12 +924,25 @@ export function buildApp(options: BuildAppOptions = {}) {
         : { status: "ok" };
     },
   });
+  // Each store checked where it lives: its Postgres table, or its file.
+  const auditStoreCheck =
+    pool && policyAuditStore
+      ? databaseStoreCheck(pool, policyAuditStore, "policy_audit", app.log)
+      : policyAuditPath;
+  const approvalStoreCheck =
+    pool && approvalRepository
+      ? databaseStoreCheck(pool, approvalRepository, "approvals", app.log)
+      : approvalStorePath;
+  const traceStoreCheck =
+    pool && traceRepository
+      ? databaseStoreCheck(pool, traceRepository, "traces", app.log)
+      : traceStorePath;
   app.get("/ready", async (_request, reply) => {
     const result = await readiness(
       {
-        auditStore: policyAuditPath,
-        approvalStore: approvalStorePath,
-        traceStore: traceStorePath,
+        auditStore: auditStoreCheck,
+        approvalStore: approvalStoreCheck,
+        traceStore: traceStoreCheck,
       },
       async () => {
         try {
