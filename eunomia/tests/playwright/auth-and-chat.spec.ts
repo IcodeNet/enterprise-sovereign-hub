@@ -1176,21 +1176,24 @@ test("the Scenario Player plays a question and a series, and marks each turn", a
 });
 
 /**
+ * The development server builds each server route the first time it is asked
+ * for. This test is the first to use the experiment routes added in #40 (start
+ * an experiment, start a run, add a turn, read the experiment back, save a
+ * label), so those steps can take longer than Playwright's usual 5-second wait
+ * for text. Allow 20 seconds there.
+ */
+const FIRST_PLAY_MS = 20_000;
+
+/**
  * Roadmap 15a (owner ask 2026-11-06): an experiment is started first, plays
  * are recorded to it as a run, and "Run again" plays the same questions as a
  * new run, compared with the last. Customer 003, so other tests' threads stay apart.
  */
-/**
- * The development server builds each server route the first time it is asked
- * for. This test is the first to use the experiment routes (start a run, add
- * a turn, read the experiment back), so its first play can take longer than
- * Playwright's usual 5-second wait for text. Allow 20 seconds there.
- */
-const FIRST_PLAY_MS = 20_000;
-
 test("an experiment records a played question and runs it again, compared", async ({
   page,
 }, testInfo) => {
+  // Several first-use builds in one test: give it three times the usual 30 seconds.
+  test.slow();
   // Experiment ids are the date plus the name, so a retry needs a name of its own.
   const experimentName = `e2e limit check ${testInfo.retry}`;
   await page.goto("/chat");
@@ -1224,6 +1227,7 @@ test("an experiment records a played question and runs it again, compared", asyn
   await label.getByTestId("scenario-label-save").click();
   await expect(lab.getByTestId("scenario-experiment-note")).toContainText(
     "Labels: 1 of 1 labelled (0 kept from identical replies, 1 answered fully), 0 need a label, 0 not labelled.",
+    { timeout: FIRST_PLAY_MS },
   );
 
   await lab.getByTestId("scenario-run-again").click();

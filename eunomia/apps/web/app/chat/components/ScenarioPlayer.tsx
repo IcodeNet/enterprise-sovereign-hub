@@ -184,7 +184,11 @@ export function ScenarioPlayer({
 
   async function showComparison() {
     const read = await lab.detail(experimentId).catch(() => null);
-    if (!read) return;
+    if (!read) {
+      // Say so rather than leave "Recording to …" showing as if nothing happened.
+      setExperimentNote("The run was recorded, but the experiment could not be read back.");
+      return;
+    }
     const latest = read.expected?.at(-1);
     const labels = expectedSummary(latest, read.labelComparisons?.at(-1));
     setExpectedByTrace(
