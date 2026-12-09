@@ -4,7 +4,7 @@
  * came is never read as done, and the card says pressing again is safe,
  * because the request carries the same key and can only be made once.
  */
-import { apiUrl, authHeaders } from "./api";
+import { apiUrl, authHeaders, ROUTES } from "./api";
 
 /** The card the API sends with a turn that offers a write. */
 export type WriteRequest = {
@@ -128,7 +128,7 @@ export async function confirmWrite(
   amountMinorUnits?: number,
 ): Promise<WriteOutcome> {
   try {
-    const response = await fetch(apiUrl(`/v1/writes/${encodeURIComponent(writeId)}/confirm`), {
+    const response = await fetch(apiUrl(ROUTES.writeConfirm(writeId)), {
       method: "POST",
       headers: authHeaders(token, { "content-type": "application/json" }),
       body: JSON.stringify({

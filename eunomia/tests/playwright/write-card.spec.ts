@@ -57,7 +57,7 @@ async function offerCard(page: Page, offered = card) {
 
 test("the write card sends one press, and shows the platform's answer", async ({ page }) => {
   const presses: unknown[] = [];
-  await page.route(`**/v1/writes/${WRITE_ID}/confirm`, async (route) => {
+  await page.route(`**/api/writes/${WRITE_ID}/confirm`, async (route) => {
     presses.push(route.request().postDataJSON());
     await route.fulfill({
       json: {
@@ -88,7 +88,7 @@ test("the write card sends one press, and shows the platform's answer", async ({
 
 test("no answer is never shown as done; Try again sends the same request", async ({ page }) => {
   let presses = 0;
-  await page.route(`**/v1/writes/${WRITE_ID}/confirm`, async (route) => {
+  await page.route(`**/api/writes/${WRITE_ID}/confirm`, async (route) => {
     presses += 1;
     if (presses === 1) return route.abort("connectionreset");
     return route.fulfill({
@@ -118,7 +118,7 @@ test("where the bank allows part, the amount is checked before the press, and se
   page,
 }) => {
   const presses: unknown[] = [];
-  await page.route(`**/v1/writes/${WRITE_ID}/confirm`, async (route) => {
+  await page.route(`**/api/writes/${WRITE_ID}/confirm`, async (route) => {
     presses.push(route.request().postDataJSON());
     await route.fulfill({
       json: {
@@ -165,7 +165,7 @@ test("a council's missed-bin card: the resident picks the collection, and nothin
   page,
 }) => {
   const presses: unknown[] = [];
-  await page.route(`**/v1/writes/${WRITE_ID}/confirm`, async (route) => {
+  await page.route(`**/api/writes/${WRITE_ID}/confirm`, async (route) => {
     presses.push(route.request().postDataJSON());
     await route.fulfill({
       json: {

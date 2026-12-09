@@ -46,7 +46,7 @@ eunomia/
 - `apps/web` — a Next.js chat page at `/chat` built with assistant-ui's thread
   and composer primitives. Eunomia keeps its existing API contract; no cloud
   model or API key is required.
-  - Browser calls now use same-origin adapter routes for chat/challenges/approval/trace (`/api/*`) and forward server-side to Eunomia API `/v1/*` endpoints.
+  - Browser calls now use same-origin adapter routes (`/api/*`) for chat, challenges, approval, trace, goal, models, profiles, installation, feedback and confirming a write request, and forward server-side to Eunomia API `/v1/*` endpoints. The realtime stream and the `/v1/dev` developer tools still go straight to the API (later steps of `docs/decisions/0003-web-sign-in-through-the-provider.md`).
   - The demo profile selector switches between two named mock customers, shows
     each profile's account summary, and greets the selected customer. The API
     still resolves account data from the authenticated customer token.

@@ -473,7 +473,7 @@ test("every demo profile is accepted by the API and greeted by name", async ({ p
 test("model pill defaults to offline and only offers models the API has keys for", async ({
   page,
 }) => {
-  await page.route("**/v1/models", (route) =>
+  await page.route("**/api/models", (route) =>
     route.fulfill({ json: { models: [] }, headers: { "access-control-allow-origin": "*" } }),
   );
   await page.goto("/chat");
@@ -489,7 +489,7 @@ test("model pill defaults to offline and only offers models the API has keys for
 test("choosing a live model labels the pill as live and the turn still gets a reply", async ({
   page,
 }) => {
-  await page.route("**/v1/models", (route) =>
+  await page.route("**/api/models", (route) =>
     route.fulfill({
       json: {
         models: [
@@ -966,7 +966,7 @@ test("the customer view hides every developer tool, and exiting brings them back
 test("a customer can rate a reply with thumbs up or down", async ({ page }) => {
   const votes: string[] = [];
   page.on("request", (request) => {
-    if (request.url().endsWith("/v1/feedback")) votes.push(request.postData() ?? "");
+    if (request.url().endsWith("/api/feedback")) votes.push(request.postData() ?? "");
   });
   await page.goto("/chat");
   await sendTurn(page, "what is my balance?");

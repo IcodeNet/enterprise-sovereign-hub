@@ -60,6 +60,8 @@ Status: **proposed 2026-12-09** (E02, enterprise authentication and authorisatio
    - (c) the developer tools.
 
    Tests: no browser code calls the API's address directly.
+
+   Status: 1a done in PR #TODO.
 2. Sign-in and sign-out with `openid-client`, switched on by settings (`EUNOMIA_WEB_OIDC_ISSUER`, `EUNOMIA_WEB_OIDC_CLIENT_ID`, `EUNOMIA_WEB_OIDC_CLIENT_SECRET` and the session secret, all documented in `apps/web/.env.example`):
    - a sign-in route, a callback route and the session (as decided above);
    - the `Origin` check on changes;

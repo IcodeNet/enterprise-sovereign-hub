@@ -26,8 +26,10 @@ export const ROUTES = {
   approval: (approvalId: string) => `/api/approvals/${approvalId}`,
   trace: (traceId: string) => `/api/traces/${traceId}`,
   realtimeStream: "/v1/realtime/stream",
-  models: "/v1/models",
-  goal: "/v1/goal",
+  models: "/api/models",
+  goal: "/api/goal",
+  feedback: "/api/feedback",
+  writeConfirm: (writeId: string) => `/api/writes/${encodeURIComponent(writeId)}/confirm`,
   devQuestions: "/v1/dev/questions",
   devCustomerRecord: "/v1/dev/customer-record",
   devInstallation: "/v1/dev/installation",
@@ -38,8 +40,8 @@ export const ROUTES = {
   devRows: "/v1/dev/rows",
   devErrorAnalysis: "/v1/dev/error-analysis",
   devFailureKinds: "/v1/dev/failure-kinds",
-  installation: "/v1/installation",
-  profiles: "/v1/profiles",
+  installation: "/api/installation",
+  profiles: "/api/profiles",
 } as const;
 
 export function apiUrl(path: string): string {

@@ -1,7 +1,7 @@
 import { type MutableRefObject, useCallback, useEffect, useState } from "react";
 import type { AdaptiveMemoryApi } from "./useAdaptiveMemory";
 import { withoutAsked } from "../model/adaptive-prompts";
-import { apiUrl, authHeaders } from "../model/api";
+import { apiUrl, authHeaders, ROUTES } from "../model/api";
 import { type ChatExtras, postChat } from "../model/chat-transport";
 import { failureNotice } from "../model/failure-notice";
 import { sleep } from "../model/retry";
@@ -330,7 +330,7 @@ export function useChatTurns({
         setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, ...value } : m)));
       mark({ feedback: rating, feedbackReason: reason });
       try {
-        const response = await fetch(apiUrl("/v1/feedback"), {
+        const response = await fetch(apiUrl(ROUTES.feedback), {
           method: "POST",
           headers: authHeaders(token, { "Content-Type": "application/json" }),
           body: JSON.stringify({ traceId: message.traceId, rating, ...(reason ? { reason } : {}) }),
