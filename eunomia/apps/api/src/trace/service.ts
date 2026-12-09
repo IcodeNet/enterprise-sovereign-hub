@@ -10,6 +10,7 @@ import type { TraceSink } from "./langfuse-sink.js";
 import type { LlmCall } from "../agent/llm-call.js";
 import type { AuthenticatedUser } from "../auth/auth.js";
 import { SerialQueue } from "../shared/serial-queue.js";
+import { canSeeRecord } from "../auth/permissions.js";
 
 const DEFAULT_TRACE_LATENCY_MS = 0;
 const DEFAULT_TRACE_OUTCOME = "reply_served";
@@ -117,12 +118,8 @@ export class TraceService {
   }
 
   public async getForUser(traceId: string, user: AuthenticatedUser): Promise<TraceRecord | null> {
-    const record = (await this.store.get(traceId)) ?? undefined;
-    return record === undefined || user.role === "reviewer"
-      ? (record ?? null)
-      : record.customerId === user.customerId
-        ? record
-        : null;
+    const record = await this.store.get(traceId);
+    return record && canSeeRecord(user, record.customerId) ? record : null;
   }
 }
 
