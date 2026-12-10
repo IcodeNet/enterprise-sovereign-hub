@@ -123,6 +123,13 @@ const invalid = (reply: FastifyReply) =>
 const notFound = (reply: FastifyReply) =>
   sendPublicError(reply, 404, "not_found", "No conversation with that id.");
 const idOf = (request: FastifyRequest) => (request.params as { id: string }).id;
+/**
+ * The partner of the key that signed this request. Every conversation read or
+ * change goes through it, so one partner's key can never reach another's: a
+ * conversation of another partner reads as missing (404), not as forbidden.
+ * The authenticator has always run first, so a key is present on every route here.
+ */
+const partnerOf = (request: FastifyRequest) => request.platformKey!.partnerId;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Another customer's write reads as missing: its existence is not theirs to learn.
 const noWrite = (reply: FastifyReply) =>
@@ -181,6 +188,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
       const { conversation, created } = await stores.create({
         id: parsed.data.id,
         conversationId: randomUUID(),
+        partnerId: partnerOf(request),
         customerId: parsed.data.customer_id,
         channel: parsed.data.channel,
         status: "open",
@@ -190,7 +198,13 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
         createdAt: now,
         updatedAt: now,
       });
-      if (!created && conversation.customerId !== parsed.data.customer_id) {
+      // The id is global: one already used by another partner is refused without
+      // returning anything of theirs (the id is only learned to be taken).
+      if (
+        !created &&
+        (conversation.partnerId !== partnerOf(request) ||
+          conversation.customerId !== parsed.data.customer_id)
+      ) {
         return sendPublicError(
           reply,
           409,
@@ -202,7 +216,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
     });
 
     api.get("/conversations/:id", runtime, async (request, reply) => {
-      const conversation = await stores.get(idOf(request));
+      const conversation = await stores.get(partnerOf(request), idOf(request));
       if (!conversation) return notFound(reply);
       const stored = await deps.conversations.get(conversation.conversationId);
       return {
@@ -221,12 +235,12 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
     api.put("/conversations/:id/assignee", runtime, async (request, reply) => {
       const parsed = AssignConversation.safeParse(request.body);
       if (!parsed.success) return invalid(reply);
-      const conversation = await stores.get(idOf(request));
+      const conversation = await stores.get(partnerOf(request), idOf(request));
       if (!conversation) return notFound(reply);
       if (conversation.status === "finished") {
         return sendPublicError(reply, 409, "failed_precondition", "The conversation has finished.");
       }
-      const updated = await stores.update(conversation.id, {
+      const updated = await stores.update(conversation.partnerId, conversation.id, {
         status: parsed.data.assignee_type === "person" ? "with_person" : "open",
         assigneeType: parsed.data.assignee_type,
         assigneeId: parsed.data.assignee_id ?? null,
@@ -236,10 +250,10 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
     });
 
     api.put("/conversations/:id/finish", runtime, async (request, reply) => {
-      const conversation = await stores.get(idOf(request));
+      const conversation = await stores.get(partnerOf(request), idOf(request));
       if (!conversation) return notFound(reply);
       if (conversation.status === "finished") return view(conversation);
-      const updated = await stores.update(conversation.id, {
+      const updated = await stores.update(conversation.partnerId, conversation.id, {
         status: "finished",
         assigneeType: conversation.assigneeType,
         assigneeId: conversation.assigneeId,
@@ -327,7 +341,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
     api.post("/conversations/:id/messages", runtime, async (request, reply) => {
       const parsed = AddMessage.safeParse(request.body);
       if (!parsed.success) return invalid(reply);
-      const conversation = await stores.get(idOf(request));
+      const conversation = await stores.get(partnerOf(request), idOf(request));
       if (!conversation) return notFound(reply);
       const messageId = parsed.data.id;
       const now = Date.now();
@@ -500,7 +514,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
     }
     // The agent has asked a person to take over: it stops answering this conversation.
     if (handoff) {
-      await stores.update(conversation.id, {
+      await stores.update(conversation.partnerId, conversation.id, {
         status: "with_person",
         assigneeType: "person",
         assigneeId: null,

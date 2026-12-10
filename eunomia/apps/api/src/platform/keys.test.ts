@@ -39,7 +39,12 @@ async function appWith(store: PlatformKeyStore, limiter?: CustomerRateLimiter) {
 
 test("only the hash is stored; the secret is long and appears in no log", async () => {
   const store = new MemoryPlatformKeyStore();
-  const { key, secret } = newPlatformKey({ name: "brookfield", scope: "runtime", now: NOW });
+  const { key, secret } = newPlatformKey({
+    partnerId: "test-partner",
+    name: "brookfield",
+    scope: "runtime",
+    now: NOW,
+  });
   await store.insert(key);
   assert.ok(secret.length > 40);
   assert.equal(key.secretHash, hashSecret(secret));
@@ -51,8 +56,14 @@ test("only the hash is stored; the secret is long and appears in no log", async 
 
 test("a missing, unknown, revoked or expired key is 401 in the public error shape", async () => {
   const store = new MemoryPlatformKeyStore();
-  const revoked = newPlatformKey({ name: "a", scope: "runtime", now: NOW });
+  const revoked = newPlatformKey({
+    partnerId: "test-partner",
+    name: "a",
+    scope: "runtime",
+    now: NOW,
+  });
   const expired = newPlatformKey({
+    partnerId: "test-partner",
     name: "b",
     scope: "runtime",
     now: NOW,
@@ -71,7 +82,12 @@ test("a missing, unknown, revoked or expired key is 401 in the public error shap
 
 test("a key works only for its own scope", async () => {
   const store = new MemoryPlatformKeyStore();
-  const { key, secret } = newPlatformKey({ name: "a", scope: "runtime", now: NOW });
+  const { key, secret } = newPlatformKey({
+    partnerId: "test-partner",
+    name: "a",
+    scope: "runtime",
+    now: NOW,
+  });
   await store.insert(key);
   const { call } = await appWith(store);
   const response = await call("/config", secret);
@@ -93,8 +109,13 @@ test("a key store that cannot answer refuses the request", async () => {
 
 test("a key over its limit gets 429; another key is not affected", async () => {
   const store = new MemoryPlatformKeyStore();
-  const busy = newPlatformKey({ name: "a", scope: "runtime", now: NOW });
-  const quiet = newPlatformKey({ name: "b", scope: "runtime", now: NOW });
+  const busy = newPlatformKey({ partnerId: "test-partner", name: "a", scope: "runtime", now: NOW });
+  const quiet = newPlatformKey({
+    partnerId: "test-partner",
+    name: "b",
+    scope: "runtime",
+    now: NOW,
+  });
   await store.insert(busy.key);
   await store.insert(quiet.key);
   const limiter = new CustomerRateLimiter({ maxPerWindow: 1, windowMs: 60_000 });
@@ -108,7 +129,7 @@ test("a key over its limit gets 429; another key is not affected", async () => {
 
 test("rotation gives a new secret and ends the old key after the overlap", async () => {
   const store = new MemoryPlatformKeyStore();
-  const old = newPlatformKey({ name: "a", scope: "config", now: NOW });
+  const old = newPlatformKey({ partnerId: "test-partner", name: "a", scope: "config", now: NOW });
   await store.insert(old.key);
   const now = new Date(NOW);
   const rotated = await rotateKey(store, old.key.keyId, { now, overlapHours: 24 });
@@ -128,7 +149,12 @@ test(
   async () => {
     const pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
     const store = new PostgresPlatformKeyStore(pool);
-    const { key, secret } = newPlatformKey({ name: "pg-test", scope: "runtime", now: NOW });
+    const { key, secret } = newPlatformKey({
+      partnerId: "test-partner",
+      name: "pg-test",
+      scope: "runtime",
+      now: NOW,
+    });
     try {
       await store.insert(key);
       assert.equal((await store.findByHash(hashSecret(secret)))?.keyId, key.keyId);
