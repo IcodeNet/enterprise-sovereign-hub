@@ -92,10 +92,11 @@ try {
   } else if (command === "move-legacy") {
     const partnerId = partnerArg(false);
     await store.ready();
+    // Initialise both stores before holding the only pool connection.
+    await new PostgresPublicConversationStore(pool).ready();
     const client = await pool.connect();
     try {
       await client.query("begin");
-      await new PostgresPublicConversationStore(pool).ready();
       const keys = await client.query(
         "update platform_keys set partner_id = $1 where partner_id = 'legacy'",
         [partnerId],
