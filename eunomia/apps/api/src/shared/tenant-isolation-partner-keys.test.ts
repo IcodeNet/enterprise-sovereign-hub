@@ -17,9 +17,12 @@
  * Offline: the rule-based classifier answers, no paid model is called.
  */
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import pg from "pg";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
 import {
@@ -332,6 +335,55 @@ test(
       assert.equal((await keys.find(fresh.key.keyId))?.partnerId, PARTNER_B);
       assert.ok(await conversations.get(stored!.partnerId, "old-1"), "legacy key reads old row");
       assert.equal(await conversations.get(PARTNER_B, "old-1"), null, "a new partner does not");
+    });
+  },
+);
+
+test(
+  "database mode: move-legacy migrates ownership without exhausting its single connection",
+  { skip, timeout: 30_000 },
+  async () => {
+    await withSchema(async (pool, url) => {
+      const keys = new PostgresPlatformKeyStore(pool);
+      const conversations = new PostgresPublicConversationStore(pool);
+      const now = new Date().toISOString();
+      const legacy = newPlatformKey({
+        name: "legacy",
+        scope: "runtime",
+        now,
+        partnerId: LEGACY_PARTNER_ID,
+      });
+      const other = newPlatformKey({
+        name: "other",
+        scope: "runtime",
+        now,
+        partnerId: PARTNER_B,
+      });
+      await keys.insert(legacy.key);
+      await keys.insert(other.key);
+      await conversations.create({
+        id: "legacy-move",
+        conversationId: randomUUID(),
+        partnerId: LEGACY_PARTNER_ID,
+        customerId: CUSTOMER_A,
+        channel: "web",
+        status: "open",
+        assigneeType: "agent",
+        assigneeId: null,
+        metadata: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const script = fileURLToPath(new URL("../scripts/platform-key.ts", import.meta.url));
+      await promisify(execFile)(
+        process.execPath,
+        ["--import", "tsx", script, "move-legacy", "--partner=partner-a"],
+        { env: { ...process.env, EUNOMIA_DATABASE_URL: url }, timeout: 15_000 },
+      );
+      assert.equal((await keys.find(legacy.key.keyId))?.partnerId, PARTNER_A);
+      assert.equal((await keys.find(other.key.keyId))?.partnerId, PARTNER_B);
+      assert.ok(await conversations.get(PARTNER_A, "legacy-move"));
+      assert.equal(await conversations.get(LEGACY_PARTNER_ID, "legacy-move"), null);
     });
   },
 );
