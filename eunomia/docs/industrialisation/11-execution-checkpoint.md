@@ -15,3 +15,9 @@ Full source audit, grant work-package mapping, native milestones, runtime baseli
 Inspect production store selection and auth route registration; inspect tenant scope in repositories and tool bindings; inspect eval gate prerequisites and offline operation. Record source-specific findings. Use a suitable execution environment for baseline tests. Keep research innovations reserved. Grant eligibility rules and assessment criteria must still be confirmed before submission.
 
 Baseline run and the answers on offline evaluation and route authentication: [12-e00-baseline-gates.md](12-e00-baseline-gates.md).
+
+## 2026-12-11 watchdog checkpoint
+
+Industrialisation comparison: 40 ahead / 0 behind main. Issues #3 and #9 closed; remaining #2–13 open. No recent integration movement established; worker activity not independently observable. PR #48 remains open, head [cab2deb](https://github.com/IcodeNet/enterprise-sovereign-hub/commit/cab2deb39c561798a0690b5d713b3a91de3834e0). [Actions run 48484040161](https://github.com/IcodeNet/enterprise-sovereign-hub/actions/runs/48484040161) completed successfully; job steps verified successful for typecheck, lint, format, build, PostgreSQL tests, offline eval, Playwright, .NET build/test and both container builds. PR author reports 756 PostgreSQL API tests passed; counts not independently checked against logs. This is PR-head evidence, not integrated-head acceptance. No new tests run by this watchdog.
+
+Grant evidence reconciliation committed at [07c09b8](https://github.com/IcodeNet/enterprise-sovereign-hub/commit/07c09b895bfe72af9539ab4aa348ca34cae70d24) on isolated branch e00/grant-reconciliation-20261211. No runtime changes or main merge. Next: independent PR #48 review, resolve #47 partner write isolation, complete source audit and integrated runtime baseline, reconcile grant work packages and cost model. Native milestones and grant run history remain unverified. No paid runs or expenditure authorised.
