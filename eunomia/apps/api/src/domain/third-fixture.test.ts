@@ -39,6 +39,11 @@ import { after, test } from "node:test";
 const REPO_CLIENTS_DIR = resolve(import.meta.dirname, "../../../../clients");
 
 const clientsDir = mkdtempSync(join(tmpdir(), "eunomia-third-fixture-"));
+// Cleanup is registered at once, before anything below can fail. If this
+// file fails while it loads (a copy, or the server's import), no `after()`
+// hook runs, so setUp() below removes the folder itself before rethrowing.
+const removeClientsDir = () => rmSync(clientsDir, { recursive: true, force: true });
+after(removeClientsDir);
 
 /** Copies a shipped installation under a new id and gives it a new name; returns the new id. */
 function newInstallation(from: string, id: string, platformName: string): string {
@@ -59,25 +64,36 @@ function newInstallation(from: string, id: string, platformName: string): string
   return id;
 }
 
-const COUNCIL = newInstallation("brookfield", "ashcombe", "Ashcombe Borough Council");
-const SAVINGS = newInstallation("eunomia", "harbourline", "Harbourline Savings");
+/** Makes the two installations and loads the server against them. */
+async function setUp() {
+  const council = newInstallation("brookfield", "ashcombe", "Ashcombe Borough Council");
+  const savings = newInstallation("eunomia", "harbourline", "Harbourline Savings");
 
-// Offline and in this process's own folder: no model is called, no deployment name wins.
-process.env.EUNOMIA_CLIENTS_DIR = clientsDir;
-process.env.EUNOMIA_PRIMARY_CLASSIFIER = "rule";
-for (const name of [
-  "OPENAI_API_KEY",
-  "EUNOMIA_ONLINE_MODELS",
-  "EUNOMIA_PLATFORM_NAME",
-  "EUNOMIA_ASSISTANT_NAME",
-]) {
-  delete process.env[name];
+  // Offline and in this process's own folder: no model is called, no deployment name wins.
+  process.env.EUNOMIA_CLIENTS_DIR = clientsDir;
+  process.env.EUNOMIA_PRIMARY_CLASSIFIER = "rule";
+  for (const name of [
+    "OPENAI_API_KEY",
+    "EUNOMIA_ONLINE_MODELS",
+    "EUNOMIA_PLATFORM_NAME",
+    "EUNOMIA_ASSISTANT_NAME",
+  ]) {
+    delete process.env[name];
+  }
+  process.env.EUNOMIA_INSTALLATION = council;
+  const { buildApp } = await import("../server.js");
+  const { withTempDir } = await import("../shared/test-temp-dir.js");
+  return { COUNCIL: council, SAVINGS: savings, buildApp, withTempDir };
 }
-process.env.EUNOMIA_INSTALLATION = COUNCIL;
-const { buildApp } = await import("../server.js");
-const { withTempDir } = await import("../shared/test-temp-dir.js");
 
-after(() => rmSync(clientsDir, { recursive: true, force: true }));
+let loaded: Awaited<ReturnType<typeof setUp>>;
+try {
+  loaded = await setUp();
+} catch (error) {
+  removeClientsDir();
+  throw error;
+}
+const { COUNCIL, SAVINGS, buildApp, withTempDir } = loaded;
 
 const SAVINGS_TOOLS = [
   "getAccountDetails",
