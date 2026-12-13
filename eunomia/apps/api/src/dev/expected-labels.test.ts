@@ -110,7 +110,13 @@ test("runs compare through labels: fixed, broken, and changed replies need a lab
   const base = {
     experimentId: "e",
     startedAt: "2026-11-22T10:00:00Z",
-    versions: { composePrompt: "c", classifyPrompt: "k", data: "d", release: "dev" },
+    versions: {
+      composePrompt: "c",
+      classifyPrompt: "k",
+      data: "d",
+      verifierSet: "1",
+      release: "dev",
+    },
   };
   const before: Run = {
     ...base,

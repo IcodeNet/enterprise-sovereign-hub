@@ -149,6 +149,8 @@ export type ComparisonView = {
   after: string;
   comparable: boolean;
   differences: string[];
+  /** Versions one run did not record (saved before they were added); absent from older servers. */
+  unknown?: string[];
   turns: Array<{ question: string; changed: string[] }>;
 };
 
@@ -263,9 +265,14 @@ export function comparisonSummary(comparison: ComparisonView | undefined): strin
     for (const what of turn.changed) counts.set(what, (counts.get(what) ?? 0) + 1);
   }
   const detail = [...counts.entries()].map(([what, n]) => `${what} ${n}`).join(", ");
+  const unknown = comparison.unknown ?? [];
   const versions = comparison.comparable
-    ? "Same versions."
-    : `Versions differ: ${comparison.differences.join("; ")}.`;
+    ? unknown.length > 0
+      ? `Same versions where both runs record them; unknown: ${unknown.join("; ")}.`
+      : "Same versions."
+    : `Versions differ: ${comparison.differences.join("; ")}.${
+        unknown.length > 0 ? ` Unknown: ${unknown.join("; ")}.` : ""
+      }`;
   const asked = comparison.turns.length;
   return `${asked} question${asked === 1 ? "" : "s"}, ${changed.length} changed${detail ? ` (${detail})` : ""}. ${versions}`;
 }
