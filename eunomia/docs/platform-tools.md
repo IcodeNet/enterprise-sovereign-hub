@@ -80,16 +80,21 @@ Langfuse) and hand the answer back as a tool result.
   unspecified and multicast. The socket connects to the checked address, so a
   second DNS answer cannot swap it (no time-of-check gap).
 - No redirects are followed. A 3xx is a failure.
-- Limits: connect 2 s, whole call 5 s (inside the turn's deadline), response
-  256 KB, JSON only (`content-type: application/json`). The turn's deadline
-  (20 s) reaches every platform call, the savings data reads (`listAccounts`,
-  `listProducts`) included, so a turn that runs out of time stops waiting.
+- Limits: connect 2 s, whole call 5 s, response 256 KB, JSON only
+  (`content-type: application/json`). Every platform read made during a
+  customer's turn also gets the turn's deadline (20 s): the record tools,
+  the savings data reads (`listAccounts`, `listProducts`) and the reads that
+  fill a write card. So a turn that runs out of time stops waiting on them.
+  A write sent after the customer presses Confirm is not part of a turn: it
+  keeps the 5 s limit only.
 - Each tool call as a whole (built-in tools and record tools) also has its
   own time limit of 8 s (`TOOL_TIME_LIMIT_MS` in `packages/tools/src/kit.ts`).
   It sits above the 5 s request limit, so a slow platform fails with that
   request's `timeout` first, and two tries still fit inside the 20 s turn
   deadline. A call past it fails like a platform that does not answer: the
-  read is retried once, then the turn ends as `tool_unavailable`.
+  read is retried once, then the turn ends as `tool_unavailable` (the
+  customer is told their details cannot be reached right now and that
+  nothing has changed, and may try again).
 - Built on Node's own `node:https` and `node:net` (`BlockList`): no new
   dependency.
 - For local development and tests only, one setting allows a loopback
@@ -101,12 +106,17 @@ Langfuse) and hand the answer back as a tool result.
 - Traces follow the rule every tool already follows
   (`trace/langfuse-telemetry.ts`, `trace/trace-mask.ts`): the input and the
   checked output are recorded after masking, so personal fields (address,
-  postcode, names, account numbers, tokens) are replaced and money amounts
+  postcode, names, account numbers) and credential fields (any name ending
+  in secret, token, password, API key, signature or cookie, ignoring case,
+  dashes and underscores) are replaced and money amounts
   stay readable, because a trace that hides the figures cannot show why a
   reply was wrong. Only the checked output is recorded, so a field the
   platform sent but the schema does not name never reaches a trace. Added
   for platform tools: the host (not the path), the HTTP status and the time.
-  Never the request headers (the signature) or the secret.
+  Never the request headers (the signature) or the secret. The API's logger
+  redacts the `authorization`, `cookie`, `set-cookie`, `x-api-key` and
+  `eunomia-signature` headers and credential body fields
+  (`trace/log-redaction.ts`).
 - The platform's reply is personal data under the platform's control; we are
   its processor. Erasure already removes our copies; nothing new is kept.
 

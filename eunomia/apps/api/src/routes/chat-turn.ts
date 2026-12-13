@@ -994,6 +994,7 @@ export const offerWrite: ChatTurnStep<Consented, Consented> = {
         customerId: ctx.turn.customerId,
         write: classification.write,
         traceId: ctx.turn.traceId,
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
       });
     } catch (error) {
       throw new TurnError(

@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 229,
-    "combinedSha256": "ede4eadfbf66f70eef5d974a1e8b40833b5bddf09de251ff28e15174c4472690",
+    "count": 230,
+    "combinedSha256": "9587063f64a23780fddbf69e66f543397cb10eadda5654a26ccc9430c9fc110f",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -467,7 +467,7 @@
       {
         "path": "apps/api/src/routes/chat-turn.ts",
         "kind": "code",
-        "sha256": "a784789f577a6d4fa17f6e6ba3d7c015c7fe8b90b7b8d9fb6c44ab4ff95578f6"
+        "sha256": "53abd37f201f6c68b2eb67e82f5240bcd59f5212ca379b1d30f3ddead03961b6"
       },
       {
         "path": "apps/api/src/routes/chat.ts",
@@ -602,7 +602,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "65b03ff7bc3f168299569429e2e86b2077b9f3cb211b3851fb591430a2a452b7"
+        "sha256": "00ef0de6bd641ee0a016894e44abfc90699a69acd815ecdda5eb029496c69169"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -725,6 +725,11 @@
         "sha256": "61038e1ab5faac39dd551e2604fc3128fcee5d38131c09362f7a53b94cd36d09"
       },
       {
+        "path": "apps/api/src/trace/log-redaction.ts",
+        "kind": "code",
+        "sha256": "32400bdca074f52a9ad98a06b99cc800dcfe63e9780da567c643a3453c5fe31e"
+      },
+      {
         "path": "apps/api/src/trace/postgres-trace-repository.ts",
         "kind": "code",
         "sha256": "f71e136c053d09597bf594271e64187bfe38826fb6b5cb9917e1945063434964"
@@ -752,7 +757,7 @@
       {
         "path": "apps/api/src/trace/trace-mask.ts",
         "kind": "code",
-        "sha256": "5e4c06a164d6d6d348a20fe696534569f4c52f6e451aff00443d3c1b5fdbd967"
+        "sha256": "991e55fd6c8da65ca2b002da4dbd1479b78f8fa15e281ddf655a29b2cb6d8fa5"
       },
       {
         "path": "apps/api/src/trace/turn-telemetry.ts",
@@ -797,7 +802,7 @@
       {
         "path": "apps/api/src/writes/service.ts",
         "kind": "code",
-        "sha256": "31f390fbb2f2aa9fcea1c81f86c8431ee36ed6614f42689d8b6bedf268f069af"
+        "sha256": "c497f24c726dd078d35965aef178506893f27fe8a07d4679e561e87996dd4e5d"
       },
       {
         "path": "apps/api/src/writes/store.ts",
@@ -1179,7 +1184,7 @@
       {
         "path": "packages/tools/src/kit.ts",
         "kind": "code",
-        "sha256": "d4df9cdaf2f6fcb5d07ec05a5fcc814be474810f32da3d31f8a0b0a461934c99"
+        "sha256": "54e3ab695e387f0d67aff2d3a80ba0a2c241b6f1704185a11f0218a8aeb56154"
       },
       {
         "path": "packages/tools/src/mock-store.ts",

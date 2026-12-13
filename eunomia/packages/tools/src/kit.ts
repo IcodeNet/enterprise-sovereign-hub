@@ -98,13 +98,26 @@ export class ToolTimeoutError extends Error {
   }
 }
 
-/** Runs a tool call, or fails it with ToolTimeoutError once the limit passes. */
+/**
+ * Runs a tool call, or fails it with ToolTimeoutError once the limit passes.
+ * The timer is always cleared when the call settles, even when `run` throws
+ * before it returns a promise, so no timer outlives the call.
+ */
 function withinTimeLimit<T>(tool: string, limitMs: number, run: () => Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const expired = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new ToolTimeoutError(tool, limitMs)), limitMs);
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new ToolTimeoutError(tool, limitMs)), limitMs);
+    const settle =
+      <V>(finish: (value: V) => void) =>
+      (value: V) => {
+        clearTimeout(timer);
+        finish(value);
+      };
+    try {
+      run().then(settle(resolve), settle(reject));
+    } catch (error) {
+      settle(reject)(error);
+    }
   });
-  return Promise.race([run(), expired]).finally(() => clearTimeout(timer));
 }
 
 /**

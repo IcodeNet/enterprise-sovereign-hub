@@ -11,7 +11,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import test from "node:test";
-import { eunomiaTools, getPortfolioOptimisation } from "@eunomia/tools";
+import { eunomiaTools, getPortfolioOptimisation, mockStore } from "@eunomia/tools";
 import {
   evaluateToolAuthority,
   getToolAuthorityRegistry,
@@ -21,7 +21,10 @@ import { domainPack } from "../domain/domain-pack.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 import { maskTraceData } from "../trace/trace-mask.js";
 import { OutboundError } from "./outbound.js";
+import { offerWrite } from "../routes/chat-turn.js";
 import { agentToolContext } from "../routes/turn-runner.js";
+import { WriteService } from "../writes/service.js";
+import { JsonWriteRepository } from "../writes/store.js";
 import { loadToolBindings, platformRecordSource, platformSavingsSource } from "./tool-bindings.js";
 
 const councils = domainPack("councils");
@@ -145,13 +148,13 @@ test("a platform read that fails is sent once (no retry at this layer), and its 
   assert.equal(requests, 1);
 });
 
-test("GAP (inventory PR 4): the trace mask hides token, password and authorization fields, but not secret, apiKey or a signature", () => {
+test("inventory PR 4: the trace mask hides credential fields (secret, apiKey, the signature header, cookies) as well as token, password and authorization", () => {
   /**
-   * Tool inputs carry no secrets today (the customer id comes from the
-   * sign-in; the signing secret is read from the environment inside
-   * outbound.ts and never passed to a tool), so nothing leaks now. But the
-   * mask's field list is about personal data: a future input or output with
-   * a field named like a credential would reach the trace unmasked.
+   * Was a GAP: the mask's field list was about personal data only, so a
+   * future input or output with a field named like a credential would have
+   * reached the trace unmasked. Now any field whose name ends like a
+   * credential is masked, ignoring case, dashes and underscores. Counters
+   * such as totalTokens stay readable.
    */
   const masked = maskTraceData({
     token: "t-value",
@@ -159,15 +162,29 @@ test("GAP (inventory PR 4): the trace mask hides token, password and authorizati
     authorization: "a-value",
     secret: "s-value",
     apiKey: "k-value",
+    api_key: "k2-value",
+    "X-API-KEY": "k3-value",
     "eunomia-signature": "v1=abc",
+    cookie: "c-value",
+    "set-cookie": "sc-value",
+    client_secret: "cs-value",
+    refresh_token: "rt-value",
+    nested: { AccessToken: "at-value", totalTokens: 42, idempotencyKey: "idem-1" },
   });
   assert.deepEqual(masked, {
     token: "[masked]",
     password: "[masked]",
     authorization: "[masked]",
-    secret: "s-value",
-    apiKey: "k-value",
-    "eunomia-signature": "v1=abc",
+    secret: "[masked]",
+    apiKey: "[masked]",
+    api_key: "[masked]",
+    "X-API-KEY": "[masked]",
+    "eunomia-signature": "[masked]",
+    cookie: "[masked]",
+    "set-cookie": "[masked]",
+    client_secret: "[masked]",
+    refresh_token: "[masked]",
+    nested: { AccessToken: "[masked]", totalTokens: 42, idempotencyKey: "idem-1" },
   });
 });
 
@@ -240,4 +257,65 @@ test("without a turn signal the tools' context is as before: customer and FAQ se
   assert.deepEqual(agentToolContext({ customerId: "customer-001" }, null), {
     customerId: "customer-001",
   });
+});
+
+test("inventory PR 3 (fixed): the reads that fill a write card get the turn's deadline too; nothing is sent to the platform", async () => {
+  /**
+   * The offer-write step reads the customer's data (savings: the accounts;
+   * councils: recent collections) to build a card. These are reads only: the
+   * write itself is sent later, after Confirm. The step now hands the turn's
+   * signal to the write service, which passes it to both kinds of read.
+   */
+  const deadline = new AbortController();
+  const seen: Array<AbortSignal | undefined> = [];
+  await withTempDir("eunomia-gateway-writes-", async (dir) => {
+    const service = new WriteService(new JsonWriteRepository(join(dir, "writes.json")), {
+      pack: domainPack("savings"),
+      sink: {
+        bound: () => true,
+        undoable: () => false,
+        send: async () => assert.fail("never sent"),
+      },
+      savingsFor: (_customerId, signal) => {
+        seen.push(signal);
+        return async () => mockStore;
+      },
+      readsFor: (_customerId, signal) => {
+        seen.push(signal);
+        return async () => [];
+      },
+      now: () => Date.parse("2026-11-27T10:00:00Z"),
+      newId: () => "write-1",
+    });
+    await service.offer({
+      customerId: "customer-001",
+      write: "giveNotice",
+      traceId: "trace-1",
+      signal: deadline.signal,
+    });
+  });
+  assert.deepEqual(seen, [deadline.signal, deadline.signal]);
+
+  // The step itself passes the turn's signal on to the service.
+  let offeredWith: AbortSignal | undefined;
+  await assert.rejects(
+    offerWrite.run(
+      {
+        classification: { intent: "write", write: "giveNotice" },
+        turn: { customerId: "customer-001", traceId: "trace-2" },
+        signal: deadline.signal,
+      } as never,
+      {
+        now: () => 0,
+        writes: {
+          bound: () => true,
+          offer: async (input: { signal?: AbortSignal }) => {
+            offeredWith = input.signal;
+            throw new Error("stop here");
+          },
+        },
+      } as never,
+    ),
+  );
+  assert.equal(offeredWith, deadline.signal);
 });

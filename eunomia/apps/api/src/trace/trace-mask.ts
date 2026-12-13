@@ -7,6 +7,9 @@
  * whole, whatever their value; every other string is scanned for the
  * patterns below. Money amounts, rates and product names stay readable,
  * because a trace that hides the figures cannot show why a reply was wrong.
+ *
+ * Fields named like a credential (a secret, an API key, a token, a cookie,
+ * a request signature) are replaced whole too: see isCredentialKey.
  */
 
 const MASKED = "[masked]";
@@ -36,6 +39,39 @@ const PERSONAL_FIELDS = new Set(
     "password",
   ].map(normaliseKey),
 );
+
+/**
+ * Endings that mark a field as holding a credential, compared after
+ * normaliseKey (so `apiKey`, `api_key`, `API-KEY` and `x-api-key` all end in
+ * "apikey"). An ending, not a whole name, so `client_secret`, `refresh_token`,
+ * `set-cookie` and the platform's `eunomia-signature` header are all caught.
+ * Plural counters such as `totalTokens` end in "tokens" and stay readable.
+ */
+const CREDENTIAL_ENDINGS = [
+  "secret",
+  "token",
+  "password",
+  "passphrase",
+  "authorization",
+  "apikey",
+  "privatekey",
+  "secretkey",
+  "accesskey",
+  "signature",
+  "cookie",
+  "credential",
+  "credentials",
+] as const;
+
+/** True when a field's name says it holds a credential. Case, dashes and underscores are ignored. */
+export function isCredentialKey(key: string): boolean {
+  const normalised = normaliseKey(key);
+  return CREDENTIAL_ENDINGS.some((ending) => normalised.endsWith(ending));
+}
+
+function isMaskedKey(key: string): boolean {
+  return PERSONAL_FIELDS.has(normaliseKey(key)) || isCredentialKey(key);
+}
 
 const PATTERNS: Array<[RegExp, string]> = [
   [/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]"],
@@ -71,7 +107,7 @@ export function maskTraceData(value: unknown, depth = 0): unknown {
   if (Array.isArray(value)) return value.map((item) => maskTraceData(item, depth + 1));
   const out: Record<string, unknown> = {};
   for (const [key, inner] of Object.entries(value)) {
-    out[key] = PERSONAL_FIELDS.has(normaliseKey(key)) ? MASKED : maskTraceData(inner, depth + 1);
+    out[key] = isMaskedKey(key) ? MASKED : maskTraceData(inner, depth + 1);
   }
   return out;
 }

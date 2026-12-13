@@ -25,6 +25,10 @@ const SECRET_LIKE = "sk-live-0123456789abcdef0123456789abcdef";
 /** A data source that never answers. */
 const never = () => new Promise<SavingsStore>(() => undefined);
 
+/** How many timers the process holds right now. */
+const activeTimers = () =>
+  process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
+
 /** A data source that answers at once, with the sample data. */
 const quick = async (): Promise<SavingsStore> => mockStore;
 
@@ -189,16 +193,30 @@ test("a timed-out call reaches the observer as an error, like any other failed c
   assert.deepEqual(seen, ["getAccountDetails: timeout"]);
 });
 
-test("a call that answers within the limit is unchanged, and leaves no timer behind", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+test("a call that answers within the limit, or fails, is unchanged and leaves no timer behind", async () => {
+  /**
+   * Real timers here: an 8-second timer left running after the call would
+   * show up as an extra active "Timeout" in the process.
+   */
+  const before = activeTimers();
   const viaSource = await getAccountDetails.execute(
     {},
     { customerId: "customer-001", savings: quick },
   );
   const direct = await getAccountDetails.execute({}, { customerId: "customer-001" });
   assert.deepEqual(viaSource, direct);
-  // A pending timer would fire here and reject an unhandled promise; none does.
-  t.mock.timers.tick(TOOL_TIME_LIMIT_MS * 2);
+  await assert.rejects(
+    getAccountDetails.execute(
+      {},
+      {
+        customerId: "customer-001",
+        savings: async () => {
+          throw new Error("down");
+        },
+      },
+    ),
+  );
+  assert.equal(activeTimers(), before);
 });
 
 test("a data source that throws passes its error through unchanged: the tool neither retries nor wraps it", async () => {
