@@ -99,6 +99,7 @@ import { noopTurnTelemetry, type TurnTelemetry } from "./trace/turn-telemetry.js
 import type { SpendGuard } from "./spend/spend-guard.js";
 import { DEFAULT_SPEND_LEDGER_PATH, spendGuardFromEnv } from "./spend/spend-config.js";
 import { FileTraceStore } from "./trace/store.js";
+import { withLogRedaction } from "./trace/log-redaction.js";
 import { PolicyAuditService } from "./policy-audit/service.js";
 import { JsonlPolicyAuditStore } from "./policy-audit/store.js";
 import type { PolicyAuditRecord } from "./policy-audit/contracts.js";
@@ -614,7 +615,7 @@ function conversationStoreFor(
 }
 
 export function buildApp(options: BuildAppOptions = {}) {
-  const app = Fastify({ logger: options.logger ?? true });
+  const app = Fastify({ logger: withLogRedaction(options.logger) });
   // Before any route: a route with no sign-in check, and not listed as open, stops the start.
   guardRouteSignIn(app);
   // One Postgres pool for every store that lives there, when EUNOMIA_DATABASE_URL is set.

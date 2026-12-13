@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 228,
-    "combinedSha256": "b66d76170032c4245262f7387e46bd5d6b61da0b86f8d5999fb62f7e90a078d3",
+    "count": 229,
+    "combinedSha256": "836b5fcde1ae014fdff3408a216cb593483a29d167cee92d52d1ef232eefae1e",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -602,7 +602,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "65b03ff7bc3f168299569429e2e86b2077b9f3cb211b3851fb591430a2a452b7"
+        "sha256": "00ef0de6bd641ee0a016894e44abfc90699a69acd815ecdda5eb029496c69169"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -725,6 +725,11 @@
         "sha256": "a9a97cc124c8a3cec993a0a84cbeaadaa2c0a806d4bea550dbfa4aac478929d1"
       },
       {
+        "path": "apps/api/src/trace/log-redaction.ts",
+        "kind": "code",
+        "sha256": "ae4c985ef78d253feea7a1ff45bb025f4b3ae2954188c8ad4d9a208807a27047"
+      },
+      {
         "path": "apps/api/src/trace/postgres-trace-repository.ts",
         "kind": "code",
         "sha256": "f71e136c053d09597bf594271e64187bfe38826fb6b5cb9917e1945063434964"
@@ -752,7 +757,7 @@
       {
         "path": "apps/api/src/trace/trace-mask.ts",
         "kind": "code",
-        "sha256": "5e4c06a164d6d6d348a20fe696534569f4c52f6e451aff00443d3c1b5fdbd967"
+        "sha256": "991e55fd6c8da65ca2b002da4dbd1479b78f8fa15e281ddf655a29b2cb6d8fa5"
       },
       {
         "path": "apps/api/src/trace/turn-telemetry.ts",

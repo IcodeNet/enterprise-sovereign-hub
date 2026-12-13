@@ -463,7 +463,10 @@ Langfuse's Sessions view shows whole conversations, and the environment from
 `LANGFUSE_TRACING_ENVIRONMENT` (default `dev`, or `production` when `NODE_ENV=production`).
 Personal data (email, phone, sort code, account number, postcode, NI number, and fields such as
 `fullName`) is masked inside the API before anything is exported; money figures and rates stay
-readable. The trace id is the turn's own id without dashes, so the id shown in the app opens the
+readable. Fields named like a credential (a secret, an API key such as `apiKey` or `x-api-key`, a
+token, a cookie, the platform's `eunomia-signature` request signature) are masked too, whatever
+their case. The API's own log (pino, through Fastify) has a redaction list for the same headers and
+body fields (`apps/api/src/trace/log-redaction.ts`), so they are written as `[redacted]`. The trace id is the turn's own id without dashes, so the id shown in the app opens the
 same trace.
 
 | Command | Langfuse |

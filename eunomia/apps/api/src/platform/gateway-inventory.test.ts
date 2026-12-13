@@ -144,13 +144,13 @@ test("a platform read that fails is sent once (no retry at this layer), and its 
   assert.equal(requests, 1);
 });
 
-test("GAP (inventory PR 4): the trace mask hides token, password and authorization fields, but not secret, apiKey or a signature", () => {
+test("inventory PR 4: the trace mask hides credential fields (secret, apiKey, the signature header, cookies) as well as token, password and authorization", () => {
   /**
-   * Tool inputs carry no secrets today (the customer id comes from the
-   * sign-in; the signing secret is read from the environment inside
-   * outbound.ts and never passed to a tool), so nothing leaks now. But the
-   * mask's field list is about personal data: a future input or output with
-   * a field named like a credential would reach the trace unmasked.
+   * Was a GAP: the mask's field list was about personal data only, so a
+   * future input or output with a field named like a credential would have
+   * reached the trace unmasked. Now any field whose name ends like a
+   * credential is masked, ignoring case, dashes and underscores. Counters
+   * such as totalTokens stay readable.
    */
   const masked = maskTraceData({
     token: "t-value",
@@ -158,14 +158,28 @@ test("GAP (inventory PR 4): the trace mask hides token, password and authorizati
     authorization: "a-value",
     secret: "s-value",
     apiKey: "k-value",
+    api_key: "k2-value",
+    "X-API-KEY": "k3-value",
     "eunomia-signature": "v1=abc",
+    cookie: "c-value",
+    "set-cookie": "sc-value",
+    client_secret: "cs-value",
+    refresh_token: "rt-value",
+    nested: { AccessToken: "at-value", totalTokens: 42, idempotencyKey: "idem-1" },
   });
   assert.deepEqual(masked, {
     token: "[masked]",
     password: "[masked]",
     authorization: "[masked]",
-    secret: "s-value",
-    apiKey: "k-value",
-    "eunomia-signature": "v1=abc",
+    secret: "[masked]",
+    apiKey: "[masked]",
+    api_key: "[masked]",
+    "X-API-KEY": "[masked]",
+    "eunomia-signature": "[masked]",
+    cookie: "[masked]",
+    "set-cookie": "[masked]",
+    client_secret: "[masked]",
+    refresh_token: "[masked]",
+    nested: { AccessToken: "[masked]", totalTokens: 42, idempotencyKey: "idem-1" },
   });
 });
