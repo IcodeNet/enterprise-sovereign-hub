@@ -6,9 +6,11 @@ import { PUBLIC_CONVERSATIONS_SCHEMA } from "./postgres-conversations.js";
 /**
  * One row per (partner, customer) the partner may act for (customer-grants.ts).
  *
- * The first time the table is made, and only then, the "legacy" partner is
- * allowed every customer it already has a conversation with, so an upgrade
- * locks no working installation out. Only the first time: a grant revoked
+ * The first time the table is made, and only then, every partner is allowed
+ * every customer it already has a conversation with: "legacy" (everything
+ * made before partners existed) and any partner already named (by
+ * move-legacy, or keys made with --partner before grants existed). So an
+ * upgrade locks no working partner out. Only the first time: a grant revoked
  * later must not come back on the next restart. (`to_regclass` is null while
  * a table does not exist yet; it follows the search path like the rest.) The
  * conversations' own migration runs first, in the same transaction, so their
@@ -25,8 +27,7 @@ begin
       primary key (partner_id, customer_id)
     );
     insert into partner_customers (partner_id, customer_id, granted_at)
-    select distinct 'legacy', customer_id, now() from public_conversations
-    where partner_id = 'legacy';
+    select distinct partner_id, customer_id, now() from public_conversations;
   end if;
 end $$;
 `;
@@ -90,10 +91,21 @@ export class PostgresCustomerGrantStore implements CustomerGrantStore {
 
   public async list(partnerId: string): Promise<CustomerGrant[]> {
     await this.ready();
+    // collate "C": by the bytes of the id, the same order as the memory store,
+    // whatever language the database was set up with.
     const result = await this.pool.query<GrantRow>(
-      "select * from partner_customers where partner_id = $1 order by customer_id",
+      'select * from partner_customers where partner_id = $1 order by customer_id collate "C"',
       [partnerId],
     );
     return result.rows.map(fromRow);
+  }
+
+  public async partnersOf(customerId: string): Promise<string[]> {
+    await this.ready();
+    const result = await this.pool.query<{ partner_id: string }>(
+      'select partner_id from partner_customers where customer_id = $1 order by partner_id collate "C"',
+      [customerId],
+    );
+    return result.rows.map((row) => row.partner_id);
   }
 }

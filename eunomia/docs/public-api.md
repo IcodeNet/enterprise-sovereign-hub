@@ -79,20 +79,26 @@ A `customer_id` is the platform's own name for its customer, so two partners on
 one installation could use the same ids. Without a check, partner B could start
 a conversation naming partner A's customer, and every turn would run as A's
 customer: A's customer's goal, records, rate limit, hand-offs and write cards
-(issue #49). So **a partner may only name customers it has been explicitly
+([issue #49](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/49), "partners share one customer namespace"). So **a partner may only name customers it has been explicitly
 allowed to act for. Deny by default:** a new partner can act for nobody until
 customers are granted to it.
 
 ```bash
 pnpm --filter @eunomia/api platform-key grant-customer  --partner=<partner id> --customer=<customer id>
+pnpm --filter @eunomia/api platform-key grant-customer  --partner=<partner id> --from-conversations
 pnpm --filter @eunomia/api platform-key revoke-customer --partner=<partner id> --customer=<customer id>
 pnpm --filter @eunomia/api platform-key list-customers  --partner=<partner id>
 ```
 
 `--customer` is the id exactly as the partner's server sends it in
-`customer_id` (trimmed; case is kept; 1 to 128 characters). All three require
-`--partner`, and accept `legacy` for an installation that has not named its
-partner yet. A grant belongs to the partner, so every key of that partner
+`customer_id`: used as given (never trimmed; case kept), 1 to 128 characters,
+no NUL character, the same rule the API applies to `customer_id` (a NUL is
+refused with `400 invalid_argument`; spaces at the ends are allowed and are
+part of the id, so quote such an id in the shell). `--from-conversations`
+instead of `--customer` grants every customer of the partner's own existing
+conversations in one go (it also gives back any of those revoked earlier). All
+three require `--partner`, and accept `legacy` for an installation that has
+not named its partner yet. `list-customers` lists by the bytes of the id. A grant belongs to the partner, so every key of that partner
 (rotations included) uses it. The grants are stored in the `partner_customers`
 table (one row per partner and customer).
 
@@ -105,8 +111,9 @@ partner or to nobody, so the refusal reveals neither:
 - `GET /conversations/:id`, `PUT .../assignee`, `PUT .../finish`,
   `POST .../messages` on a conversation whose customer is no longer granted
   (the grant was revoked after it started): `404`, "No conversation with that
-  id.", the same as an id never used. A revocation stops existing
-  conversations at once; granting again restores them.
+  id.", the same as an id never used. A revocation takes effect from the next
+  request (a request already past the check finishes) and stops existing
+  conversations too; granting again restores them.
 - `GET /writes/:id` and `POST /writes/:id/confirm` naming such a customer:
   `404`, "No write with that id for that customer.", the same as a write that
   does not exist.
@@ -118,29 +125,32 @@ Starting a conversation for a customer the partner _is_ allowed, under an id
 another partner already uses, still answers `409 already_exists`.
 
 **Upgrading.** The table is made the first time a server (or the key tool)
-starts with this version. Only then, the `legacy` partner is allowed every
-customer it already has a conversation with, so an installation that was
+starts with this version. Only then, every partner is allowed every customer
+it already has a conversation with: `legacy`, and any partner already named
+(by `move-legacy`, or by keys made with `--partner`). So a partner that was
 working keeps working for those customers; a grant revoked later is not given
 back on a restart. Customers that are new after the upgrade need
 `grant-customer`, also on a `legacy` installation. `move-legacy` (below) hands
-those grants to the partner it names.
+the `legacy` partner's grants to the partner it names.
 
-**Remaining limit, issue #47.** A write (`/writes/:id`) does not record which
+**Remaining limit, [issue #47](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/47) ("scope partner write requests to the
+partner's key").** A write (`/writes/:id`) does not record which
 partner it was made through: it is found by its id and the `customer_id`.
 With grants, only a partner allowed that customer can reach it. But if one
 customer id is granted to two partners, either can see and confirm a write
 made through the other's conversations (or the customer's own web chat), given
 its id (a random UUID). Until #47 is done, do not grant one customer id to more
-than one partner. With that rule an installation can serve several partners.
+than one partner; `grant-customer` still grants it but prints a warning naming
+the other partners. With that rule an installation can serve several partners.
 
 **Moving existing data off `legacy`.** When the first real partner is named, run
 once `pnpm --filter @eunomia/api platform-key move-legacy --partner=<partner id>`.
 It gives every key and conversation made before partners existed to that partner
-in one transaction, and with them the customers: the partner is granted every
-`customer_id` that appears in the moved conversations, and every customer the
-`legacy` partner had been granted, so the upgrade does not lock a working
-partner out of the customers it was serving. If some of those should not stay
-with it, `revoke-customer` them afterwards. **Stop every API server first.** Each API server keeps one
+in one transaction, and with them the customers the `legacy` partner is
+granted, so the partner keeps the customers it was serving. Those are the
+grants alone: since the upgrade the grants started with every customer of the
+legacy conversations, and one revoked since stays revoked (granting from the
+conversations again would bring it back). **Stop every API server first.** Each API server keeps one
 database connection open for as long as it runs and holds a lock on it (a
 PostgreSQL advisory lock, number 4242008, shared by all servers). The command
 asks for that lock exclusively before it does anything else; if any server holds
@@ -154,9 +164,8 @@ checks that no `legacy` row is left in any of them and prints the counts (keys,
 conversations, customers granted). Start the servers
 again afterwards. `EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS` must be a whole number of milliseconds, 1 or more (anything else is refused with exit code 2; 0 would mean waiting for ever). The SQL it runs is
 `update platform_keys set partner_id = '<id>' where partner_id = 'legacy'` and
-the same for `public_conversations`, after `insert into partner_customers`
-of every distinct `customer_id` of the legacy conversations and of every legacy
-grant for the new partner, and `delete` of the legacy grants. New keys are made with
+the same for `public_conversations`, after `insert into partner_customers` of
+every legacy grant for the new partner and `delete` of the legacy grants. New keys are made with
 `platform-key create --name=<who> --partner=<id>` (`--partner <id>` also works);
 the id is trimmed, lower-cased, 1 to 64 letters, digits or hyphens. `legacy` is
 refused unless `--join-legacy` is added, to make a key that joins the old data

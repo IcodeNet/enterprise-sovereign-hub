@@ -5,6 +5,7 @@
  * pnpm --filter @eunomia/api platform-key revoke --key=<id>
  * pnpm --filter @eunomia/api platform-key move-legacy --partner=<partner id>
  * pnpm --filter @eunomia/api platform-key grant-customer --partner=<partner id> --customer=<customer id>
+ * pnpm --filter @eunomia/api platform-key grant-customer --partner=<partner id> --from-conversations
  * pnpm --filter @eunomia/api platform-key revoke-customer --partner=<partner id> --customer=<customer id>
  * pnpm --filter @eunomia/api platform-key list-customers --partner=<partner id>
  *
@@ -13,21 +14,33 @@
  * share them. Use a short stable id (for example "brookfield-council").
  *
  * A partner's keys may only name customers the partner has been allowed to
- * act for (issue #49); any other customer id is answered 404, as if it did
- * not exist. grant-customer allows one, revoke-customer takes it back (at
- * once, also for that customer's conversations already started, which then
- * read as missing to the partner), list-customers shows the partner's list.
+ * act for (issue #49, "partners share one customer namespace",
+ * https://github.com/IcodeNet/enterprise-sovereign-hub/issues/49); any other customer id is answered 404,
+ * as if it did not exist. grant-customer allows one; with
+ * --from-conversations instead of --customer it allows every customer the
+ * partner already has a conversation with (this also gives back any of those
+ * that were revoked). revoke-customer takes one back from the next request
+ * on, also for that customer's conversations already started, which then
+ * read as missing to the partner. list-customers shows the partner's list.
  * --customer is the platform's own customer id, exactly as its server sends
- * it in customer_id (case kept). These three accept the partner "legacy"
- * (an installation that has not yet named its partner grants there).
+ * it in customer_id: used as given, not trimmed, case kept, 1 to 128
+ * characters, no NUL. These three accept the partner "legacy" (an
+ * installation that has not yet named its partner grants there).
+ *
+ * Grant one customer id to one partner only. Writes do not yet record the
+ * partner they were made through (issue #47, "scope partner write requests
+ * to the partner's key", https://github.com/IcodeNet/enterprise-sovereign-hub/issues/47), so two partners
+ * granted one customer could each see and confirm the other's writes for it.
+ * grant-customer still grants, but prints a warning when the customer is
+ * already granted to another partner.
  *
  * --partner also works as `--partner name`. "legacy" is refused unless
  * --join-legacy is given. move-legacy gives every key and conversation made
  * before partners existed (partner "legacy") to the named partner, in one
- * transaction, and with them the customers the "legacy" partner could act
- * for, plus every customer id in the moved conversations, so the partner
- * keeps every customer it was already serving (revoke any it should not
- * keep afterwards). Run it once when the first real partner is named. Stop every
+ * transaction, and with them the customers the "legacy" partner is granted
+ * (since the upgrade that added grants, every customer of its conversations,
+ * less any revoked since; a revoked one stays revoked), so the partner keeps
+ * every customer it was serving. Run it once when the first real partner is named. Stop every
  * API server first. The command first takes, exclusively, the lock that each
  * API server of this version holds (shared) for as long as it runs, so it
  * refuses while any such server is up, idle or not. It does NOT see servers
@@ -68,6 +81,22 @@ const customerArg = () => {
     fail("Name the customer: --customer=<the platform's own customer id, as sent in customer_id>");
   const parsed = parseCustomerId(raw as string);
   return parsed.ok ? parsed.customerId : fail(parsed.reason);
+};
+/**
+ * A warning, not a refusal: a customer granted to two partners is allowed, but
+ * until issue #47 either partner could reach the other's writes for it.
+ */
+const warnIfShared = async (
+  grants: PostgresCustomerGrantStore,
+  partnerId: string,
+  customerId: string,
+) => {
+  const others = (await grants.partnersOf(customerId)).filter((other) => other !== partnerId);
+  if (others.length > 0) {
+    console.warn(
+      `Warning: customer ${customerId} is also granted to partner(s) ${others.join(", ")}. Until issue #47 (https://github.com/IcodeNet/enterprise-sovereign-hub/issues/47) writes are not kept apart by partner, so each of them could see and confirm the other's writes for this customer. Grant one customer id to one partner only, or revoke one of the grants.`,
+    );
+  }
 };
 const url = process.env.EUNOMIA_DATABASE_URL;
 const fail = (message: string): never => {
@@ -162,15 +191,9 @@ try {
       await work.query(
         "lock table platform_keys, public_conversations, partner_customers in access exclusive mode",
       );
-      // The partner keeps every customer it was serving: those in the moved conversations
-      // (issue #49: without a grant, its keys could not reach them any more), and those
-      // the legacy partner had been granted.
-      const fromConversations = await work.query(
-        `insert into partner_customers (partner_id, customer_id, granted_at)
-         select distinct $1, customer_id, now() from public_conversations where partner_id = 'legacy'
-         on conflict (partner_id, customer_id) do nothing`,
-        [partnerId],
-      );
+      // The partner keeps the customers the legacy partner is granted (issue #49). Only
+      // those: the grants table started with every customer of the legacy conversations,
+      // so granting from the conversations again would bring back one revoked since.
       const fromGrants = await work.query(
         `insert into partner_customers (partner_id, customer_id, granted_at)
          select $1, customer_id, granted_at from partner_customers where partner_id = 'legacy'
@@ -194,7 +217,7 @@ try {
       if (Number(left.rows[0]?.n) !== 0) throw new Error("legacy rows are left after the move");
       await work.query("commit");
       console.log(
-        `Moved ${keys.rowCount} key(s) and ${rows.rowCount} conversation(s) to partner ${partnerId}, and granted it ${(fromConversations.rowCount ?? 0) + (fromGrants.rowCount ?? 0)} customer(s); 0 legacy rows left.`,
+        `Moved ${keys.rowCount} key(s) and ${rows.rowCount} conversation(s) to partner ${partnerId}, and granted it ${fromGrants.rowCount ?? 0} customer(s); 0 legacy rows left.`,
       );
     } catch (error) {
       await work.query("rollback").catch(() => undefined);
@@ -213,6 +236,21 @@ try {
     const keyId = arg("key") ?? fail("Name the key: --key=<id>");
     if (!(await store.revoke(keyId as string, now.toISOString()))) fail("No key with that id.");
     console.log("Revoked.");
+  } else if (command === "grant-customer" && process.argv.includes("--from-conversations")) {
+    const partnerId = partnerArg(true);
+    if (arg("customer") !== undefined) fail("Give --customer or --from-conversations, not both.");
+    const grants = new PostgresCustomerGrantStore(pool);
+    await grants.ready();
+    const added = await pool.query<{ customer_id: string }>(
+      `insert into partner_customers (partner_id, customer_id, granted_at)
+       select distinct $1, customer_id, $2::timestamptz from public_conversations where partner_id = $1
+       on conflict (partner_id, customer_id) do nothing returning customer_id`,
+      [partnerId, now.toISOString()],
+    );
+    console.log(
+      `Partner ${partnerId} may now act for ${added.rowCount} more customer(s) of its own conversations.`,
+    );
+    for (const row of added.rows) await warnIfShared(grants, partnerId, row.customer_id);
   } else if (command === "grant-customer" || command === "revoke-customer") {
     const partnerId = partnerArg(true);
     const customerId = customerArg();
@@ -224,12 +262,13 @@ try {
           ? `Partner ${partnerId} may now act for customer ${customerId}.`
           : `Partner ${partnerId} could already act for customer ${customerId}; nothing changed.`,
       );
+      await warnIfShared(grants, partnerId, customerId);
     } else {
       if (!(await grants.revoke(partnerId, customerId))) {
         fail(`Partner ${partnerId} had no grant for customer ${customerId}; nothing changed.`);
       }
       console.log(
-        `Revoked. Partner ${partnerId}'s keys can no longer name customer ${customerId}, and that customer's conversations now read as missing to them.`,
+        `Revoked. From the next request, partner ${partnerId}'s keys can no longer name customer ${customerId}, and that customer's conversations read as missing to them.`,
       );
     }
   } else if (command === "list-customers") {

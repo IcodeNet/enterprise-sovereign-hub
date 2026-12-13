@@ -13,10 +13,13 @@
  * Revoking takes effect at once, also for that customer's conversations
  * already started: they then read as missing to the partner.
  *
- * Upgrades: the "legacy" partner (everything made before partners existed)
- * starts allowed every customer it already has a conversation with
- * (postgres-customer-grants.ts), and `platform-key move-legacy` hands those
- * customers to the partner it names, so no working partner is locked out.
+ * Upgrades: every partner, "legacy" included, starts allowed every customer it
+ * already has a conversation with (postgres-customer-grants.ts), and
+ * `platform-key move-legacy` hands the legacy partner's grants to the partner
+ * it names, so no working partner is locked out.
+ *
+ * Revoking takes effect from the next request: one already past the check
+ * finishes.
  */
 export interface CustomerGrant {
   partnerId: string;
@@ -31,24 +34,34 @@ export interface CustomerGrantStore {
   grant(partnerId: string, customerId: string, at: string): Promise<boolean>;
   /** False when there was no such grant. */
   revoke(partnerId: string, customerId: string): Promise<boolean>;
-  /** The partner's grants, by customer id. */
+  /** The partner's grants, by customer id (byte order, the same in every store). */
   list(partnerId: string): Promise<CustomerGrant[]>;
+  /** Every partner allowed this customer, in the same order. */
+  partnersOf(customerId: string): Promise<string[]>;
 }
 
 /**
- * A customer id as typed on the command line: trimmed, 1 to 128 characters
- * (the public API's own limit for `customer_id`). Case is kept: it is the
- * platform's id, compared exactly as the API receives it.
+ * A customer id as typed on the command line, under the public API's own rule
+ * for `customer_id` (CUSTOMER_ID_RULE): 1 to 128 characters, no NUL character.
+ * Used exactly as given, never trimmed or lower-cased: the API compares the
+ * id exactly as the partner's server sends it, so a grant for a tidied id
+ * would not match. Quote an id with spaces in the shell.
  */
 export function parseCustomerId(
   raw: string,
 ): { ok: true; customerId: string } | { ok: false; reason: string } {
-  const customerId = raw.trim();
-  if (customerId.length < 1 || customerId.length > 128) {
-    return { ok: false, reason: "The customer id must be 1 to 128 characters." };
+  if (raw.length < 1 || raw.length > 128 || raw.includes("\u0000")) {
+    return {
+      ok: false,
+      reason:
+        "The customer id must be 1 to 128 characters with no NUL character, exactly as your server sends it in customer_id.",
+    };
   }
-  return { ok: true, customerId };
+  return { ok: true, customerId: raw };
 }
+
+/** Byte order of the UTF-8 id: what PostgreSQL's `collate "C"` gives, so both stores agree. */
+export const byIdBytes = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
 /** Tests, and nowhere else: a grant must survive a restart. */
 export class MemoryCustomerGrantStore implements CustomerGrantStore {
@@ -90,7 +103,14 @@ export class MemoryCustomerGrantStore implements CustomerGrantStore {
   public async list(partnerId: string): Promise<CustomerGrant[]> {
     return [...this.grants.values()]
       .filter((grant) => grant.partnerId === partnerId)
-      .sort((a, b) => (a.customerId < b.customerId ? -1 : a.customerId > b.customerId ? 1 : 0))
+      .sort((a, b) => byIdBytes(a.customerId, b.customerId))
       .map((grant) => ({ ...grant }));
+  }
+
+  public async partnersOf(customerId: string): Promise<string[]> {
+    return [...this.grants.values()]
+      .filter((grant) => grant.customerId === customerId)
+      .map((grant) => grant.partnerId)
+      .sort(byIdBytes);
   }
 }

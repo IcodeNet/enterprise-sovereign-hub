@@ -141,6 +141,16 @@ async function checkPartnerIsolation(stores: Stores, appOptions: object): Promis
     assert.deepEqual(impostor.json(), nobody.json());
     assert.equal(impostor.json().code, "not_found");
     assert.ok(!impostor.body.includes(CUSTOMER_A), "the refusal does not echo the customer id");
+    // A NUL character in a customer id is refused as invalid, on every route that takes one.
+    const nul = "customer\u0000-001";
+    for (const response of [
+      await asB("POST", "/conversations", { id: "b-nul", customer_id: nul, channel: "web" }),
+      await asB("GET", `/writes/${randomUUID()}?customer_id=customer%00-001`),
+      await asB("POST", `/writes/${randomUUID()}/confirm`, { customer_id: nul, account_id: "a" }),
+    ]) {
+      assert.equal(response.statusCode, 400, response.body);
+      assert.equal(response.json().code, "invalid_argument");
+    }
     // Nothing was made: the id stays free (B reads it as missing) and B can use it for its own.
     assert.equal((await asB("GET", "/conversations/b-own-id")).statusCode, 404);
     const ownCustomer = { id: "b-own-id", customer_id: CUSTOMER_B, channel: "web" };
@@ -340,6 +350,13 @@ async function checkGrantStore(grants: CustomerGrantStore) {
     [CUSTOMER_A, CUSTOMER_B],
   );
   assert.deepEqual(await grants.list(PARTNER_B), []);
+  // Byte order of the id, the same in every store whatever the database's language.
+  for (const id of ["b", "B", "a-2", "a10", "\u00e9", "Z"]) await grants.grant(PARTNER_B, id, at);
+  assert.deepEqual(
+    (await grants.list(PARTNER_B)).map((grant) => grant.customerId),
+    ["B", "Z", "a-2", "a10", "b", "\u00e9"],
+  );
+  assert.deepEqual(await grants.partnersOf(CUSTOMER_B), [PARTNER_A]);
   assert.equal(await grants.revoke(PARTNER_A, CUSTOMER_A), true);
   assert.equal(await grants.revoke(PARTNER_A, CUSTOMER_A), false);
   assert.equal(await grants.allows(PARTNER_A, CUSTOMER_A), false);
@@ -363,6 +380,24 @@ test("partner ids: tidied, checked, and 'legacy' only on purpose", () => {
     partnerId: "legacy",
   });
 });
+
+/** A conversation row as the store keeps it, for seeding the database directly. */
+const conversationRow = (id: string, partnerId: string, customerId: string) => {
+  const at = new Date().toISOString();
+  return {
+    id,
+    conversationId: randomUUID(),
+    partnerId,
+    customerId,
+    channel: "web",
+    status: "open" as const,
+    assigneeType: "agent" as const,
+    assigneeId: null,
+    metadata: null,
+    createdAt: at,
+    updatedAt: at,
+  };
+};
 
 /** A schema of its own, so the real tables are never touched. */
 async function withSchema(run: (pool: pg.Pool, url: string) => Promise<void>): Promise<void> {
@@ -464,6 +499,93 @@ test(
       assert.equal(await grants.allows(PARTNER_A, CUSTOMER_A), false);
       const again = await run("revoke-customer", "--partner=partner-a", "--customer=customer-001");
       assert.equal(again.code, 2, "revoking a grant that is not there says so");
+      // The id is used exactly as given, as the API compares it: never trimmed.
+      assert.equal((await run("grant-customer", "--partner=partner-a", "--customer= x ")).code, 0);
+      assert.equal(await grants.allows(PARTNER_A, " x "), true);
+      assert.equal(await grants.allows(PARTNER_A, "x"), false);
+      // A customer already granted to another partner: granted, with a warning about #47.
+      await grants.grant(PARTNER_B, CUSTOMER_B, new Date().toISOString());
+      const shared = await run("grant-customer", "--partner=partner-a", "--customer=customer-002");
+      assert.equal(shared.code, 0, shared.out);
+      assert.match(
+        shared.out,
+        /Warning: customer customer-002 is also granted to partner\(s\) partner-b/,
+      );
+      assert.match(shared.out, /issues\/47/);
+      const alone = await run("grant-customer", "--partner=partner-b", "--customer=customer-009");
+      assert.ok(!alone.out.includes("Warning"), alone.out);
+      // --from-conversations: every customer of the partner's own conversations, nobody else's.
+      const conversations = new PostgresPublicConversationStore(pool);
+      await conversations.create(conversationRow("own-1", PARTNER_A, "customer-010"));
+      await conversations.create(conversationRow("own-2", PARTNER_A, "customer-011"));
+      await conversations.create(conversationRow("theirs", PARTNER_B, "customer-012"));
+      const bulk = await run("grant-customer", "--partner=partner-a", "--from-conversations");
+      assert.equal(bulk.code, 0, bulk.out);
+      assert.match(bulk.out, /2 more customer\(s\)/);
+      assert.equal(await grants.allows(PARTNER_A, "customer-010"), true);
+      assert.equal(await grants.allows(PARTNER_A, "customer-011"), true);
+      assert.equal(await grants.allows(PARTNER_A, "customer-012"), false);
+      const both = await run(
+        "grant-customer",
+        "--partner=partner-a",
+        "--from-conversations",
+        "--customer=x",
+      );
+      assert.equal(both.code, 2, both.out);
+    });
+  },
+);
+
+test(
+  "database mode: the upgrade grants every partner the customers of its own conversations, once",
+  { skip, timeout: 30_000 },
+  async () => {
+    await withSchema(async (pool) => {
+      // Data as #48 left it: a named partner (moved, or keys made with --partner) and legacy.
+      const conversations = new PostgresPublicConversationStore(pool);
+      await conversations.create(conversationRow("named-1", "brookfield-council", CUSTOMER_A));
+      await conversations.create(conversationRow("legacy-2", LEGACY_PARTNER_ID, "customer-003"));
+      const now = new Date().toISOString();
+      const named = newPlatformKey({
+        name: "named",
+        scope: "runtime",
+        now,
+        partnerId: "brookfield-council",
+      });
+      const keys = new PostgresPlatformKeyStore(pool);
+      await keys.insert(named.key);
+      // The first server of this version starts: its grant table is made now.
+      const grants = new PostgresCustomerGrantStore(pool);
+      const app = buildApp({
+        logger: false,
+        ...noFiles,
+        publicApi: { keys, publicConversations: conversations, customerGrants: grants },
+      });
+      try {
+        const read = await app.inject({
+          method: "GET",
+          url: "/public/v1/conversations/named-1",
+          headers: { authorization: `Bearer ${named.secret}` },
+        });
+        assert.equal(read.statusCode, 200, "the named partner is not locked out");
+      } finally {
+        await app.close();
+      }
+      assert.deepEqual(
+        (await grants.list("brookfield-council")).map((g) => g.customerId),
+        [CUSTOMER_A],
+      );
+      assert.deepEqual(
+        (await grants.list(LEGACY_PARTNER_ID)).map((g) => g.customerId),
+        ["customer-003"],
+      );
+      assert.equal(await grants.allows("brookfield-council", "customer-003"), false, "own only");
+      // Once only: a revocation survives the next start.
+      await grants.revoke("brookfield-council", CUSTOMER_A);
+      assert.equal(
+        await new PostgresCustomerGrantStore(pool).allows("brookfield-council", CUSTOMER_A),
+        false,
+      );
     });
   },
 );
@@ -534,22 +656,13 @@ test(
       });
       await keys.insert(legacy.key);
       await keys.insert(other.key);
-      // A legacy grant for a customer with no conversation yet: it moves too.
+      await conversations.create(conversationRow("legacy-move", LEGACY_PARTNER_ID, CUSTOMER_A));
+      await conversations.create(conversationRow("legacy-gone", LEGACY_PARTNER_ID, "customer-003"));
+      // The upgrade grants legacy both customers; one is then revoked, and a customer with
+      // no conversation yet is granted. The move must hand over exactly the live grants.
       const grants = new PostgresCustomerGrantStore(pool);
+      assert.equal(await grants.revoke(LEGACY_PARTNER_ID, "customer-003"), true);
       await grants.grant(LEGACY_PARTNER_ID, "customer-005", now);
-      await conversations.create({
-        id: "legacy-move",
-        conversationId: randomUUID(),
-        partnerId: LEGACY_PARTNER_ID,
-        customerId: CUSTOMER_A,
-        channel: "web",
-        status: "open",
-        assigneeType: "agent",
-        assigneeId: null,
-        metadata: null,
-        createdAt: now,
-        updatedAt: now,
-      });
       const script = fileURLToPath(new URL("../scripts/platform-key.ts", import.meta.url));
       await promisify(execFile)(
         process.execPath,
@@ -560,7 +673,8 @@ test(
       assert.equal((await keys.find(other.key.keyId))?.partnerId, PARTNER_B);
       assert.ok(await conversations.get(PARTNER_A, "legacy-move"));
       assert.equal(await conversations.get(LEGACY_PARTNER_ID, "legacy-move"), null);
-      // The partner keeps the customers it was serving (issue #49), and legacy keeps none.
+      // The partner keeps the customers it was serving (issue #49), a revoked one stays
+      // revoked (its conversation does not bring it back), and legacy keeps none.
       assert.deepEqual(
         (await grants.list(PARTNER_A)).map((grant) => grant.customerId),
         [CUSTOMER_A, "customer-005"],
