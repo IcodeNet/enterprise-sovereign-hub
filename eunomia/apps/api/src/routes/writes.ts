@@ -32,6 +32,7 @@ export function registerWriteRoutes(app: FastifyInstance, writes: WriteService):
         customerId: request.user.customerId,
         writeId: params.data.writeId,
         accountId: body.data.accountId,
+        by: { customer: "signed_in" },
         ...(body.data.amountMinorUnits !== undefined
           ? { amountMinorUnits: body.data.amountMinorUnits }
           : {}),
@@ -69,7 +70,9 @@ export function registerWriteRoutes(app: FastifyInstance, writes: WriteService):
   app.get("/v1/writes/:writeId", { preHandler: authenticateRequest }, async (request, reply) => {
     const params = Params.safeParse(request.params);
     if (!params.success) return reply.status(400).send({ error: "invalid request" });
-    const view = await writes.view(request.user.customerId, params.data.writeId);
+    const view = await writes.view(request.user.customerId, params.data.writeId, {
+      customer: "signed_in",
+    });
     if (!view) return reply.status(404).send({ error: "request not found" });
     return reply.send(view);
   });

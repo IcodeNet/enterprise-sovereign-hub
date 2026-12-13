@@ -119,7 +119,7 @@ partner or to nobody, so the refusal reveals neither:
   does not exist.
 
 It is `404` rather than `403` because every "this is not yours" on this API is
-already a `404` (another partner's conversation, another customer's write);
+already a `404` (another partner's conversation or write, another customer's write);
 `403 permission_denied` here only ever means the key has the wrong scope.
 Starting a conversation for a customer the partner _is_ allowed, under an id
 another partner already uses, still answers `409 already_exists`.
@@ -133,15 +133,48 @@ back on a restart. Customers that are new after the upgrade need
 `grant-customer`, also on a `legacy` installation. `move-legacy` (below) hands
 the `legacy` partner's grants to the partner it names.
 
-**Remaining limit, [issue #47](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/47) ("scope partner write requests to the
-partner's key").** A write (`/writes/:id`) does not record which
-partner it was made through: it is found by its id and the `customer_id`.
-With grants, only a partner allowed that customer can reach it. But if one
-customer id is granted to two partners, either can see and confirm a write
-made through the other's conversations (or the customer's own web chat), given
-its id (a random UUID). Until #47 is done, do not grant one customer id to more
-than one partner; `grant-customer` still grants it but prints a warning naming
-the other partners. With that rule an installation can serve several partners.
+**Write cards belong to the partner that showed them ([issue #47](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/47), "scope partner write requests to the
+partner's key").** A write card (`write_request` in a message reply) records the
+partner whose conversation showed it, and `GET /writes/:id` and
+`POST /writes/:id/confirm` reach it only with a key of that partner (and its
+`customer_id`). So one customer id may be granted to several partners: if
+partners A and B both act for a customer, B cannot see or confirm a write made
+through A's conversations, nor A one of B's, even knowing its id. A card shown
+in the customer's own web chat has no partner and belongs to the web chat: **no
+partner can see or confirm it on this API.** (The customer, signed in to web
+chat, still reaches every write of their own there, whichever channel showed
+it: they are the customer.) Each of these refusals is `404 not_found` with the
+same body as a write id that does not exist.
+
+What stays shared between partners granted the same customer is the
+customer's own, by design, and never another partner's conversation or write:
+the customer's records on the platform's system, their goal (set by the
+customer, only read here), and the per-customer rate limit (it counts the
+customer's turns on every channel together). So one partner can use up a
+shared customer's rate limit for the other partner and for the customer's own
+web chat, and a partner that gets `429` for a customer it has sent little for
+can infer that the customer is busy on another channel; nothing more about
+that traffic is revealed. A
+request that needs a person's approval is kept per partner, so two partners
+relaying the same request get one pending approval each.
+
+**Upgrading (#47).** Stop every API server running an older version before
+starting this one (no rolling deploy): an older server ignores the partner on
+writes and records new cards with no partner, so the partner whose
+conversation showed such a card would then get `404` for it. On the first
+start of this version the write table
+(`platform_writes`) gets a `partner_id` column, once. A write already there takes
+the partner of the conversation whose turn showed its card, where that link
+exists (the write's trace id names a turn of a partner conversation; on an
+installation that has not named its partner that is `legacy`, and `move-legacy`
+moves those writes with the conversations). Every other existing write, the
+web chat's and any whose turn is no longer there, has no partner: the
+customer can still use it in web chat, but no partner can see or confirm it,
+including one that was shown on the partner API before the upgrade and whose
+link was lost (a card lasts 15 minutes, so in practice only a past write's state
+is affected). Without a database, writes are kept in a file (`writes.json`):
+those from before this version have no partner and are likewise invisible to
+partners.
 
 **Moving existing data off `legacy`.** When the first real partner is named, run
 once `pnpm --filter @eunomia/api platform-key move-legacy --partner=<partner id>`.
@@ -157,14 +190,14 @@ asks for that lock exclusively before it does anything else; if any server holds
 it, even one that has served nothing for hours, it changes nothing, says "Stop
 every Eunomia API server first" and exits with code 2. It does not see a server
 running a version from before this check, because that one holds no lock: stop
-those by hand. It then locks the three tables (keys, conversations and customer grants), waiting at most 15 seconds per lock
+those by hand. It then locks the four tables (keys, conversations, customer grants and writes), waiting at most 15 seconds per lock
 (`EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS` changes this: a whole number of milliseconds, 1 or more); if another program keeps
 them busy it says so, changes nothing and exits with code 2. After the move it
 checks that no `legacy` row is left in any of them and prints the counts (keys,
-conversations, customers granted). Start the servers
+conversations, their writes, customers granted). Start the servers
 again afterwards. `EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS` must be a whole number of milliseconds, 1 or more (anything else is refused with exit code 2; 0 would mean waiting for ever). The SQL it runs is
 `update platform_keys set partner_id = '<id>' where partner_id = 'legacy'` and
-the same for `public_conversations`, after `insert into partner_customers` of
+the same for `public_conversations` and `platform_writes`, after `insert into partner_customers` of
 every legacy grant for the new partner and `delete` of the legacy grants. New keys are made with
 `platform-key create --name=<who> --partner=<id>` (`--partner <id>` also works);
 the id is trimmed, lower-cased, 1 to 64 letters, digits or hyphens. `legacy` is
@@ -285,8 +318,10 @@ platform server: POST /writes/{write_id}/confirm { customer_id, account_id, amou
   key, for the same account and amount only (409 otherwise). `sending`
   means another relay of the same press is waiting for its answer: read
   it with `GET /writes/{id}`.
-- **Refused here, in the error shape:** another customer's write, or a
-  customer not granted to the key's partner (404, as if missing), an account the card did not offer or an amount
+- **Refused here, in the error shape:** another customer's write, a write
+  shown in another partner's conversation or in the customer's own web chat
+  (issue #47), or a customer not granted to the key's partner (404, as if
+  missing), an account the card did not offer or an amount
   outside the bank's limits (400, with `details.part`), a malformed id or
   body (400). Maintenance pauses confirmations with messages (503).
 

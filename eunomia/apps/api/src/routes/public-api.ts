@@ -144,7 +144,10 @@ const idOf = (request: FastifyRequest) => (request.params as { id: string }).id;
  */
 const partnerOf = (request: FastifyRequest) => request.platformKey!.partnerId;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// Another customer's write reads as missing: its existence is not theirs to learn.
+/**
+ * Another customer's write, another partner's (issue #47) or one shown in the
+ * customer's own web chat reads as missing: its existence is not theirs to learn.
+ */
 const noWrite = (reply: FastifyReply) =>
   sendPublicError(reply, 404, "not_found", "No write with that id for that customer.");
 /**
@@ -156,6 +159,15 @@ const noWrite = (reply: FastifyReply) =>
  */
 const noCustomer = (reply: FastifyReply) =>
   sendPublicError(reply, 404, "not_found", "No customer with that id.");
+
+/**
+ * The turn's writes, with every card it offers recorded as this partner's
+ * (issue #47), so only this partner's keys can look it up or confirm it.
+ */
+const partnerWrites = (writes: WriteService, partnerId: string): ChatTurnDeps["writes"] => ({
+  bound: (write) => writes.bound(write),
+  offer: (input) => writes.offer({ ...input, partnerId }),
+});
 
 export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDeps): void {
   const outputGuardCheck = composeOutputGuard(deps.outputGuardCheck);
@@ -179,7 +191,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
     deps.keys,
     deps.keyLimiter ? { limiter: deps.keyLimiter } : {},
   );
-  const turnDeps = (log: ChatTurnDeps["log"]): ChatTurnDeps => ({
+  const turnDeps = (log: ChatTurnDeps["log"], partnerId: string): ChatTurnDeps => ({
     ...sharedTurnPorts(),
     evaluateIntentPolicy,
     createPendingApproval: (input) => deps.approvalService.createPending(input),
@@ -195,7 +207,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
     spendGuard: deps.spendGuard ?? unguardedSpend,
     alerts: deps.alertGuard ?? noAlerts,
     handoff: deps.handoff ?? memoryHandoffChannel(),
-    ...(deps.writes ? { writes: deps.writes } : {}),
+    ...(deps.writes ? { writes: partnerWrites(deps.writes, partnerId) } : {}),
     ...deps.turnDepsOverride,
   });
 
@@ -325,6 +337,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
         customerId: parsed.data.customer_id,
         writeId,
         accountId: parsed.data.account_id,
+        by: { partnerId: partnerOf(request) },
         ...(parsed.data.amount_minor_units !== undefined
           ? { amountMinorUnits: parsed.data.amount_minor_units }
           : {}),
@@ -383,7 +396,9 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
       if (!parsed.success || !UUID.test(writeId)) return invalid(reply);
       const found =
         deps.writes && (await mayActFor(request, parsed.data.customer_id))
-          ? await deps.writes.view(parsed.data.customer_id, writeId)
+          ? await deps.writes.view(parsed.data.customer_id, writeId, {
+              partnerId: partnerOf(request),
+            })
           : null;
       return found ? writeView(found) : noWrite(reply);
     });
@@ -472,7 +487,9 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
       turn,
       channel: {
         receivedMessage: "[public api] message accepted",
-        approvalKeyPrefix: "public",
+        // Per partner: two partners relaying the same request for a customer they share
+        // get a pending approval each, never one partner's reused for the other (#47).
+        approvalKeyPrefix: `public:${conversation.partnerId}`,
         liveModels: "configured",
       },
       message,
@@ -482,7 +499,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
     ctx.previousIntent = stored?.turns.at(-1)?.intent as typeof ctx.previousIntent;
     ctx.previousMessage = stored?.turns.at(-1)?.userMessage;
     if (faqSearch) ctx.faqSearch = faqSearch;
-    const stepDeps = turnDeps(request.log);
+    const stepDeps = turnDeps(request.log, conversation.partnerId);
     const turnReply: TurnReply = await telemetry.inTurn(
       {
         traceId,
