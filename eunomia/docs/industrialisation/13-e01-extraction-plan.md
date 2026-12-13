@@ -91,6 +91,8 @@ Each PR is reviewable alone and carries its own check. Typecheck below means run
 
 On the base at the time (commit `e3e6790`, with every PR merged since #52) the check passed with the same 48 pairs: no new couplings and no stale entries, so the allow-list is unchanged. The script gained a `--root <folder>` option so its test (`scripts/check-boundaries.test.mjs`, run by `pnpm test`) can check small fake trees: no cross-layer imports passes; a new core-into-domain import fails; an allow-listed one passes; a stale entry fails; domain-into-core passes; domain-into-domain fails. Each of the script's three failure rules, and the "do not add it" message, was broken in turn on a copy and the test failed each time.
 
+Follow-up (issue #71): `--root` with no value, or with a folder that does not exist, now prints one plain line and exits 2 (a usage error) instead of a stack trace or a silent fall back to the real tree. The same holds for `--root=<folder>`, for a path that is a file ("not a folder"), and for any argument the script does not know, so a typo cannot quietly check the real tree. The domain-into-domain message now points at the third rule of this note instead of section 1, and a test reads this document to confirm that rule is still here. All of these have tests.
+
 After each PR, run the check from PR 1 and `pnpm test`; the allow-list file must be smaller than before or the PR must say why not.
 
 ### Areas that need an owner review first

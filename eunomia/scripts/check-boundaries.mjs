@@ -27,7 +27,10 @@
  *                                                then only delete entries)
  *   --root <folder>                              check another tree laid out
  *                                                like eunomia/ (used by the
- *                                                script's own test)
+ *                                                script's own test); also
+ *                                                --root=<folder>. An empty value,
+ *                                                a missing path, a file, or any
+ *                                                unknown argument exits 2
  *
  * CI runs --check on every pull request (.github/workflows/eunomia-pr.yml).
  * The plan it serves: docs/industrialisation/13-e01-extraction-plan.md.
@@ -40,11 +43,38 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const rootArg = process.argv.indexOf("--root");
-const ROOT =
-  rootArg > 0 && process.argv[rootArg + 1]
-    ? resolve(process.argv[rootArg + 1])
-    : resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// Arguments. Anything not understood is a usage error: one plain line, exit 2,
+// never a silent fall back to the real tree. "--root <folder>" and
+// "--root=<folder>" both work; an empty value, a path that does not exist or a
+// path that is a file (not a folder) is a usage error too.
+const FLAGS = new Set(["--check", "--json", "--write-allowlist"]);
+function usageError(message) {
+  console.error(`check-boundaries: ${message}`);
+  process.exit(2);
+}
+let rootValue;
+const args = process.argv.slice(2);
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i];
+  if (FLAGS.has(arg)) continue;
+  if (arg === "--root" || arg.startsWith("--root=")) {
+    if (rootValue !== undefined) usageError("--root given more than once");
+    const value = arg === "--root" ? args[++i] : arg.slice("--root=".length);
+    if (!value || value.startsWith("--"))
+      usageError("--root needs a folder, e.g. --root ../some-tree");
+    rootValue = value;
+    continue;
+  }
+  usageError(
+    `unknown argument: ${arg} (expected --check, --json, --write-allowlist, --root <folder>)`,
+  );
+}
+let ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+if (rootValue !== undefined) {
+  ROOT = resolve(rootValue);
+  if (!existsSync(ROOT)) usageError(`--root folder not found: ${ROOT}`);
+  if (!statSync(ROOT).isDirectory()) usageError(`--root is not a folder: ${ROOT}`);
+}
 const ALLOWLIST = join(ROOT, "scripts", "boundary-allowlist.json");
 
 // Folders whose shipped code is scanned.
@@ -233,7 +263,7 @@ if (process.argv.includes("--check")) {
       [
         "  What to do: one domain must not use another domain's code (savings and councils stay",
         "  apart). Move the shared part into core code. There is no allow-list for this.",
-        `  See ${PLAN}, section 1.`,
+        `  See ${PLAN}, section 3, the "PR 1 done" note (third rule).`,
       ].join("\n"),
     );
   if (added.length || stale.length || domainToOther.length) process.exit(1);

@@ -10,7 +10,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -126,4 +126,101 @@ test("one domain importing another domain's code fails", () => {
     run.stderr,
     /domain->domain import: packages\/tools\/src\/index\.ts:1 -> apps\/api\/src\/domain\/routers\/councils\.ts/,
   );
+  // Points at the section that states the rule, not section 1 (which only defines the layers).
+  assert.match(run.stderr, /section 3, the "PR 1 done" note/);
+  assert.doesNotMatch(run.stderr, /section 1\./);
+});
+
+/** Runs the script with raw arguments (no fake tree). */
+function runWith(args) {
+  return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
+}
+
+test("--root with a folder that does not exist exits 2 with one plain line", () => {
+  const missing = join(tmpdir(), "boundaries-no-such-folder-71");
+  const run = runWith(["--check", "--root", missing]);
+  assert.equal(run.status, 2);
+  assert.equal(run.stderr.trim().split("\n").length, 1, run.stderr);
+  assert.match(run.stderr, /--root folder not found/);
+  assert.doesNotMatch(run.stderr, /\bat \S+:\d+:\d+/); // no stack trace
+  assert.equal(run.stdout, "");
+});
+
+test("--root with no value exits 2 and does not fall back to the real tree", () => {
+  for (const args of [
+    ["--check", "--root"],
+    ["--root", "--check"],
+  ]) {
+    const run = runWith(args);
+    assert.equal(run.status, 2, args.join(" "));
+    assert.equal(run.stderr.trim().split("\n").length, 1, run.stderr);
+    assert.match(run.stderr, /--root needs a folder/);
+    assert.doesNotMatch(run.stdout, /boundaries ok/);
+  }
+});
+
+/** One plain line on stderr, exit 2, nothing checked. */
+function assertUsageError(run, pattern, label) {
+  assert.equal(run.status, 2, `${label}: ${run.stderr}`);
+  assert.equal(run.stderr.trim().split("\n").length, 1, run.stderr);
+  assert.match(run.stderr, pattern, label);
+  assert.doesNotMatch(run.stderr, /\bat \S+:\d+:\d+/, label); // no stack trace
+  assert.doesNotMatch(run.stdout, /boundaries ok/, label);
+}
+
+test("--root=<value>: empty or missing folder exits 2", () => {
+  assertUsageError(runWith(["--check", "--root="]), /--root needs a folder/, "--root=");
+  const missing = join(tmpdir(), "boundaries-no-such-folder-71");
+  assertUsageError(
+    runWith(["--check", `--root=${missing}`]),
+    /--root folder not found/,
+    "--root=<missing>",
+  );
+});
+
+test("--root=<folder> checks that folder", () => {
+  const root = fakeTree({ ...base, [CORE_FILE]: "export const x = 1;\n" });
+  const run = spawnSync(process.execPath, [SCRIPT, "--check", `--root=${root}`], {
+    encoding: "utf8",
+  });
+  rmSync(root, { recursive: true, force: true });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /boundaries ok: 0 known/); // the real tree has 48
+});
+
+test("--root pointing at a file says it is not a folder", () => {
+  const root = fakeTree({ ...base });
+  const file = join(root, CORE_HELPER);
+  for (const args of [
+    ["--check", "--root", file],
+    ["--check", `--root=${file}`],
+  ]) {
+    assertUsageError(runWith(args), /--root is not a folder/, args.join(" "));
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("an unknown argument exits 2 instead of being ignored", () => {
+  for (const args of [["--chek"], ["--check", "--roots", "x"], ["--check", "extra"]]) {
+    assertUsageError(runWith(args), /unknown argument/, args.join(" "));
+  }
+});
+
+test("the domain->domain message points at a section of doc 13 that states the rule", () => {
+  const script = readFileSync(SCRIPT, "utf8");
+  const ref = /See \$\{PLAN\}, section 3, the "PR 1 done" note \(third rule\)/;
+  assert.match(script, ref, "the message's reference changed; update this test and doc 13");
+  const plan = readFileSync(
+    fileURLToPath(new URL("../docs/industrialisation/13-e01-extraction-plan.md", import.meta.url)),
+    "utf8",
+  );
+  // Section 3 runs from its heading to section 4's heading.
+  const section3 = plan.slice(plan.indexOf("\n## 3."), plan.indexOf("\n## 4."));
+  assert.ok(section3.length > 0, "doc 13 has no section 3");
+  const note = section3.slice(section3.indexOf("**PR 1 done"));
+  assert.ok(note.startsWith("**PR 1 done"), 'section 3 has no "PR 1 done" note');
+  const rules = note.split("\n").filter((l) => l.startsWith("- "));
+  assert.ok(rules.length >= 3, "the note lists fewer than three rules");
+  assert.match(rules[2], /one domain importing another domain's code/);
+  assert.match(rules[2], /no allow-list/);
 });
