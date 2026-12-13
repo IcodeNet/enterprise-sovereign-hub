@@ -813,6 +813,40 @@ async function checkPartnerWrites(
           headers: { authorization: "Bearer demo-customer-001" },
         });
         assert.equal(own.statusCode, 200, own.body);
+        // ...and every write of their own, a card a partner showed included: they are the customer.
+        const shownByA = await cardIn(a.secret, "a-conversation-2");
+        const signedIn = { authorization: "Bearer demo-customer-001" };
+        const seenByCustomer = await h.app.inject({
+          method: "GET",
+          url: `/v1/writes/${shownByA}`,
+          headers: signedIn,
+        });
+        assert.equal(seenByCustomer.statusCode, 200, seenByCustomer.body);
+        const pressedByCustomer = await h.app.inject({
+          method: "POST",
+          url: `/v1/writes/${shownByA}/confirm`,
+          headers: signedIn,
+          payload: { accountId: "acc-2001" },
+        });
+        assert.equal(pressedByCustomer.statusCode, 200, pressedByCustomer.body);
+        assert.equal(h.sent.length, 3);
+
+        // A request that needs a reviewer's approval: the same words from both partners for
+        // the customer they share make one pending approval each, never one reused for the other.
+        const approvalReference = async (secret: string, conversation: string) => {
+          const answered = await as(secret, "POST", `/conversations/${conversation}/messages`, {
+            id: "m-approval",
+            body: "Run a projection simulation",
+          });
+          assert.equal(answered.statusCode, 200, answered.body);
+          const reference = /\(Reference ([0-9a-f]{8})\)/.exec(answered.json().body)?.[1];
+          assert.ok(reference, answered.body);
+          return reference;
+        };
+        assert.notEqual(
+          await approvalReference(a.secret, "a-conversation"),
+          await approvalReference(b.secret, "b-conversation"),
+        );
       },
       { app: { publicApi: stores, ...app } },
     ),

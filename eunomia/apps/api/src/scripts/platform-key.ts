@@ -36,10 +36,11 @@
  * --partner also works as `--partner name`. "legacy" is refused unless
  * --join-legacy is given. move-legacy gives every key and conversation made
  * before partners existed (partner "legacy"), and the write cards shown in
- * those conversations, to the named partner, in one transaction, and with them the customers the "legacy" partner is granted
- * (since the upgrade that added grants, every customer of its conversations,
- * less any revoked since; a revoked one stays revoked), so the partner keeps
- * every customer it was serving. Run it once when the first real partner is named. Stop every
+ * those conversations, to the named partner, in one transaction, and with
+ * them the customers the "legacy" partner is granted (since the upgrade that
+ * added grants, every customer of its conversations, less any revoked since;
+ * a revoked one stays revoked), so the partner keeps every customer it was
+ * serving. Run it once when the first real partner is named. Stop every
  * API server first. The command first takes, exclusively, the lock that each
  * API server of this version holds (shared) for as long as it runs, so it
  * refuses while any such server is up, idle or not. It does NOT see servers

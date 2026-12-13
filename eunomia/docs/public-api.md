@@ -150,12 +150,19 @@ What stays shared between partners granted the same customer is the
 customer's own, by design, and never another partner's conversation or write:
 the customer's records on the platform's system, their goal (set by the
 customer, only read here), and the per-customer rate limit (it counts the
-customer's turns on every channel together, so one partner's traffic for a
-customer uses up the same allowance as another's). A
+customer's turns on every channel together). So one partner can use up a
+shared customer's rate limit for the other partner and for the customer's own
+web chat, and a partner that gets `429` for a customer it has sent little for
+can infer that the customer is busy on another channel; nothing more about
+that traffic is revealed. A
 request that needs a person's approval is kept per partner, so two partners
 relaying the same request get one pending approval each.
 
-**Upgrading (#47).** On the first start of this version the write table
+**Upgrading (#47).** Stop every API server running an older version before
+starting this one (no rolling deploy): an older server ignores the partner on
+writes and records new cards with no partner, so the partner whose
+conversation showed such a card would then get `404` for it. On the first
+start of this version the write table
 (`platform_writes`) gets a `partner_id` column, once. A write already there takes
 the partner of the conversation whose turn showed its card, where that link
 exists (the write's trace id names a turn of a partner conversation; on an
