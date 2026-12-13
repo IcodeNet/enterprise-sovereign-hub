@@ -3,7 +3,7 @@
  * server keeps about the signed-in customer. Plain lines for each part, so
  * the panel reads like the record rather than like its JSON.
  */
-import { type GoalRecord, goalSummary } from "./goal";
+import type { RecordGoal } from "./goals-feature";
 
 export type RecordTurn = {
   turnNumber: number;
@@ -34,7 +34,7 @@ export type RecordHandoff = {
 
 export type CustomerRecord = {
   customerId: string;
-  goal: { current: GoalRecord | null; versions: GoalRecord[] };
+  goal: { current: RecordGoal | null; versions: RecordGoal[] };
   conversations: RecordConversation[];
   conversationCount: number;
   handoffs: RecordHandoff[];
@@ -68,14 +68,18 @@ export function recordTime(iso: string): string {
   });
 }
 
-/** "v2, in force since 2 Nov 2026, 10:00: A home deposit: £30,000 by June 2027". */
-export function versionLine(goal: GoalRecord): string {
+/**
+ * "v2, in force since 2 Nov 2026, 10:00: A home deposit: £30,000 by June 2027".
+ * The summary after the colon is the domain's (its goal feature's `summary`);
+ * without one the line stops at the dates.
+ */
+export function versionLine(goal: RecordGoal, summary?: string): string {
   const how = goal.source === "confirmed" ? ", confirmed from a chat suggestion" : "";
   const when =
     goal.validTo === null
       ? `in force since ${recordTime(goal.validFrom)}`
       : `${recordTime(goal.validFrom)} to ${recordTime(goal.validTo)}, ${goal.endedBy ?? "ended"}`;
-  return `v${goal.version}, ${when}${how}: ${goalSummary(goal)}`;
+  return `v${goal.version}, ${when}${how}${summary ? `: ${summary}` : ""}`;
 }
 
 /** "3 Nov 2026, 09:05 · 4 turns", from the newest turn. */

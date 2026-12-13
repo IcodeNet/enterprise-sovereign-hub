@@ -103,6 +103,10 @@ intent the type does not have.
    starter questions, its name in messages); the goal card, suggestions,
    commands and routes exist only where the domain has goals. Left for
    fix 2: the maintenance and "couldn't reach" copy still name Eunomia.
+   Since 2026-12-13 (E01 PR 6) the web app also loads the goal screens
+   (`app/chat/features/goals.tsx`) only where the installation has goals, so
+   a council's browser never fetches them; see
+   [`industrialisation/13-e01-extraction-plan.md`](industrialisation/13-e01-extraction-plan.md).
 2. **Every customer reply string** from the profile and the pack (care,
    errors, about card, consent, FAQ miss); a floor section in each pack
    (advice decline, crisis signpost); a council's own built-in FAQ or none,

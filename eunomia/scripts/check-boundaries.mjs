@@ -93,6 +93,7 @@ const SAVINGS = [
   "apps/web/app/chat/hooks/useGoal.ts",
   "apps/web/app/chat/components/GoalCard.tsx",
   "apps/web/app/chat/components/GoalSuggestionRow.tsx",
+  "apps/web/app/chat/features/goals.tsx",
 ];
 // Core files that sit inside a domain folder above. Checked first, so they
 // count as core: an import of them is not a coupling, and they must not

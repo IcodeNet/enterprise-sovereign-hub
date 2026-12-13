@@ -30,7 +30,7 @@ import { TurnRail } from "./TurnRail";
 import { ConsentCard } from "./ConsentCard";
 import { WriteCard } from "./WriteCard";
 import type { WriteOutcome } from "../model/writes";
-import { GoalSuggestionRow } from "./GoalSuggestionRow";
+import type { GoalsFeature } from "../model/goals-feature";
 
 type Props = {
   messages: ChatMessage[];
@@ -52,6 +52,8 @@ type Props = {
   onRequestReview: (message: ChatMessage) => void;
   /** "Yes, note it" on an implicit goal suggestion: opens the goal card with it filled in. */
   onAcceptGoal?: (message: ChatMessage) => void;
+  /** The domain's goal suggestion row; absent where the installation has no goals. */
+  goalSuggestionRow?: GoalsFeature["SuggestionRow"];
   /** Thumbs up / down on a reply, and why a thumbs-down; for customers (roadmap 17b, 10). */
   onFeedback?: (message: ChatMessage, rating: "up" | "down", reason?: FeedbackReason) => void;
   /** Suggestion pills, shown directly above the composer. */
@@ -88,6 +90,7 @@ function EunomiaMessage({
   onRequestReview,
   onFeedback,
   onAcceptGoal,
+  goalSuggestionRow: GoalSuggestionRow,
   devTools = true,
 }: Pick<
   Props,
@@ -99,6 +102,7 @@ function EunomiaMessage({
   | "onRequestReview"
   | "onFeedback"
   | "onAcceptGoal"
+  | "goalSuggestionRow"
   | "devTools"
 >) {
   const messageId = useAuiState((state) => state.message.id);
@@ -187,7 +191,7 @@ function EunomiaMessage({
       {message.writeRequest && onConfirmWrite ? (
         <WriteCard request={message.writeRequest} onConfirm={onConfirmWrite} />
       ) : null}
-      {message.goalSuggestion && onAcceptGoal ? (
+      {message.goalSuggestion && onAcceptGoal && GoalSuggestionRow ? (
         <GoalSuggestionRow
           sentence={message.goalSuggestion.sentence}
           onAccept={() => onAcceptGoal(message)}
@@ -322,6 +326,7 @@ export function EunomiaThread({
   onRequestReview,
   onFeedback,
   onAcceptGoal,
+  goalSuggestionRow,
   suggestions,
   selectedTurnId = null,
   onSelectTurn,
@@ -444,6 +449,7 @@ export function EunomiaThread({
                       onRequestReview={onRequestReview}
                       onFeedback={onFeedback}
                       onAcceptGoal={onAcceptGoal}
+                      goalSuggestionRow={goalSuggestionRow}
                       devTools={devTools}
                     />
                   )}
