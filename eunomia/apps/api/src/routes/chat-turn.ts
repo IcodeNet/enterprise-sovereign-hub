@@ -8,9 +8,12 @@
  * Behaviour is pinned by the golden turns (golden-turns.test.ts): moving code
  * here must not change a single response or audit row.
  */
-import { detectGoalCommand, goalCommandReply, type GoalCommand } from "../goals/goal-cues.js";
-import { goalFacts } from "../goals/goal-facts.js";
-import type { GoalRecord } from "../goals/goal-store.js";
+import {
+  goalsFeature,
+  type GoalAction,
+  type GoalsFeature,
+  type SavedGoal,
+} from "../domain/goals-feature.js";
 import {
   pipeline,
   verifyAll,
@@ -135,7 +138,7 @@ export interface FinalizedChatResponse {
   /** An implicit goal, offered as a question only; the web app shows Yes / No thanks under the reply. */
   goalSuggestion?: { purpose: string; sentence: string };
   /** "My goal has changed" opens the goal card; "forget my goal" asks to confirm removal there. */
-  goalAction?: GoalCommand;
+  goalAction?: GoalAction;
 }
 
 /** How a turn ends: persisted and sent as a chat reply, or a bare HTTP error after persisting. */
@@ -335,7 +338,7 @@ export interface ChatTurnContext {
   /** Set by require-consent once the given consent is recorded. */
   consentRecord?: ConsentRecord;
   /** The customer's saved goal in force, read once by the route; null when none is saved. */
-  goal?: GoalRecord | null;
+  goal?: SavedGoal | null;
 }
 
 /**
@@ -599,7 +602,8 @@ async function handToPerson(
 function answerGoalCommand(
   ctx: TurnBase,
   deps: ChatTurnDeps,
-  command: GoalCommand,
+  goals: GoalsFeature,
+  command: GoalAction,
   records: TurnRecord[],
 ): StepResult<TurnBase, TurnReply, TurnRecord> {
   const startedAt = deps.now();
@@ -616,7 +620,7 @@ function answerGoalCommand(
       requiresReviewerApproval: false,
       decision: "allow",
     },
-    reply: goalCommandReply(command, hasGoal),
+    reply: goals.commandReply(command, hasGoal),
     hints: safeHints(deps.domainPack),
   });
   // Removing nothing needs no card; everything else opens it.
@@ -682,9 +686,9 @@ export const screenInput: ChatTurnStep<TurnBase, TurnBase> = {
       const care = detectCareSignal(ctx.message);
       if (care) return handToPerson(ctx, deps, care, records);
       // "My goal has changed": only where the domain has goals (a council resident gets no savings goal flow).
-      const command =
-        deps.domainPack?.features.goals === false ? null : detectGoalCommand(ctx.message);
-      if (command) return answerGoalCommand(ctx, deps, command, records);
+      const goals = deps.domainPack?.features.goals === false ? null : goalsFeature();
+      const command = goals?.detectCommand(ctx.message) ?? null;
+      if (goals && command) return answerGoalCommand(ctx, deps, goals, command, records);
       const outOfScope = deps.outOfScopeReply?.(turn.customerId);
       if (outOfScope) return answerOutOfScope(deps, outOfScope, records);
       return { kind: "continue", ctx, records };
@@ -1223,7 +1227,8 @@ export const composeReply: ChatTurnStep<Tooled, Composed> = {
   id: "compose-reply",
   async run(ctx, deps) {
     // The goal joins the evidence here, so the composer and the grounding check read the same facts.
-    let result = ctx.goal ? { ...ctx.result, goalFacts: goalFacts(ctx.goal) } : ctx.result;
+    const facts = ctx.goal ? goalsFeature()?.facts(ctx.goal) : undefined;
+    let result = facts ? { ...ctx.result, goalFacts: facts } : ctx.result;
     const records: TurnRecord[] = [];
     const startedAt = deps.now();
     const modelMode: ModelModeSummary = {

@@ -1,5 +1,4 @@
-import { detectGoalCue, goalSuggestionSentence } from "../goals/goal-cues.js";
-import type { GoalStore } from "../goals/goal-store.js";
+import { goalsFeature, type GoalReader } from "../domain/goals-feature.js";
 import { noAlerts, type AlertGuard } from "../alerts/alert-guard.js";
 import { memoryHandoffChannel, type HandoffChannel } from "../care/handoff.js";
 import { idempotencyHooks, IdempotentReplies } from "../shared/idempotent-replies.js";
@@ -131,7 +130,7 @@ interface ChatRouteOptions {
   /** Replies kept per Idempotency-Key; a fresh store per app when not given. */
   idempotentReplies?: IdempotentReplies;
   /** The customer's saved goals (owner decisions 2026-11-04); none in route tests that do not need them. */
-  goals?: GoalStore;
+  goals?: GoalReader;
   /** The platform's writes, offered as a card web chat can show (docs/platform-tools.md, Writes). */
   writes?: WriteService;
 }
@@ -458,7 +457,7 @@ export function registerChatRoutes(
          */
         // Only where the domain has goals (docs/installation-extraction.md, fix 1).
         const cue = domainPack(installationSettings().domain).features.goals
-          ? detectGoalCue(message)
+          ? (goalsFeature()?.detectCue(message) ?? null)
           : null;
         const suggest =
           cue !== null &&
@@ -472,10 +471,7 @@ export function registerChatRoutes(
           suggest
             ? {
                 ...turnReply.response,
-                goalSuggestion: {
-                  purpose: cue.purpose,
-                  sentence: goalSuggestionSentence(cue.purpose),
-                },
+                goalSuggestion: { purpose: cue.purpose, sentence: cue.sentence },
               }
             : turnReply.response,
           turnReply.extra,

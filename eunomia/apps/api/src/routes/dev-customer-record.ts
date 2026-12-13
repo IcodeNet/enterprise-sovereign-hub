@@ -13,23 +13,29 @@ import type { FastifyInstance } from "fastify";
 import { authenticateRequest } from "../auth/auth.js";
 import type { HandoffChannel, HandoffRequest } from "../care/handoff.js";
 import type { Conversation, ConversationStore } from "../conversation/store.js";
-import type { GoalRecord, GoalStore } from "../goals/goal-store.js";
+import type { GoalReader, SavedGoal } from "../domain/goals-feature.js";
 
 /** The newest conversations shown; older ones stay in the store. */
 export const RECORD_MAX_CONVERSATIONS = 20;
 
 export interface CustomerRecordDeps {
-  goals: GoalStore;
+  goals: GoalReader;
   conversations: ConversationStore;
   handoff: HandoffChannel;
 }
 
+/**
+ * A goal as the domain stored it: the core knows its id, version and
+ * purpose; the rest (a savings goal's target, dates and so on) is shown as is.
+ */
+export type ShownGoal = SavedGoal & { readonly [field: string]: unknown };
+
 export interface CustomerRecordView {
   customerId: string;
   goal: {
-    current: GoalRecord | null;
+    current: ShownGoal | null;
     /** Every version, newest first, the one in force included. */
-    versions: GoalRecord[];
+    versions: ShownGoal[];
   };
   conversations: Conversation[];
   /** All of the customer's conversations, when more were kept than are shown. */
@@ -67,7 +73,7 @@ export function registerDevCustomerRecordRoutes(
       };
       const [current, history, conversations, handoffs] = await Promise.all([
         read("goal", () => deps.goals.current(customerId), null),
-        read("goal", () => deps.goals.history(customerId), [] as GoalRecord[]),
+        read("goal", () => deps.goals.history(customerId), [] as SavedGoal[]),
         read(
           "conversations",
           () => deps.conversations.forCustomer(customerId),
@@ -77,7 +83,11 @@ export function registerDevCustomerRecordRoutes(
       ]);
       const view: CustomerRecordView = {
         customerId,
-        goal: { current, versions: [...history].reverse() },
+        // The store's own records, passed through untouched (see ShownGoal).
+        goal: {
+          current: current as ShownGoal | null,
+          versions: [...history].reverse() as ShownGoal[],
+        },
         conversations: conversations.slice(0, RECORD_MAX_CONVERSATIONS),
         conversationCount: conversations.length,
         handoffs,
