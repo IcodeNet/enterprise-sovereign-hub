@@ -116,6 +116,19 @@ jobs:
       - name: Gate manifest is up to date
         run: pnpm eval:manifest --check
 
+      # Answer-check baseline (E05, eunomia/docs/industrialisation/15-e05-verifier-baseline.md).
+      # The answer checks (the checks that test a reply against its evidence
+      # before it is served) are run over a fixed table of cases, and the
+      # verdicts are kept in docs/industrialisation/evidence/e05-verifier-baseline.json.
+      # This step runs those checks offline (no model, no network, no secrets),
+      # compares the result with the committed report and fails if any verdict
+      # or reason moved, so a changed verdict shows here by name. It also runs
+      # inside the API tests; this step makes it visible on its own. Its
+      # message says how to fix it: regenerate the report, review the changed
+      # verdicts, raise VERIFIER_SET_VERSION if a check changed, and commit.
+      - name: Answer-check baseline is up to date
+        run: pnpm --filter @eunomia/api verifier:baseline --check
+
       - name: Offline evaluation gate
         run: pnpm eval:gate
 
