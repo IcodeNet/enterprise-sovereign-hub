@@ -130,7 +130,8 @@ const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:3000"];
 export interface BuildAppOptions {
   /**
    * How often, in milliseconds, the "API server running" lock is checked (database mode).
-   * Tests shorten it; a running server uses the default, PRESENCE_HEARTBEAT_MS (5 seconds).
+   * Tests shorten it; a running server uses the default, PRESENCE_HEARTBEAT_MS (5 seconds),
+   * which is also used for 0 or less.
    */
   presenceHeartbeatMs?: number;
   /** Developer tools on the server (roadmap 18). Default: on outside production, off in production. */

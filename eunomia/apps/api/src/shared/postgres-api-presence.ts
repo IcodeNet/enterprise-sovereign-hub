@@ -45,7 +45,7 @@ export const PRESENCE_STOP_GRACE_MS = 1_000;
 
 /** Choices for tests; a running server always uses the defaults above. */
 export interface ApiPresenceOptions {
-  /** How often the lock is checked, in milliseconds. Default: PRESENCE_HEARTBEAT_MS. */
+  /** How often the lock is checked, in milliseconds. Default (also for 0 or less): PRESENCE_HEARTBEAT_MS. */
   heartbeatMs?: number;
 }
 
@@ -89,7 +89,8 @@ export class ApiPresenceHolder {
     },
     options: ApiPresenceOptions = {},
   ) {
-    this.heartbeatMs = options.heartbeatMs ?? PRESENCE_HEARTBEAT_MS;
+    const asked = options.heartbeatMs;
+    this.heartbeatMs = asked !== undefined && asked > 0 ? asked : PRESENCE_HEARTBEAT_MS;
   }
 
   public held(): boolean {

@@ -344,7 +344,9 @@ test(
   "database mode: move-legacy migrates ownership without exhausting its single connection",
   { skip, timeout: 30_000 },
   async () => {
-    await withSchema(async (pool, url) => {
+    // A database of its own: servers of other test files running at the same time hold
+    // the "API server running" lock on the shared one, and move-legacy rightly refuses there.
+    await withDatabase(async (pool, url) => {
       const keys = new PostgresPlatformKeyStore(pool);
       const conversations = new PostgresPublicConversationStore(pool);
       const now = new Date().toISOString();
@@ -523,11 +525,15 @@ async function eventually(check: () => Promise<boolean>, what: string, ms = 15_0
   }
   assert.fail(`never happened: ${what}`);
 }
-/** Session ids (pids) holding the "API server running" lock. */
+/**
+ * Session ids (pids) holding the "API server running" lock in this test's own database
+ * (pg_locks lists every database on the server, and other test files run alongside).
+ */
 const lockHolders = async (pool: pg.Pool) =>
   (
     await pool.query<{ pid: number }>(
-      "select pid from pg_locks where locktype = 'advisory' and objid = $1 and mode = 'ShareLock' and granted",
+      `select pid from pg_locks where locktype = 'advisory' and objid = $1 and mode = 'ShareLock'
+       and granted and database = (select oid from pg_database where datname = current_database())`,
       [PRESENCE_LOCK_NUMBER],
     )
   ).rows.map((row) => row.pid);
@@ -735,10 +741,16 @@ async function startForwarder(pool: pg.Pool, url: string) {
   const lockPair = async (): Promise<Pair> => {
     const [pid] = await lockHolders(pool);
     const { rows } = await pool.query<{ client_port: number }>(
-      "select client_port from pg_stat_activity where pid = $1",
+      "select client_port from pg_stat_activity where pid = $1 and datname = current_database()",
       [pid],
     );
-    const pair = pairs.find((each) => each.upstream.localPort === rows[0]?.client_port);
+    // Only live connections: a finished one's port may since have been reused.
+    const pair = pairs.find(
+      (each) =>
+        !each.upstream.destroyed &&
+        !each.client.destroyed &&
+        each.upstream.localPort === rows[0]?.client_port,
+    );
     assert.ok(pair, "the lock connection goes through the forwarder");
     return pair;
   };
@@ -906,9 +918,10 @@ test(
             const released = Date.now();
             // The lock is gone, but its session (connection) is alive: only the lock-table check sees it.
             assert.equal((await lockHolders(pool)).length, 0, "the lock was released");
-            const alive = await pool.query("select 1 from pg_stat_activity where pid = $1", [
-              before,
-            ]);
+            const alive = await pool.query(
+              "select 1 from pg_stat_activity where pid = $1 and datname = current_database()",
+              [before],
+            );
             assert.equal(alive.rowCount, 1, "the lock connection is still alive");
             await eventually(async () => (await status()) === 503, "paused", 10_000);
             const noticed = Date.now() - released;
