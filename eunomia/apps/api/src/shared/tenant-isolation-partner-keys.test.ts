@@ -20,6 +20,11 @@
  * customer's writes: each is refused with the same 404 as for a customer id
  * nobody has. Revoking A's grant stops A's existing conversation too.
  *
+ * Issue #47: a customer may be granted to two partners, so a write card
+ * belongs to the partner whose conversation showed it: the other partner's
+ * lookup or press answers the same 404 as a write id never used, and a card
+ * from the customer's own web chat is reached by no partner.
+ *
  * Runs on memory always (partner conversations have no file store), and on
  * PostgreSQL only when EUNOMIA_DATABASE_URL is set, in a throwaway schema.
  *
@@ -47,6 +52,9 @@ import {
 import { PostgresPlatformKeyStore } from "../platform/postgres-keys.js";
 import { PostgresPublicConversationStore } from "../platform/postgres-conversations.js";
 import { PostgresCustomerGrantStore } from "../platform/postgres-customer-grants.js";
+import { PostgresConversationStore } from "../conversation/postgres-conversation-store.js";
+import { withHarness } from "../writes/test-savings-platform.js";
+import { PostgresWriteRepository } from "../writes/postgres-write-repository.js";
 import { withoutEnv } from "./test-env.js";
 import { withTempDir } from "./test-temp-dir.js";
 
@@ -503,17 +511,14 @@ test(
       assert.equal((await run("grant-customer", "--partner=partner-a", "--customer= x ")).code, 0);
       assert.equal(await grants.allows(PARTNER_A, " x "), true);
       assert.equal(await grants.allows(PARTNER_A, "x"), false);
-      // A customer already granted to another partner: granted, with a warning about #47.
+      // A customer already granted to another partner: granted, with no warning, since
+      // each partner reaches only its own conversations and writes (issue #47).
       await grants.grant(PARTNER_B, CUSTOMER_B, new Date().toISOString());
       const shared = await run("grant-customer", "--partner=partner-a", "--customer=customer-002");
       assert.equal(shared.code, 0, shared.out);
-      assert.match(
-        shared.out,
-        /Warning: customer customer-002 is also granted to partner\(s\) partner-b/,
-      );
-      assert.match(shared.out, /issues\/47/);
-      const alone = await run("grant-customer", "--partner=partner-b", "--customer=customer-009");
-      assert.ok(!alone.out.includes("Warning"), alone.out);
+      assert.ok(!shared.out.includes("Warning"), shared.out);
+      assert.equal(await grants.allows(PARTNER_A, CUSTOMER_B), true);
+      assert.equal(await grants.allows(PARTNER_B, CUSTOMER_B), true);
       // --from-conversations: every customer of the partner's own conversations, nobody else's.
       const conversations = new PostgresPublicConversationStore(pool);
       await conversations.create(conversationRow("own-1", PARTNER_A, "customer-010"));
@@ -663,6 +668,25 @@ test(
       const grants = new PostgresCustomerGrantStore(pool);
       assert.equal(await grants.revoke(LEGACY_PARTNER_ID, "customer-003"), true);
       await grants.grant(LEGACY_PARTNER_ID, "customer-005", now);
+      // A write card shown in a legacy conversation (issue #47) goes with it; a web chat one does not.
+      const writes = new PostgresWriteRepository(pool);
+      const card = (writeId: string, partnerId?: string) => ({
+        writeId,
+        customerId: CUSTOMER_A,
+        ...(partnerId ? { partnerId } : {}),
+        write: "giveNotice",
+        traceId: randomUUID(),
+        createdAt: now,
+        expiresAt: now,
+        status: "offered" as const,
+        options: [],
+        undoable: false,
+        attempts: 0,
+      });
+      const legacyWrite = randomUUID();
+      const webChatWrite = randomUUID();
+      await writes.insert(card(legacyWrite, LEGACY_PARTNER_ID));
+      await writes.insert(card(webChatWrite));
       const script = fileURLToPath(new URL("../scripts/platform-key.ts", import.meta.url));
       await promisify(execFile)(
         process.execPath,
@@ -680,6 +704,194 @@ test(
         [CUSTOMER_A, "customer-005"],
       );
       assert.deepEqual(await grants.list(LEGACY_PARTNER_ID), []);
+      assert.equal((await writes.get(legacyWrite))?.partnerId, PARTNER_A);
+      assert.equal((await writes.get(webChatWrite))?.partnerId, undefined);
+    });
+  },
+);
+
+/**
+ * Issue #47: a customer granted to two partners. A write card (a request to
+ * give notice) shown in partner A's conversation belongs to A: partner B,
+ * also allowed to act for that customer, must not look it up or confirm it,
+ * and A must not reach B's. A card shown in the customer's own web chat
+ * belongs to the web chat: no partner reaches it. Every refusal is the same
+ * 404 as for a write id that does not exist, so nobody learns it is there.
+ * Runs against the fictional savings platform on loopback (no paid model).
+ */
+async function checkPartnerWrites(
+  stores: Stores,
+  app: Partial<Parameters<typeof buildApp>[0]> = {},
+): Promise<void> {
+  // The savings installation offers the "give notice" write; this file otherwise runs as a council.
+  await withoutEnv(["EUNOMIA_INSTALLATION"], () =>
+    withHarness(
+      async (h) => {
+        const now = new Date().toISOString();
+        const a = newPlatformKey({ name: "a", scope: "runtime", now, partnerId: PARTNER_A });
+        const b = newPlatformKey({ name: "b", scope: "runtime", now, partnerId: PARTNER_B });
+        for (const made of [a, b]) await stores.keys.insert(made.key);
+        // The same customer is granted to both partners: the case #47 is about.
+        await stores.customerGrants.grant(PARTNER_A, CUSTOMER_A, now);
+        await stores.customerGrants.grant(PARTNER_B, CUSTOMER_A, now);
+        const as = (secret: string, method: "GET" | "POST", url: string, payload?: object) =>
+          h.app.inject({
+            method,
+            url: `/public/v1${url}`,
+            headers: { authorization: `Bearer ${secret}` },
+            ...(payload ? { payload } : {}),
+          });
+        const cardIn = async (secret: string, conversation: string) => {
+          const started = await as(secret, "POST", "/conversations", {
+            id: conversation,
+            customer_id: CUSTOMER_A,
+            channel: "api",
+          });
+          assert.equal(started.statusCode, 201, started.body);
+          const answered = await as(secret, "POST", `/conversations/${conversation}/messages`, {
+            id: "m-1",
+            body: "Give notice on my notice account",
+          });
+          assert.equal(answered.statusCode, 200, answered.body);
+          const card = (answered.json() as { write_request?: { write_id: string } }).write_request;
+          assert.ok(card, answered.body);
+          return card.write_id;
+        };
+        const lookUp = (secret: string, writeId: string) =>
+          as(secret, "GET", `/writes/${writeId}?customer_id=${CUSTOMER_A}`);
+        const press = (secret: string, writeId: string) =>
+          as(secret, "POST", `/writes/${writeId}/confirm`, {
+            customer_id: CUSTOMER_A,
+            account_id: "acc-2001",
+          });
+        // What a write id that does not exist answers: every refusal must match it exactly.
+        const missing = (await lookUp(a.secret, randomUUID())).json();
+        const refused = async (response: Awaited<ReturnType<typeof lookUp>>) => {
+          assert.equal(response.statusCode, 404, response.body);
+          assert.deepEqual(response.json(), missing);
+        };
+
+        const fromA = await cardIn(a.secret, "a-conversation");
+        const fromB = await cardIn(b.secret, "b-conversation");
+        // B, allowed to act for the same customer, neither sees nor confirms A's card...
+        await refused(await lookUp(b.secret, fromA));
+        await refused(await press(b.secret, fromA));
+        // ...and A does not reach B's either.
+        await refused(await lookUp(a.secret, fromB));
+        await refused(await press(a.secret, fromB));
+        assert.equal(h.sent.length, 0, "nothing was sent to the platform");
+        // A's own card works as before: seen, confirmed once.
+        assert.equal((await lookUp(a.secret, fromA)).json().status, "offered");
+        const done = await press(a.secret, fromA);
+        assert.equal(done.statusCode, 200, done.body);
+        assert.equal(done.json().status, "done");
+        assert.equal(h.sent.length, 1);
+        // Once done, still not B's to read or press again.
+        await refused(await lookUp(b.secret, fromA));
+        await refused(await press(b.secret, fromA));
+        assert.equal((await press(b.secret, fromB)).statusCode, 200, "B's own card is B's");
+        assert.equal(h.sent.length, 2);
+
+        // A card from the customer's own web chat belongs to the web chat: no partner reaches it.
+        const chatted = await h.app.inject({
+          method: "POST",
+          url: "/v1/chat",
+          headers: { authorization: "Bearer demo-customer-001" },
+          payload: { message: "I'd like to give notice on my notice account" },
+        });
+        const webWrite = (chatted.json() as { writeRequest?: { writeId: string } }).writeRequest;
+        assert.ok(webWrite, chatted.body);
+        for (const secret of [a.secret, b.secret]) {
+          await refused(await lookUp(secret, webWrite.writeId));
+          await refused(await press(secret, webWrite.writeId));
+        }
+        assert.equal(h.sent.length, 2, "no partner's press reached the platform");
+        // The signed-in customer still has their own web chat card.
+        const own = await h.app.inject({
+          method: "GET",
+          url: `/v1/writes/${webWrite.writeId}`,
+          headers: { authorization: "Bearer demo-customer-001" },
+        });
+        assert.equal(own.statusCode, 200, own.body);
+      },
+      { app: { publicApi: stores, ...app } },
+    ),
+  );
+}
+
+test("memory: a customer granted to two partners: neither reaches the other's writes", async () => {
+  await withoutEnv(["EUNOMIA_DATABASE_URL"], () =>
+    checkPartnerWrites({
+      keys: new MemoryPlatformKeyStore(),
+      publicConversations: new MemoryPublicConversationStore(),
+      customerGrants: new MemoryCustomerGrantStore(),
+    }),
+  );
+});
+
+test(
+  "database mode: a customer granted to two partners: neither reaches the other's writes",
+  { skip, timeout: 60_000 },
+  async () => {
+    // A database of its own: the server takes the "API server running" lock.
+    await withDatabase(async (pool) => {
+      await checkPartnerWrites(
+        {
+          keys: new PostgresPlatformKeyStore(pool),
+          publicConversations: new PostgresPublicConversationStore(pool),
+          customerGrants: new PostgresCustomerGrantStore(pool),
+        },
+        noFiles,
+      );
+    });
+  },
+);
+
+test(
+  "database mode: the upgrade gives existing writes their conversation's partner, others none",
+  { skip, timeout: 30_000 },
+  async () => {
+    await withSchema(async (pool) => {
+      // A partner conversation with one answered turn, made before this version.
+      const publicConversations = new PostgresPublicConversationStore(pool);
+      const row = conversationRow("upgrade-1", PARTNER_A, CUSTOMER_A);
+      await publicConversations.create(row);
+      const history = new PostgresConversationStore(pool);
+      const turnTrace = randomUUID();
+      await history.appendTurn(row.conversationId, CUSTOMER_A, {
+        at: new Date().toISOString(),
+        traceId: turnTrace,
+        userMessage: "Give notice",
+        reply: "Here is the card.",
+        intent: "write",
+        toolCalled: null,
+        card: null,
+        context: null,
+      } as unknown as Parameters<PostgresConversationStore["appendTurn"]>[2]);
+      // The write table as it was: no partner column. One write from that turn, one
+      // whose turn is in no partner conversation (web chat).
+      await pool.query(`create table platform_writes (write_id text primary key,
+        customer_id text not null, status text not null, attempts integer not null,
+        created_at timestamptz not null, record jsonb not null,
+        schema_version integer not null default 1)`);
+      const oldWrite = (writeId: string, traceId: string) =>
+        pool.query(`insert into platform_writes values ($1, $2, 'offered', 0, now(), $3, 1)`, [
+          writeId,
+          CUSTOMER_A,
+          JSON.stringify({ writeId, customerId: CUSTOMER_A, traceId }),
+        ]);
+      const viaPartner = randomUUID();
+      const viaWebChat = randomUUID();
+      await oldWrite(viaPartner, turnTrace);
+      await oldWrite(viaWebChat, randomUUID());
+      const writes = new PostgresWriteRepository(pool);
+      assert.equal((await writes.get(viaPartner))?.partnerId, PARTNER_A);
+      assert.equal((await writes.get(viaWebChat))?.partnerId, undefined, "no partner: web chat");
+      // Once only: a later start does not fill in rows again.
+      await pool.query("update platform_writes set partner_id = null where write_id = $1", [
+        viaPartner,
+      ]);
+      assert.equal((await new PostgresWriteRepository(pool).get(viaPartner))?.partnerId, undefined);
     });
   },
 );
@@ -825,7 +1037,9 @@ async function eventually(check: () => Promise<boolean>, what: string, ms = 15_0
 const lockHolders = async (pool: pg.Pool) =>
   (
     await pool.query<{ pid: number }>(
-      "select pid from pg_locks where locktype = 'advisory' and objid = $1 and mode = 'ShareLock' and granted",
+      // Only this test's own database: other test files run servers on others at the same time.
+      `select pid from pg_locks where locktype = 'advisory' and objid = $1 and mode = 'ShareLock'
+         and granted and database = (select oid from pg_database where datname = current_database())`,
       [PRESENCE_LOCK_NUMBER],
     )
   ).rows.map((row) => row.pid);
