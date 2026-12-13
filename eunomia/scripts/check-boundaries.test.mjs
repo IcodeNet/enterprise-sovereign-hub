@@ -247,16 +247,39 @@ test("the domain->domain message points at a section of doc 13 that states the r
   assert.match(rules[2], /no allow-list/);
 });
 
+/** Whether a layer list holds a path (an entry ending in "/" is a whole folder). */
+const listed = (list, rel) => list.some((p) => (p.endsWith("/") ? rel.startsWith(p) : rel === p));
+
+/** The paths in one of the script's layer lists (`const NAME = [ "...", ... ];`). */
+function layerList(script, name) {
+  const block = script.match(new RegExp(`const ${name} = \\[([^\\]]*)\\];`));
+  assert.ok(block, `check-boundaries.mjs has no ${name} list`);
+  return [...block[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+}
+
 test("every file the web page loads by name from chat/features/ is listed as domain code", () => {
   // The chat page loads a domain feature by its name (E01 PR 6), so no import
   // line names these files and the check cannot see that edge. Listing each one
   // as domain code keeps its own imports checked and keeps core code out of it.
+  // Being named somewhere in the script is not enough (issue #89): the file
+  // must sit in a domain list (savings or councils) and not be carved out as
+  // core, the same order the script's layerOf uses.
   const repo = join(dirname(SCRIPT), "..");
   const folder = "apps/web/app/chat/features";
   const script = readFileSync(SCRIPT, "utf8");
+  const coreInsideDomain = layerList(script, "CORE_INSIDE_DOMAIN");
+  const domain = [...layerList(script, "SAVINGS"), ...layerList(script, "COUNCILS")];
   const files = readdirSync(join(repo, folder)).filter((name) => !/\.test\.tsx?$/.test(name));
   assert.ok(files.length > 0);
   for (const name of files) {
-    assert.ok(script.includes(`"${folder}/${name}"`), `${folder}/${name} is not listed`);
+    const rel = `${folder}/${name}`;
+    assert.ok(!listed(coreInsideDomain, rel), `${rel} is listed as core (CORE_INSIDE_DOMAIN)`);
+    assert.ok(listed(domain, rel), `${rel} is not listed as savings or councils code`);
   }
+  // The JSON inventory agrees: the script itself puts the goal screens in the savings layer.
+  const inventory = JSON.parse(
+    spawnSync(process.execPath, [SCRIPT, "--json"], { encoding: "utf8" }).stdout,
+  );
+  const goals = inventory.edges.find((e) => e.from === `${folder}/goals.tsx`);
+  assert.equal(goals?.fromLayer, "savings", `${folder}/goals.tsx is not in the savings layer`);
 });
