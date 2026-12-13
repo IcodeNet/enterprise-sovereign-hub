@@ -36,6 +36,25 @@ export const PRESENCE_RETRY_MAX_MS = 30_000;
 export const PRESENCE_HEARTBEAT_MS = 5_000;
 /** How long a check may take before the connection is taken as cut (no answer from a cut connection ever comes). */
 export const PRESENCE_HEARTBEAT_TIMEOUT_MS = 2_000;
+/**
+ * How long stopping waits for the lock connection to close politely before dropping its
+ * socket. A connection cut silently never answers, so without this bound the server's
+ * shutdown would wait for ever whenever the cut happened since the last check.
+ */
+export const PRESENCE_STOP_GRACE_MS = 1_000;
+
+/** Choices for tests; a running server always uses the defaults above. */
+export interface ApiPresenceOptions {
+  /** How often the lock is checked, in milliseconds. Default: PRESENCE_HEARTBEAT_MS. */
+  heartbeatMs?: number;
+}
+
+/** Closes a connection without waiting for an answer that may never come: drops its socket. */
+function dropSocket(client: pg.Client): void {
+  (
+    client as unknown as { connection?: { stream?: { destroy(): void } } }
+  ).connection?.stream?.destroy();
+}
 
 /**
  * Holds the lock for the life of the server, and takes it again whenever the
@@ -60,6 +79,7 @@ export class ApiPresenceHolder {
   private timer: NodeJS.Timeout | null = null;
   private heartbeat: NodeJS.Timeout | null = null;
   private waitMs = PRESENCE_RETRY_FIRST_MS;
+  private readonly heartbeatMs: number;
 
   public constructor(
     private readonly connectionString: string,
@@ -67,7 +87,10 @@ export class ApiPresenceHolder {
       warn(object: object, message: string): void;
       info(object: object, message: string): void;
     },
-  ) {}
+    options: ApiPresenceOptions = {},
+  ) {
+    this.heartbeatMs = options.heartbeatMs ?? PRESENCE_HEARTBEAT_MS;
+  }
 
   public held(): boolean {
     return this.isHeld;
@@ -89,14 +112,29 @@ export class ApiPresenceHolder {
     clearTimeout(timer);
   }
 
+  /**
+   * Never hangs: closes the lock connection politely, but if no goodbye comes within
+   * PRESENCE_STOP_GRACE_MS (a connection cut silently since the last check) drops its socket.
+   */
   public async stop(): Promise<void> {
     this.stopped = true;
-    if (this.timer) clearTimeout(this.timer);
     this.isHeld = false;
+    if (this.timer) clearTimeout(this.timer);
     if (this.heartbeat) clearTimeout(this.heartbeat);
+    this.timer = null;
+    this.heartbeat = null;
     const client = this.client;
     this.client = null;
-    await client?.end().catch(() => undefined);
+    if (!client) return;
+    let grace: NodeJS.Timeout | undefined;
+    await Promise.race([
+      client.end().catch(() => undefined),
+      new Promise<void>((resolve) => {
+        grace = setTimeout(resolve, PRESENCE_STOP_GRACE_MS);
+      }),
+    ]);
+    clearTimeout(grace);
+    dropSocket(client); // already closed after a polite goodbye, so this changes nothing then
   }
 
   private async attempt(): Promise<void> {
@@ -112,9 +150,7 @@ export class ApiPresenceHolder {
       this.isHeld = false;
       if (this.heartbeat) clearTimeout(this.heartbeat);
       // A cut connection never answers, so closing politely could wait for ever: drop the socket.
-      (
-        client as unknown as { connection?: { stream?: { destroy(): void } } }
-      ).connection?.stream?.destroy();
+      dropSocket(client);
       void client.end().catch(() => undefined);
       this.log.warn({ err: reason }, "API server lock lost; public API paused until it is retaken");
       this.retryLater();
@@ -175,7 +211,7 @@ export class ApiPresenceHolder {
           lost(error);
         }
       })();
-    }, PRESENCE_HEARTBEAT_MS);
+    }, this.heartbeatMs);
     this.heartbeat.unref();
   }
 
