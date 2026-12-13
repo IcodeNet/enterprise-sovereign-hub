@@ -80,8 +80,21 @@ Langfuse) and hand the answer back as a tool result.
   unspecified and multicast. The socket connects to the checked address, so a
   second DNS answer cannot swap it (no time-of-check gap).
 - No redirects are followed. A 3xx is a failure.
-- Limits: connect 2 s, whole call 5 s (inside the turn's deadline), response
-  256 KB, JSON only (`content-type: application/json`).
+- Limits: connect 2 s, whole call 5 s, response 256 KB, JSON only
+  (`content-type: application/json`). Every platform read made during a
+  customer's turn also gets the turn's deadline (20 s): the record tools,
+  the savings data reads (`listAccounts`, `listProducts`) and the reads that
+  fill a write card. So a turn that runs out of time stops waiting on them.
+  A write sent after the customer presses Confirm is not part of a turn: it
+  keeps the 5 s limit only.
+- Each tool call as a whole (built-in tools and record tools) also has its
+  own time limit of 8 s (`TOOL_TIME_LIMIT_MS` in `packages/tools/src/kit.ts`).
+  It sits above the 5 s request limit, so a slow platform fails with that
+  request's `timeout` first, and two tries still fit inside the 20 s turn
+  deadline. A call past it fails like a platform that does not answer: the
+  read is retried once, then the turn ends as `tool_unavailable` (the
+  customer is told their details cannot be reached right now and that
+  nothing has changed, and may try again).
 - Built on Node's own `node:https` and `node:net` (`BlockList`): no new
   dependency.
 - For local development and tests only, one setting allows a loopback
