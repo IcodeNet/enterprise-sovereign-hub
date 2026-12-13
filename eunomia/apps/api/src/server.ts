@@ -1,3 +1,4 @@
+import { API_APPLICATION_NAME, nameConnections } from "./shared/postgres-application-name.js";
 import {
   FileHandoffChannel,
   memoryHandoffChannel,
@@ -496,7 +497,10 @@ export function assertDurableStorageForProduction(
 function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
   const url = process.env.EUNOMIA_DATABASE_URL;
   if (!url) return null;
-  const pool = new pg.Pool({ connectionString: url, max: 5, ...POSTGRES_TIME_LIMITS });
+  const pool = nameConnections(
+    new pg.Pool({ connectionString: url, max: 5, ...POSTGRES_TIME_LIMITS }),
+    API_APPLICATION_NAME,
+  );
   app.addHook("onClose", async () => pool.end());
   return pool;
 }

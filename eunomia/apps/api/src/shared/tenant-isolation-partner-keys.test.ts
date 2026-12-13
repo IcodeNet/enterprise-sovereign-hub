@@ -387,3 +387,75 @@ test(
     });
   },
 );
+
+/** Runs `platform-key move-legacy` as its own process, as an operator would. */
+const runMoveLegacy = (url: string) =>
+  promisify(execFile)(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      fileURLToPath(new URL("../scripts/platform-key.ts", import.meta.url)),
+      "move-legacy",
+      "--partner=partner-a",
+    ],
+    { env: { ...process.env, EUNOMIA_DATABASE_URL: url }, timeout: 20_000 },
+  ).then(
+    (done) => ({ code: 0, out: done.stdout + done.stderr }),
+    (error: { code?: number; stdout?: string; stderr?: string }) => ({
+      code: error.code ?? 1,
+      out: `${error.stdout ?? ""}${error.stderr ?? ""}`,
+    }),
+  );
+
+test(
+  "database mode: move-legacy refuses while an API server is connected, then moves once none is",
+  { skip, timeout: 60_000 },
+  async () => {
+    await withSchema(async (pool, url) => {
+      const keys = new PostgresPlatformKeyStore(pool);
+      const conversations = new PostgresPublicConversationStore(pool);
+      const now = new Date().toISOString();
+      const legacy = newPlatformKey({
+        name: "legacy",
+        scope: "runtime",
+        now,
+        partnerId: LEGACY_PARTNER_ID,
+      });
+      await keys.insert(legacy.key);
+      await conversations.create({
+        id: "legacy-gate",
+        conversationId: randomUUID(),
+        partnerId: LEGACY_PARTNER_ID,
+        customerId: CUSTOMER_A,
+        channel: "web",
+        status: "open",
+        assigneeType: "agent",
+        assigneeId: null,
+        metadata: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+      // A real API server's own pool (the app names its connections "eunomia-api").
+      await withTempDir("eunomia-move-legacy-", async (dir) => {
+        const app = buildApp({ logger: false, ...noFiles, approvalStorePath: join(dir, "a.json") });
+        try {
+          await app.inject({ method: "GET", url: "/public/v1/conversations/x" }); // opens a connection
+          const refused = await runMoveLegacy(url);
+          assert.notEqual(refused.code, 0, refused.out);
+          assert.match(refused.out, /Stop every Eunomia API server first: \d+ still connected/);
+          assert.equal((await keys.find(legacy.key.keyId))?.partnerId, LEGACY_PARTNER_ID);
+          assert.ok(await conversations.get(LEGACY_PARTNER_ID, "legacy-gate"), "nothing moved");
+        } finally {
+          await app.close();
+        }
+      });
+      // The server is stopped (its connections are gone): now it moves, and says it checked.
+      const moved = await runMoveLegacy(url);
+      assert.equal(moved.code, 0, moved.out);
+      assert.match(moved.out, /Moved 1 key\(s\) and 1 conversation\(s\) .*0 legacy rows left/);
+      assert.equal((await keys.find(legacy.key.keyId))?.partnerId, PARTNER_A);
+      assert.ok(await conversations.get(PARTNER_A, "legacy-gate"));
+    });
+  },
+);

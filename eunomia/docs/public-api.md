@@ -84,7 +84,12 @@ installation until then.**
 **Moving existing data off `legacy`.** When the first real partner is named, run
 once `pnpm --filter @eunomia/api platform-key move-legacy --partner=<partner id>`.
 It gives every key and conversation made before partners existed to that partner
-in one transaction. The SQL it runs is
+in one transaction. **Stop every API server first.** The command locks both
+tables, then looks for any database session named `eunomia-api` (every API
+server names its connections that way, whatever EUNOMIA_DATABASE_URL says) and,
+if it finds one, changes nothing and says "Stop every Eunomia API server first: N
+still connected." After the move it checks that no `legacy` row is left and
+prints the counts. Start the servers again afterwards. The SQL it runs is
 `update platform_keys set partner_id = '<id>' where partner_id = 'legacy'` and
 the same for `public_conversations`. New keys are made with
 `platform-key create --name=<who> --partner=<id>` (`--partner <id>` also works);
