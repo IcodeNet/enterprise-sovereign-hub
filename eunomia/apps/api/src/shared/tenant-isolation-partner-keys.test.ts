@@ -43,6 +43,7 @@ import { MemoryPublicConversationStore } from "../platform/conversations.js";
 import {
   customerListLines,
   MemoryCustomerGrantStore,
+  quoteCustomerId,
   type CustomerGrantStore,
 } from "../platform/customer-grants.js";
 import {
@@ -405,6 +406,31 @@ test("memory: list-customers quotes ids and marks customers other partners have 
   await checkCustomerList(new MemoryCustomerGrantStore());
 });
 
+/**
+ * Issue #67: an id with an invisible or look-alike character must not print
+ * like a different id. Everything outside printable ASCII is a \uXXXX escape,
+ * accented letters included, and the printed id is still JSON for the same id.
+ */
+test("quoted customer ids escape every character outside printable ASCII", () => {
+  const cases: [string, string][] = [
+    ["customer-001", '"customer-001"'],
+    [" x ", '" x "'],
+    ["a\u00a0b", '"a\\u00a0b"'], // non-breaking space
+    ["a\u200bb", '"a\\u200bb"'], // zero-width space
+    ["a\u202eb", '"a\\u202eb"'], // right-to-left override
+    ["caf\u00e9", '"caf\\u00e9"'], // precomposed accented letter
+    ["cafe\u0301", '"cafe\\u0301"'], // the same letter, with a combining accent
+    ["x\u007f", '"x\\u007f"'], // DEL, a control character JSON leaves as is
+    ["\u{1f600}", '"\\ud83d\\ude00"'], // beyond U+FFFF: its two UTF-16 halves
+    ['q"\\\n', '"q\\"\\\\\\n"'], // JSON's own escapes are kept
+  ];
+  for (const [id, printed] of cases) {
+    assert.equal(quoteCustomerId(id), printed, JSON.stringify(id));
+    assert.match(printed, /^[\x20-\x7e]*$/, "only printable ASCII is printed");
+    assert.equal(JSON.parse(printed), id, "the printed id reads back to the id");
+  }
+});
+
 test("partner ids: tidied, checked, and 'legacy' only on purpose", () => {
   assert.deepEqual(parsePartnerId("  Brookfield-Council "), {
     ok: true,
@@ -561,6 +587,11 @@ test(
       assert.match(spaced.out, /may now act for customer " x "\./);
       const repeat = await run("grant-customer", "--partner=partner-a", "--customer= x ");
       assert.match(repeat.out, /could already act for customer " x ";/);
+      // An invisible character prints as an escape, not as itself (issue #67).
+      const hidden = await run("grant-customer", "--partner=partner-b", "--customer=a\u200bb");
+      assert.equal(hidden.code, 0, hidden.out);
+      assert.match(hidden.out, /may now act for customer "a\\u200bb"\./);
+      assert.equal(await grants.allows(PARTNER_B, "a\u200bb"), true);
       assert.equal(await grants.allows(PARTNER_A, " x "), true);
       assert.equal(await grants.allows(PARTNER_A, "x"), false);
       // A customer already granted to another partner: granted, with no warning, since
