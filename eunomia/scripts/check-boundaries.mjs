@@ -94,6 +94,11 @@ const SAVINGS = [
   "apps/web/app/chat/components/GoalCard.tsx",
   "apps/web/app/chat/components/GoalSuggestionRow.tsx",
 ];
+// Core files that sit inside a domain folder above. Checked first, so they
+// count as core: an import of them is not a coupling, and they must not
+// import domain code themselves. The tool kit (E01 PR 5) is the
+// domain-neutral plumbing of packages/tools, served as "@eunomia/tools/kit".
+const CORE_INSIDE_DOMAIN = ["packages/tools/src/kit.ts"];
 const COUNCILS = [
   "apps/api/src/domain/routers/councils.ts",
   "apps/api/src/dev/council-platform.ts",
@@ -126,6 +131,7 @@ function walk(dir, out = []) {
 
 const layerOf = (rel) => {
   const hit = (list) => list.some((p) => (p.endsWith("/") ? rel.startsWith(p) : rel === p));
+  if (hit(CORE_INSIDE_DOMAIN)) return "core";
   if (hit(SAVINGS)) return "savings";
   if (hit(COUNCILS)) return "councils";
   return "core";

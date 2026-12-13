@@ -1,22 +1,30 @@
 import { z } from "zod";
 import { hindsight, type AccessRule } from "@eunomia/savings-engine";
 import { addMonths, mockStore, type SavingsStore } from "./mock-store.js";
+import {
+  aroundToolCall,
+  issuesOf,
+  ToolContractError,
+  type ToolContext as KitToolContext,
+} from "./kit.js";
 
-/** Every tool call runs with this authenticated scope — never trusts an ID sent in a chat message. */
-/** A FAQ search the turn hands in: an installation's own corpus instead of the built-in passages. */
-export type FaqSearch = (
-  query: string,
-  limit: number,
-) => Array<{ faqId: string; title: string; excerpt: string }>;
+/**
+ * The domain-neutral plumbing (ToolContractError, the call observer,
+ * issuesOf, FaqSearch, the base ToolContext) lives in ./kit.ts, which the
+ * core imports as `@eunomia/tools/kit` (E01 PR 5). This file is the savings
+ * tools; it re-exports the kit's names so `@eunomia/tools` offers them as
+ * before. Its ToolContext is the savings one, which widens the kit's.
+ */
+export {
+  aroundToolCall,
+  issuesOf,
+  setToolCallObserver,
+  ToolContractError,
+  type FaqSearch,
+  type ToolCallObserver,
+} from "./kit.js";
 
-export interface ToolContext {
-  customerId: string;
-  /**
-   * Where searchFaq looks, when the turn chooses (roadmap 9, owner ask
-   * 2026-11-06); missing: the built-in passages. Its results still pass the
-   * tool's output check.
-   */
-  faqSearch?: FaqSearch;
+export interface ToolContext extends KitToolContext {
   /**
    * The savings data this turn reads (fix 6): what the platform's own system
    * sent, as a store the rules run over. Missing: the installation's sample
@@ -42,59 +50,6 @@ export interface ToolDefinition<Input, Output> {
   output: z.ZodType<Output>;
   /** Checks the input against `input` and the result against `output`; throws ToolContractError on either. */
   execute: (input: Input, ctx: ToolContext) => Promise<Output>;
-}
-
-/**
- * A tool's input or output broke its declared schema (roadmap item 2). Not a
- * passing outage, so the caller does not retry it: the same call would break
- * the same way. Carries where it broke (paths and zod codes), never the
- * values, so a log line cannot leak a balance or a customer's details.
- */
-export class ToolContractError extends Error {
-  public constructor(
-    public readonly tool: string,
-    public readonly side: "input" | "output",
-    public readonly issues: Array<{ path: string; code: string }>,
-  ) {
-    super(
-      `${tool} ${side} broke its schema: ${issues.map((i) => `${i.path || "(root)"} ${i.code}`).join("; ")}`,
-    );
-    this.name = "ToolContractError";
-  }
-}
-
-/**
- * Lets the API record every tool call (its input, its checked output, or the
- * error) in its traces without this package knowing about any tracing tool.
- * One process-wide observer, set once at start-up; none means no recording.
- */
-export interface ToolCallObserver {
-  around<T>(
-    call: { tool: string; source: string; input: unknown },
-    run: () => Promise<T>,
-  ): Promise<T>;
-}
-
-let toolCallObserver: ToolCallObserver | null = null;
-
-export function setToolCallObserver(observer: ToolCallObserver | null): void {
-  toolCallObserver = observer;
-}
-
-/**
- * Records a call made outside this package (a platform's own tool, read by
- * the API) the same way as the tools here: one span with its input and its
- * checked output, so every tool answer is traced alike.
- */
-export function aroundToolCall<T>(
-  call: { tool: string; source: string; input: unknown },
-  run: () => Promise<T>,
-): Promise<T> {
-  return toolCallObserver ? toolCallObserver.around(call, run) : run();
-}
-
-export function issuesOf(error: z.ZodError): Array<{ path: string; code: string }> {
-  return error.issues.map((issue) => ({ path: issue.path.join("."), code: issue.code }));
 }
 
 /**
@@ -128,9 +83,7 @@ function defineTool<Input, Output>(
         }
         return checkedOutput.data;
       };
-      return toolCallObserver
-        ? toolCallObserver.around({ tool: name, source: def.source, input }, run)
-        : run();
+      return aroundToolCall({ tool: name, source: def.source, input }, run);
     },
   };
 }

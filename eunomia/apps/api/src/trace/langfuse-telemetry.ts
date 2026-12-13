@@ -16,7 +16,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { context, ROOT_CONTEXT, trace } from "@opentelemetry/api";
 import type { VerifierVerdict } from "@eunomia/pipeline";
-import { setToolCallObserver, ToolContractError } from "@eunomia/tools";
+import { setToolCallObserver, ToolContractError } from "@eunomia/tools/kit";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
   BasicTracerProvider,

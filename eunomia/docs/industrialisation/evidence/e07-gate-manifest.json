@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 228,
-    "combinedSha256": "b66d76170032c4245262f7387e46bd5d6b61da0b86f8d5999fb62f7e90a078d3",
+    "count": 229,
+    "combinedSha256": "a8170342a77c482f81a3fea506e3624f9a151ba7a1fa9e84d43e44ca7dc9c59f",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -272,7 +272,7 @@
       {
         "path": "apps/api/src/domain/records.ts",
         "kind": "code",
-        "sha256": "7ad3ae33e5f547741ed1394b065e1410f5fde8912719294e293ea5157c8d1636"
+        "sha256": "83525e7241440b4a65cecd2140683ba57662b2a79bdfeeebbaeba76f341869f0"
       },
       {
         "path": "apps/api/src/domain/routers/councils.ts",
@@ -322,7 +322,7 @@
       {
         "path": "apps/api/src/knowledge/corpus-faq.ts",
         "kind": "code",
-        "sha256": "e6ca987f41e79d90cabec8380edee9f7c2f1962985ea6fe52edd97de7b8cb90b"
+        "sha256": "8a0330ebdccb07b11ab9312f0788c078b1951b2378ab6fd5645d9ab36c3ccf93"
       },
       {
         "path": "apps/api/src/platform/authenticate.ts",
@@ -467,7 +467,7 @@
       {
         "path": "apps/api/src/routes/chat-turn.ts",
         "kind": "code",
-        "sha256": "c83d0303789a5200fbf00c0e7e3e839d114dfa446bb2dfd9b7294e0c21605ea5"
+        "sha256": "c3c31440af9e7cf5ed8bf2ba4df5a122d394c306f45a2abb9a092eb5ba8a4056"
       },
       {
         "path": "apps/api/src/routes/chat.ts",
@@ -722,7 +722,7 @@
       {
         "path": "apps/api/src/trace/langfuse-telemetry.ts",
         "kind": "code",
-        "sha256": "a9a97cc124c8a3cec993a0a84cbeaadaa2c0a806d4bea550dbfa4aac478929d1"
+        "sha256": "61038e1ab5faac39dd551e2604fc3128fcee5d38131c09362f7a53b94cd36d09"
       },
       {
         "path": "apps/api/src/trace/postgres-trace-repository.ts",
@@ -1163,18 +1163,23 @@
       {
         "path": "packages/tools/package.json",
         "kind": "config",
-        "sha256": "e65e27cf878e1768abe4f87633c68b9ae6eb77666f9f99eb18034ce85619a655",
+        "sha256": "b0a756b7630731489a9ac9b6b3c43854521dcb7db54507ce6b38d9f02d1fde8a",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
         "path": "packages/tools/src/eunomia-tools.ts",
         "kind": "code",
-        "sha256": "abd9ee86c825253dab784cc967a7cc0ee5b99ea8799e391bdfe3467d80426874"
+        "sha256": "47d2bafebb59286e8d29a5161f845c634990cde5374ffc6d798a3389118ac717"
       },
       {
         "path": "packages/tools/src/index.ts",
         "kind": "code",
         "sha256": "6353f28ba458f7ee957709f827c0f74ed3ae5cc00347b39f3110c6c2f69900f5"
+      },
+      {
+        "path": "packages/tools/src/kit.ts",
+        "kind": "code",
+        "sha256": "b2c56e775b2ff4dcb874f63ae23a5155e2547c1a383c3642e299b228e1a73436"
       },
       {
         "path": "packages/tools/src/mock-store.ts",

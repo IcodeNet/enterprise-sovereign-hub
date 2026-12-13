@@ -5,7 +5,8 @@
  * it with --root, so the real code is never read or changed.
  *
  * Layers (see the lists at the top of the script): "core" is everything
- * scanned that is not domain code; packages/tools/ is savings code;
+ * scanned that is not domain code; packages/tools/ is savings code, except
+ * packages/tools/src/kit.ts (the domain-neutral tool kit), which is core;
  * apps/api/src/domain/routers/councils.ts is councils code.
  */
 import assert from "node:assert/strict";
@@ -98,6 +99,27 @@ test("an allow-list entry whose import is gone fails, so the list only shrinks",
     run.stderr,
     /allow-list entry no longer needed, delete it: apps\/api\/src\/server\.ts -> packages\/tools\/src\/index\.ts/,
   );
+});
+
+test("the tool kit inside packages/tools is core: importing it passes, and it may not import savings code", () => {
+  const kit = "packages/tools/src/kit.ts";
+  const ok = check(
+    fakeTree({
+      ...base,
+      [kit]: "export const kitThing = 4;\n",
+      [CORE_FILE]: 'import { kitThing } from "@eunomia/tools/kit";\n',
+    }),
+  );
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /boundaries ok: 0 known/);
+  const bad = check(
+    fakeTree({
+      ...base,
+      [kit]: 'import { savingsTool } from "./index.js";\n',
+    }),
+  );
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /packages\/tools\/src\/kit\.ts -> packages\/tools\/src\/index\.ts/);
 });
 
 test("domain code importing core passes", () => {
