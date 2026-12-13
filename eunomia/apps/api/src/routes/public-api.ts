@@ -52,6 +52,12 @@ export interface PublicApiDeps {
   publicConversations: PublicConversationStore;
   conversations: ConversationStore;
   keyLimiter?: CustomerRateLimiter;
+  /**
+   * False while this server has lost its "API server running" lock
+   * (shared/postgres-api-presence.ts): every route answers 503 until it is retaken,
+   * so `platform-key move-legacy` can never run under a server that is still serving.
+   */
+  serverLockHeld?: () => boolean;
   approvalService: ApprovalService;
   traceService: TraceService;
   policyAuditService: PolicyAuditService;
@@ -175,6 +181,14 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
         });
       }
       return invalid(reply.status(status));
+    });
+    api.addHook("onRequest", async (_request, reply) => {
+      if (deps.serverLockHeld && !deps.serverLockHeld()) {
+        reply.header("retry-after", "5");
+        return sendPublicError(reply, 503, "unavailable", "Try again shortly.", {
+          retryable: true,
+        });
+      }
     });
     api.setNotFoundHandler((_request, reply) =>
       sendPublicError(reply, 404, "not_found", "No such route."),

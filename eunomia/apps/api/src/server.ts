@@ -1,4 +1,4 @@
-import { holdApiPresence } from "./shared/postgres-api-presence.js";
+import { ApiPresenceHolder } from "./shared/postgres-api-presence.js";
 import {
   FileHandoffChannel,
   memoryHandoffChannel,
@@ -498,23 +498,10 @@ function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
   const url = process.env.EUNOMIA_DATABASE_URL;
   if (!url) return null;
   const pool = new pg.Pool({ connectionString: url, max: 5, ...POSTGRES_TIME_LIMITS });
-  // Lets `platform-key move-legacy` see that this server is running, even while idle.
-  let presence: ReturnType<typeof holdApiPresence> | null = null;
-  app.addHook("onReady", async () => {
-    presence = holdApiPresence(url);
-    // An unreachable database must not stop the server starting: /ready reports it.
-    // Without the lock `move-legacy` cannot see this server, so it is logged.
-    await presence.catch((error: unknown) =>
-      app.log.warn(
-        { err: error },
-        "could not take the API server lock; move-legacy cannot see this server",
-      ),
-    );
-  });
-  app.addHook("onClose", async () => {
-    await (await presence?.catch(() => null))?.release();
-    await pool.end();
-  });
+  // An idle connection the database ends (a restart, an administrator) is reported here;
+  // without a handler Node treats it as an uncaught error and stops the whole server.
+  pool.on("error", (error) => app.log.warn({ err: error }, "idle database connection lost"));
+  app.addHook("onClose", async () => pool.end());
   return pool;
 }
 
@@ -625,6 +612,14 @@ export function buildApp(options: BuildAppOptions = {}) {
   guardRouteSignIn(app);
   // One Postgres pool for every store that lives there, when EUNOMIA_DATABASE_URL is set.
   const pool = databasePoolFor(app);
+  // Lets `platform-key move-legacy` see that this server is running, even while idle. While
+  // the lock is not held, the public API answers 503 and /ready fails (a server that has lost
+  // it must not serve unseen). An unreachable database does not stop the start: it keeps retrying.
+  const presence = pool ? new ApiPresenceHolder(process.env.EUNOMIA_DATABASE_URL!, app.log) : null;
+  if (presence) {
+    app.addHook("onReady", () => presence.start());
+    app.addHook("onClose", () => presence.stop());
+  }
   /**
    * Anything that escapes a route is answered from the error catalogue, never
    * with the internal message (Fastify's default 500 body echoes it, which was
@@ -982,7 +977,17 @@ export function buildApp(options: BuildAppOptions = {}) {
       },
     );
     const dependencies = await probes.check();
-    return reply.status(result.ready ? 200 : 503).send({ ...result, dependencies });
+    const lockLost = presence !== null && !presence.held();
+    const answer = lockLost
+      ? {
+          ready: false,
+          checks: {
+            ...result.checks,
+            serverLock: "unavailable: the API server lock is not held; retrying",
+          },
+        }
+      : result;
+    return reply.status(answer.ready ? 200 : 503).send({ ...answer, dependencies });
   });
   registerRoutes(
     app,
@@ -1007,6 +1012,7 @@ export function buildApp(options: BuildAppOptions = {}) {
       ...publicStores,
       conversations,
       writes,
+      ...(presence ? { serverLockHeld: () => presence.held() } : {}),
       keyLimiter: new CustomerRateLimiter({
         maxPerWindow: Number(process.env.EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE) || 600,
         windowMs: 60_000,

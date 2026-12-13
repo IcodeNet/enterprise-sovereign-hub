@@ -92,16 +92,27 @@ it, even one that has served nothing for hours, it changes nothing, says "Stop
 every Eunomia API server first" and exits with code 2. It does not see a server
 running a version from before this check, because that one holds no lock: stop
 those by hand. It then locks both tables, waiting at most 15 seconds per lock
-(`EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS` changes this); if another program keeps
+(`EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS` changes this: a whole number of milliseconds, 1 or more); if another program keeps
 them busy it says so, changes nothing and exits with code 2. After the move it
 checks that no `legacy` row is left and prints the counts. Start the servers
-again afterwards. The SQL it runs is
+again afterwards. `EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS` must be a whole number of milliseconds, 1 or more (anything else is refused with exit code 2; 0 would mean waiting for ever). The SQL it runs is
 `update platform_keys set partner_id = '<id>' where partner_id = 'legacy'` and
 the same for `public_conversations`. New keys are made with
 `platform-key create --name=<who> --partner=<id>` (`--partner <id>` also works);
 the id is trimmed, lower-cased, 1 to 64 letters, digits or hyphens. `legacy` is
 refused unless `--join-legacy` is added, to make a key that joins the old data
 on purpose.
+
+**If a server loses its lock.** If the server's lock connection is cut (a network
+fault, a database restart) or the database was unreachable at start-up, the
+server keeps trying again (after 0.5 s, then twice as long each time, up to 30 s)
+and logs each loss and regain. While it does not hold the lock, every
+`/public/v1` request answers `503 unavailable` ("Try again shortly", retryable,
+with `retry-after`) and `/ready` answers 503 with a `serverLock` reason, so a
+server that `move-legacy` cannot see is never serving. A server that starts
+while a move is running waits the same way and serves as soon as the move ends.
+Connect the API servers and the key tool to PostgreSQL directly: a connection
+pooler in transaction mode (PgBouncer, for example) breaks session locks.
 
 **Upgrading.** Restart every API server together; do not do a rolling deploy.
 A server still on the old version ignores the partner column and would let one

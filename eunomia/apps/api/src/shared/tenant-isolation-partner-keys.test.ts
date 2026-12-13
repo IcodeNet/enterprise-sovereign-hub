@@ -22,6 +22,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { createServer, connect, type Server } from "node:net";
 import { promisify } from "node:util";
 import pg from "pg";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
@@ -388,6 +389,31 @@ test(
   },
 );
 
+/**
+ * A database of its own (the "API server running" lock is per database, so servers
+ * of other tests running at the same time must not be seen by these), dropped after.
+ */
+async function withDatabase(run: (pool: pg.Pool, url: string) => Promise<void>): Promise<void> {
+  const name = `partner_lock_test_${randomUUID().replaceAll("-", "")}`;
+  const admin = new pg.Pool({ connectionString: databaseUrl });
+  const url = new URL(databaseUrl ?? "");
+  url.pathname = `/${name}`;
+  const saved = process.env.EUNOMIA_DATABASE_URL;
+  await admin.query(`create database ${name}`);
+  const pool = new pg.Pool({ connectionString: url.toString() });
+  pool.on("error", () => undefined); // dropped with its sessions still open
+  try {
+    process.env.EUNOMIA_DATABASE_URL = url.toString();
+    await run(pool, url.toString());
+  } finally {
+    if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+    else process.env.EUNOMIA_DATABASE_URL = saved;
+    await pool.end();
+    await admin.query(`drop database if exists ${name} with (force)`);
+    await admin.end();
+  }
+}
+
 /** Runs `platform-key move-legacy` as its own process, as an operator would. */
 const runMoveLegacy = (url: string, env: Record<string, string> = {}) =>
   promisify(execFile)(
@@ -435,7 +461,7 @@ test(
   "database mode: move-legacy refuses while an API server runs, even an idle one, then moves",
   { skip, timeout: 90_000 },
   async () => {
-    await withSchema(async (pool, url) => {
+    await withDatabase(async (pool, url) => {
       const { keys, conversations, keyId } = await seedLegacy(pool, "legacy-gate");
       await withTempDir("eunomia-move-legacy-", async (dir) => {
         const app = buildApp({ logger: false, ...noFiles, approvalStorePath: join(dir, "a.json") });
@@ -466,7 +492,7 @@ test(
   "database mode: move-legacy gives a plain message and exit 2 when the tables stay busy",
   { skip, timeout: 60_000 },
   async () => {
-    await withSchema(async (pool, url) => {
+    await withDatabase(async (pool, url) => {
       const { keys, keyId } = await seedLegacy(pool, "legacy-busy");
       // Another program is in the middle of a transaction that has read the conversations.
       const busy = await pool.connect();
@@ -483,5 +509,156 @@ test(
         busy.release();
       }
     });
+  },
+);
+
+const PRESENCE_LOCK_NUMBER = 4_242_008;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Polls until `check` is true, up to `ms`; fails with `what` otherwise. */
+async function eventually(check: () => Promise<boolean>, what: string, ms = 15_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return;
+    await sleep(100);
+  }
+  assert.fail(`never happened: ${what}`);
+}
+/** Session ids (pids) holding the "API server running" lock. */
+const lockHolders = async (pool: pg.Pool) =>
+  (
+    await pool.query<{ pid: number }>(
+      "select pid from pg_locks where locktype = 'advisory' and objid = $1 and mode = 'ShareLock' and granted",
+      [PRESENCE_LOCK_NUMBER],
+    )
+  ).rows.map((row) => row.pid);
+
+test(
+  "database mode: a server that loses its lock answers 503 and not ready until it retakes it",
+  { skip, timeout: 90_000 },
+  async () => {
+    await withDatabase(async (pool, url) => {
+      await withTempDir("eunomia-lock-lost-", async (dir) => {
+        const app = buildApp({ logger: false, ...noFiles, approvalStorePath: join(dir, "a.json") });
+        const publicStatus = async () =>
+          (await app.inject({ method: "GET", url: "/public/v1/conversations/x" })).statusCode;
+        try {
+          await app.ready();
+          const mine = await lockHolders(pool);
+          assert.equal(mine.length, 1, "the server holds the lock once it is ready");
+          assert.equal(await publicStatus(), 401, "served (no key given, so not signed in)");
+          assert.equal((await runMoveLegacy(url)).code, 2, "refused while the lock is held");
+          // The lock session ends, as in a network blip or a database restart.
+          await pool.query("select pg_terminate_backend($1)", [mine[0]]);
+          await eventually(
+            async () => (await publicStatus()) === 503,
+            "503 while the lock is lost",
+          );
+          const body = (
+            await app.inject({ method: "GET", url: "/public/v1/conversations/x" })
+          ).json();
+          assert.equal(body.code, "unavailable");
+          assert.equal((await app.inject({ method: "GET", url: "/ready" })).statusCode, 503);
+          // The server retakes it by itself, and is served and seen again.
+          await eventually(async () => (await publicStatus()) === 401, "served again");
+          assert.equal((await lockHolders(pool)).length, 1);
+          assert.equal((await app.inject({ method: "GET", url: "/ready" })).statusCode, 200);
+          assert.equal((await runMoveLegacy(url)).code, 2, "refused again once retaken");
+        } finally {
+          await app.close();
+        }
+      });
+    });
+  },
+);
+
+test(
+  "database mode: a server that starts while a move holds the lock is paused, then served",
+  { skip, timeout: 60_000 },
+  async () => {
+    await withDatabase(async (pool, url) => {
+      // What move-legacy holds while it works: the lock, exclusively.
+      const mover = new pg.Client({ connectionString: url });
+      await mover.connect();
+      await mover.query("select pg_advisory_lock($1)", [PRESENCE_LOCK_NUMBER]);
+      await withTempDir("eunomia-lock-wait-", async (dir) => {
+        const app = buildApp({ logger: false, ...noFiles, approvalStorePath: join(dir, "a.json") });
+        try {
+          await app.ready(); // starts at once, without the lock
+          const status = async () =>
+            (await app.inject({ method: "GET", url: "/public/v1/conversations/x" })).statusCode;
+          assert.equal(await status(), 503);
+          await mover.end(); // the move is over: the lock is free
+          await eventually(async () => (await status()) === 401, "served after the move");
+        } finally {
+          await app.close();
+        }
+      });
+    });
+  },
+);
+
+test(
+  "database mode: a server started while the database is unreachable takes the lock once it is back",
+  { skip, timeout: 60_000 },
+  async () => {
+    await withDatabase(async (pool, url) => {
+      // A forwarder in front of the database that is not listening yet.
+      const free = createServer();
+      await new Promise<void>((resolve) => free.listen(0, "127.0.0.1", resolve));
+      const port = (free.address() as { port: number }).port;
+      await new Promise((resolve) => free.close(resolve));
+      const proxied = new URL(url);
+      proxied.hostname = "127.0.0.1";
+      proxied.port = String(port);
+      const real = new URL(url);
+      let forwarder: Server | null = null;
+      const saved = process.env.EUNOMIA_DATABASE_URL;
+      process.env.EUNOMIA_DATABASE_URL = proxied.toString();
+      await withTempDir("eunomia-lock-late-", async (dir) => {
+        const app = buildApp({ logger: false, ...noFiles, approvalStorePath: join(dir, "a.json") });
+        try {
+          await app.ready(); // the database is not there: the server still starts
+          assert.equal((await app.inject({ method: "GET", url: "/ready" })).statusCode, 503);
+          assert.equal(
+            (await app.inject({ method: "GET", url: "/public/v1/conversations/x" })).statusCode,
+            503,
+          );
+          forwarder = createServer((client) => {
+            const upstream = connect(Number(real.port), real.hostname);
+            client.on("error", () => upstream.destroy());
+            upstream.on("error", () => client.destroy());
+            client.pipe(upstream).pipe(client);
+          });
+          await new Promise<void>((resolve) => forwarder!.listen(port, "127.0.0.1", resolve));
+          await eventually(async () => (await lockHolders(pool)).length === 1, "lock taken");
+          await eventually(
+            async () =>
+              (await app.inject({ method: "GET", url: "/public/v1/conversations/x" }))
+                .statusCode === 401,
+            "served once the database is back",
+          );
+          assert.equal((await runMoveLegacy(url)).code, 2, "move-legacy now sees the server");
+        } finally {
+          await app.close();
+          forwarder?.close();
+          if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+          else process.env.EUNOMIA_DATABASE_URL = saved;
+        }
+      });
+    });
+  },
+);
+
+test(
+  "database mode: move-legacy refuses a lock wait of 0 or a fraction instead of waiting for ever",
+  { skip, timeout: 30_000 },
+  async () => {
+    for (const bad of ["0", "0.4", "-1", "abc"]) {
+      const result = await runMoveLegacy(databaseUrl ?? "", {
+        EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS: bad,
+      });
+      assert.equal(result.code, 2, `${bad}: ${result.out}`);
+      assert.match(result.out, /whole number of milliseconds, 1 or more/);
+    }
   },
 );

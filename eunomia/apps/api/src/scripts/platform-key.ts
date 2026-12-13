@@ -99,7 +99,14 @@ try {
     else printSecret(rotated.secret, rotated.key.keyId);
   } else if (command === "move-legacy") {
     const partnerId = partnerArg(false);
-    const waitMs = Number(process.env.EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS) || 15_000;
+    const waitSetting = process.env.EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS;
+    const waitMs = waitSetting === undefined || waitSetting === "" ? 15_000 : Number(waitSetting);
+    // A whole number of milliseconds, 1 or more: PostgreSQL reads 0 as "wait for ever".
+    if (!Number.isInteger(waitMs) || waitMs < 1) {
+      fail(
+        "EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS must be a whole number of milliseconds, 1 or more.",
+      );
+    }
     // Two connections of its own: one only holds the "no API server" lock; the other does the work.
     const guard = new pg.Client({ connectionString: url });
     const work = new pg.Client({ connectionString: url });
@@ -116,7 +123,7 @@ try {
         );
       }
       // Bounds every wait for a table lock below, including the start-up table checks.
-      await work.query(`set lock_timeout = ${Math.trunc(waitMs)}`);
+      await work.query(`set lock_timeout = ${waitMs}`);
       // The stores only send queries, so one connection serves them (the type wants a pool).
       const asPool = work as unknown as pg.Pool;
       await new PostgresPublicConversationStore(asPool).ready();
