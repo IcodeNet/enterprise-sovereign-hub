@@ -126,4 +126,35 @@ test("one domain importing another domain's code fails", () => {
     run.stderr,
     /domain->domain import: packages\/tools\/src\/index\.ts:1 -> apps\/api\/src\/domain\/routers\/councils\.ts/,
   );
+  // Points at the section that states the rule, not section 1 (which only defines the layers).
+  assert.match(run.stderr, /section 3, the "PR 1 done" note/);
+  assert.doesNotMatch(run.stderr, /section 1\./);
+});
+
+/** Runs the script with raw arguments (no fake tree). */
+function runWith(args) {
+  return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
+}
+
+test("--root with a folder that does not exist exits 2 with one plain line", () => {
+  const missing = join(tmpdir(), "boundaries-no-such-folder-71");
+  const run = runWith(["--check", "--root", missing]);
+  assert.equal(run.status, 2);
+  assert.equal(run.stderr.trim().split("\n").length, 1, run.stderr);
+  assert.match(run.stderr, /--root folder not found/);
+  assert.doesNotMatch(run.stderr, /\bat \S+:\d+:\d+/); // no stack trace
+  assert.equal(run.stdout, "");
+});
+
+test("--root with no value exits 2 and does not fall back to the real tree", () => {
+  for (const args of [
+    ["--check", "--root"],
+    ["--root", "--check"],
+  ]) {
+    const run = runWith(args);
+    assert.equal(run.status, 2, args.join(" "));
+    assert.equal(run.stderr.trim().split("\n").length, 1, run.stderr);
+    assert.match(run.stderr, /--root needs a folder/);
+    assert.doesNotMatch(run.stdout, /boundaries ok/);
+  }
 });

@@ -27,7 +27,8 @@
  *                                                then only delete entries)
  *   --root <folder>                              check another tree laid out
  *                                                like eunomia/ (used by the
- *                                                script's own test)
+ *                                                script's own test); a missing
+ *                                                value or folder exits 2
  *
  * CI runs --check on every pull request (.github/workflows/eunomia-pr.yml).
  * The plan it serves: docs/industrialisation/13-e01-extraction-plan.md.
@@ -40,11 +41,22 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// --root <folder>: a missing value or a folder that does not exist is a usage
+// error (exit 2, one plain line), never a silent fall back to the real tree.
 const rootArg = process.argv.indexOf("--root");
-const ROOT =
-  rootArg > 0 && process.argv[rootArg + 1]
-    ? resolve(process.argv[rootArg + 1])
-    : resolve(dirname(fileURLToPath(import.meta.url)), "..");
+let ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+if (rootArg > 0) {
+  const value = process.argv[rootArg + 1];
+  if (!value || value.startsWith("--")) {
+    console.error("check-boundaries: --root needs a folder, e.g. --root ../some-tree");
+    process.exit(2);
+  }
+  ROOT = resolve(value);
+  if (!existsSync(ROOT) || !statSync(ROOT).isDirectory()) {
+    console.error(`check-boundaries: --root folder not found: ${ROOT}`);
+    process.exit(2);
+  }
+}
 const ALLOWLIST = join(ROOT, "scripts", "boundary-allowlist.json");
 
 // Folders whose shipped code is scanned.
@@ -233,7 +245,7 @@ if (process.argv.includes("--check")) {
       [
         "  What to do: one domain must not use another domain's code (savings and councils stay",
         "  apart). Move the shared part into core code. There is no allow-list for this.",
-        `  See ${PLAN}, section 1.`,
+        `  See ${PLAN}, section 3, the "PR 1 done" note (third rule).`,
       ].join("\n"),
     );
   if (added.length || stale.length || domainToOther.length) process.exit(1);
