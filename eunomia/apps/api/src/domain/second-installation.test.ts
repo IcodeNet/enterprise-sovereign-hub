@@ -98,3 +98,46 @@ test("Brookfield answers from its own FAQ in its own words, and no savings tool 
     }
   });
 });
+
+test("building the app for Brookfield keeps goals off, even with the savings goal code loaded", async () => {
+  const { goalsFeature, goalsFeatureFor } = await import("./goals-feature.js");
+  const { domainPack, installationSettings } = await import("./domain-pack.js");
+  await withTempDir("eunomia-brookfield-", async (dir) => {
+    const app = buildApp({
+      approvalStorePath: join(dir, "approvals.json"),
+      challengeStorePath: join(dir, "challenges.json"),
+      traceStorePath: join(dir, "traces.json"),
+      policyAuditPath: join(dir, "policy-audit.jsonl"),
+      logger: false,
+    });
+    try {
+      // The core still loads the savings code today (plan PR 4 changes that), so the feature is registered...
+      assert.ok(goalsFeature());
+      // ...but the councils pack turns goals off, so the core is never handed it.
+      const goalsOn = domainPack(installationSettings().domain).features.goals;
+      assert.equal(goalsOn, false);
+      assert.equal(goalsFeatureFor(goalsOn), null);
+      const turn = (
+        await app.inject({
+          method: "POST",
+          url: "/v1/chat",
+          headers: { authorization: "Bearer demo-customer-001" },
+          payload: { message: "I'm saving for a house, when is my bin collected?" },
+        })
+      ).json() as { intent: string; goalSuggestion?: unknown; goalAction?: unknown };
+      assert.equal(turn.goalSuggestion, undefined, "no goal cue for a resident");
+      const command = (
+        await app.inject({
+          method: "POST",
+          url: "/v1/chat",
+          headers: { authorization: "Bearer demo-customer-001" },
+          payload: { message: "Forget my goal" },
+        })
+      ).json() as { intent: string; goalAction?: unknown };
+      assert.notEqual(command.intent, "goal");
+      assert.equal(command.goalAction, undefined);
+    } finally {
+      await app.close();
+    }
+  });
+});
