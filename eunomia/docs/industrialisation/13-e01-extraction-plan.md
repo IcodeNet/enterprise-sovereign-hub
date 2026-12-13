@@ -1,6 +1,6 @@
 # E01 audit and plan: platform extraction and modularisation
 
-Date: 13 December 2026. Branch `e01/extraction-plan`, based on `industrialisation/eunomia` at commit `dfb0551` ("E12: @eunomia/client, a typed client for the partner API", PR #50). Issue: [#2](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/2). Its acceptance test is: "Existing savings and council regression suites pass; third fixture installation starts without core edits."
+Date: 13 December 2026. Branch `e01/extraction-plan`, based on `industrialisation/eunomia` at commit `dfb0551` ("E12: @eunomia/client, a typed client for the partner API", [PR #50](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/50)). Issue: [#2](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/2). Its acceptance test is: "Existing savings and council regression suites pass; third fixture installation starts without core edits."
 
 Everything below was measured with free, offline checks. No model was called and nothing was downloaded. The measuring script is `eunomia/scripts/check-boundaries.mjs` (run `node scripts/check-boundaries.mjs` from `eunomia/`).
 
@@ -15,7 +15,7 @@ Everything below was measured with free, offline checks. No model was called and
 | Domain data | Wording, intents, rules, floor text, sample data. JSON only, no code. | `domains/savings/`, `domains/councils/`, `domains/core/questions/`. |
 | Installation | One client's settings: branding, wording overrides, corpus, tool endpoints. JSON only. | `clients/eunomia/`, `clients/brookfield/` (a council), `clients/tidewell/` (a savings platform). |
 
-The split between "core" and "domain code" is my reading of `docs/installation-extraction.md`; the file lists are at the top of the script and are the thing to correct if the owner disagrees. Test files are left out of the counts.
+The split between "core" and "domain code" is my reading of [`docs/installation-extraction.md`](../installation-extraction.md); the file lists are at the top of the script and are the thing to correct if the owner disagrees. Test files are left out of the counts.
 
 ### Coupling inventory
 
@@ -66,14 +66,14 @@ Regression check on this commit: the API suite ran 762 tests, 734 passed, 0 fail
 
 ## 3. Sequenced plan
 
-Two checks named below: **golden-turn tests** replay recorded chat turns and fail if the answer, the tools called or the trace change; the **offline eval gate** (`pnpm eval:gate`) scores the agent on saved test cases without calling a model and fails if a score drops below its floor.
+Two checks named below: **golden-turn tests** replay recorded chat turns and fail if the reply or its policy-audit record changes; the **offline eval gate** (`pnpm eval:gate`) is the full evaluation gate: it scores the agent on saved test cases and runs its other checks (a preflight probe, review-queue routing, a drift monitor and an event-hygiene check), all without calling a model, and fails if a score drops below its floor. `pnpm eval:run` runs the scoring alone.
 
-Each PR is reviewable alone and carries its own check. Sizes: S under about 150 changed lines, M up to about 500, L above that. Order is by risk, lowest first. Per [`05-implementation-plan.md`](05-implementation-plan.md), E01 moves code only after E02 (authentication) and E08 (storage) land; PRs 1 and 2 move nothing and can go first.
+Each PR is reviewable alone and carries its own check. Typecheck below means running the TypeScript compiler to catch type errors without building. Sizes: S under about 150 changed lines, M up to about 500, L above that. Order is by risk, lowest first. Per [`05-implementation-plan.md`](05-implementation-plan.md), E01 moves code only after E02 (authentication) and E08 (storage) land; PRs 1 and 2 move nothing and can go first.
 
 | # | PR | Size | Check that proves it | Risk |
 |---|----|------|----------------------|------|
-| 1 | Boundary check in CI: this PR already adds `scripts/check-boundaries.mjs` and `scripts/boundary-allowlist.json` (today's 48 pairs); PR 1 adds a step in `.github/workflows/eunomia-pr.yml` that runs it. Fails on any new core-into-domain import, and on a list entry whose import is gone, so the list only shrinks. Add a unit test of the script on a small fake tree. | S | The script's own test; CI step red when a test import is added. | None (no product code) |
-| 2 | Third-fixture smoke test: a test that builds a throwaway installation folder in a temp directory (a new council and a new savings platform, from copies of the smallest folders) and boots the app, with the clients folder passed in (a small change to accept a directory). Asserts `/v1/installation` and one chat turn, and that no savings tool runs for the council. | S | The test itself. | Low |
+| 1 | Boundary check in CI (continuous integration: the automatic "Eunomia checks" that run on every pull request): this PR already adds `scripts/check-boundaries.mjs` and `scripts/boundary-allowlist.json` (today's 48 pairs); PR 1 adds a step in `.github/workflows/eunomia-pr.yml` that runs it. Fails on any new core-into-domain import, and on a list entry whose import is gone, so the list only shrinks. Add a unit test of the script on a small fake tree. | S | The script's own test; CI step red when a test import is added. | None (no product code) |
+| 2 | Third-fixture smoke test (a quick check that the app starts and answers at all): a test that builds a throwaway installation folder in a temp directory (a new council and a new savings platform, from copies of the smallest folders) and boots the app, with the clients folder passed in (a small change to accept a directory). Asserts `/v1/installation` and one chat turn, and that no savings tool runs for the council. | S | The test itself. | Low |
 | 3 | Move `goals/goal-facts.ts` types the trace code uses into a neutral "turn facts" type in core; trace, outcome and public API stop importing goals. | S | Typecheck, trace and golden-turn tests unchanged; allow-list shrinks by 5 or more. | Low |
 | 4 | Router registry from a function call, not a fixed table: the savings and councils routers register themselves from one small bootstrap file. Core stops importing both. | S | Router tests; unknown router name still stops start-up; allow-list drops 3 pairs (4 import lines). | Low. Touches intent classification, see flags. |
 | 5 | Split `packages/tools` into a domain-neutral tool kit (`ToolContext`, `ToolContractError`, `aroundToolCall`, the call observer, `issuesOf`, `FaqSearch`) and the savings tools plus store. Core and `domain/records.ts` import only the kit. | M | Typecheck; tools, records and tracing tests unchanged; allow-list drops about 8. | Medium: wide import churn, mostly mechanical |
@@ -81,7 +81,7 @@ Each PR is reviewable alone and carries its own check. Sizes: S under about 150 
 | 7 | Savings tools out of the agent: `eunomia-agent.ts`, `online-composer.ts`, `executors.ts`, `writes/kinds.ts` take a tool set from the pack's bound tools instead of importing the savings tool list. Move the 73 savings-word lines of `eunomia-agent.ts` into the savings pack or a savings module. | L | Golden-turn tests, savings and council regression suites, offline eval gate: identical results before and after. | High: this is the turn pipeline |
 | 8 | Intents as data: replace the closed `Intent` type with the pack's declared list plus the core's few fixed ones (about, unknown, record, write, faq, advice). Add a test where a new domain with its own router and intents boots from a folder in a test directory. | L | The third-fixture test grows a new-domain case; typecheck. | High: type used everywhere |
 | 9 | Dev servers and evals: `records-server`, `test-savings-platform` and the five eval files choose a domain's sample platform by name, not by import. | M | `pnpm test`, `eval:run`, `eval:gate` unchanged. | Low to medium |
-| 10 | Remove the last allow-list entries and make the check strict (no list). Update `docs/installation-extraction.md` and the wiki pages. | S | Check passes with an empty list. | Low |
+| 10 | Remove the last allow-list entries and make the check strict (no list). Update [`docs/installation-extraction.md`](../installation-extraction.md) and the wiki pages. | S | Check passes with an empty list. | Low |
 
 After each PR, run the check from PR 1 and `pnpm test`; the allow-list file must be smaller than before or the PR must say why not.
 
@@ -102,6 +102,6 @@ These files decide policy, check evidence or gate evaluations. The owner reviews
 - Do not touch prompts or tone. The record shows a prompt wording change cost the FSCS grounding eval (a scored test that answers about deposit protection quote their sources) several points ([`installation-extraction.md`](../installation-extraction.md), step 3).
 - Do not grow the allow-list to get a PR through. Fixing the import or splitting the PR is the answer.
 - The script reads imports with a pattern match, not the TypeScript compiler. It counts type-only imports, ignores dynamic paths it cannot resolve, and the file lists at its top are a judgement. A reviewer should treat a "clean" result as "no known imports", not proof of independence. Moving to the compiler's API is a later option.
-- Only the offline path was run. The .NET end-to-end suite, Playwright and the container builds were not run for this document.
+- Only the offline path was run. The .NET end-to-end suite (tests written in C# that drive the running API from outside), Playwright (browser tests that click through the web app) and the container builds were not run for this document.
 - The check compares file pairs, not lines: a new import line inside a pair that is already on the allow-list passes unnoticed. Reviewers should still read import changes in allow-listed files.
 - Several "savings" words in core are in comments and examples; deleting them is cosmetic and should not be bundled with a move.
