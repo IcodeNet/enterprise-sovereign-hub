@@ -393,6 +393,8 @@ export interface ChatTurnDeps {
       previousIntent?: string;
       previousMessage?: string;
       faqSearch?: FaqSearch;
+      /** The turn's deadline, so the tools' platform data reads stop waiting when it passes. */
+      signal?: AbortSignal;
     },
     classification: IntentClassification,
   ): Promise<AgentRunResult>;
@@ -996,6 +998,7 @@ export const offerWrite: ChatTurnStep<Consented, Consented> = {
         customerId: ctx.turn.customerId,
         write: classification.write,
         traceId: ctx.turn.traceId,
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
       });
     } catch (error) {
       throw new TurnError(
@@ -1173,6 +1176,7 @@ export const runTool: ChatTurnStep<Consented, Tooled> = {
               ...(ctx.previousIntent ? { previousIntent: ctx.previousIntent } : {}),
               ...(ctx.previousMessage ? { previousMessage: ctx.previousMessage } : {}),
               ...(ctx.faqSearch ? { faqSearch: ctx.faqSearch } : {}),
+              ...(ctx.signal ? { signal: ctx.signal } : {}),
             },
             classification,
           );

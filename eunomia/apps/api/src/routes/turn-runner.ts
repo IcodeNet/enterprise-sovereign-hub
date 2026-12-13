@@ -30,6 +30,23 @@ import {
   type TurnReply,
 } from "./chat-turn.js";
 
+/**
+ * The tools' context for one turn: who it is for, the turn's FAQ search, and
+ * the platform's savings data when bound. The turn's deadline signal goes to
+ * the savings data reads (E06 PR 3), so a turn that runs out of time stops
+ * waiting on them instead of relying only on each request's 5-second limit.
+ */
+export function agentToolContext(
+  ctx: Parameters<ChatTurnDeps["runAgent"]>[1],
+  savings: ReturnType<typeof installationToolBindings>["savings"],
+) {
+  return {
+    customerId: ctx.customerId,
+    ...(ctx.faqSearch ? { faqSearch: ctx.faqSearch } : {}),
+    ...(savings ? { savings: savings(ctx.customerId, ctx.signal) } : {}),
+  };
+}
+
 /** The ports every door shares: the installation's rules and the turn's own machinery. */
 export function sharedTurnPorts(): Pick<
   ChatTurnDeps,
@@ -57,19 +74,10 @@ export function sharedTurnPorts(): Pick<
     ...(records ? { records } : {}),
     outOfScopeReply: (customerId) => outOfScopeReply(customerId),
     runAgent: (message, ctx, classification) =>
-      runAgent(
-        message,
-        {
-          customerId: ctx.customerId,
-          ...(ctx.faqSearch ? { faqSearch: ctx.faqSearch } : {}),
-          ...(savings ? { savings: savings(ctx.customerId) } : {}),
-        },
-        classification,
-        {
-          previousIntent: ctx.previousIntent,
-          previousMessage: ctx.previousMessage,
-        },
-      ),
+      runAgent(message, agentToolContext(ctx, savings), classification, {
+        previousIntent: ctx.previousIntent,
+        previousMessage: ctx.previousMessage,
+      }),
     publish: (event) => realtimeEventBus.publish(event),
     now: () => Date.now(),
     isoNow: () => new Date().toISOString(),

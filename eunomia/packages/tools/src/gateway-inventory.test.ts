@@ -12,16 +12,25 @@ import {
   getAccountDetails,
   searchFaq,
   setToolCallObserver,
+  TOOL_TIME_LIMIT_MS,
   ToolContractError,
+  ToolTimeoutError,
   type ToolCallObserver,
 } from "./eunomia-tools.js";
-import type { SavingsStore } from "./mock-store.js";
+import { mockStore, type SavingsStore } from "./mock-store.js";
 
 /** A value shaped like a secret, so a test can prove it never reaches an error message. */
 const SECRET_LIKE = "sk-live-0123456789abcdef0123456789abcdef";
 
 /** A data source that never answers. */
 const never = () => new Promise<SavingsStore>(() => undefined);
+
+/** How many timers the process holds right now. */
+const activeTimers = () =>
+  process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
+
+/** A data source that answers at once, with the sample data. */
+const quick = async (): Promise<SavingsStore> => mockStore;
 
 test("the tool registry is exactly these eight names, held in an object that is not frozen at run time", () => {
   assert.deepEqual(Object.keys(eunomiaTools).sort(), [
@@ -123,22 +132,91 @@ test("the observer sees every call, with the input as sent (before its check), e
   ]);
 });
 
-test("GAP (inventory PR 3): a tool has no time limit of its own; a data source that never answers leaves the call waiting", async () => {
+test("inventory PR 3 (fixed): a tool has a time limit of its own; a data source that never answers fails the call as ToolTimeoutError", async (t) => {
   /**
-   * Today the only limits are outside the tool: the 5-second limit on each
-   * signed request to a platform (apps/api/src/platform/outbound.ts) and the
-   * 20-second turn deadline in the chat pipeline. A tool reading a slow
-   * in-process source waits as long as the source does.
+   * Before PR 3 the only limits were outside the tool (the 5-second limit on
+   * each signed platform request and the 20-second turn deadline), so a tool
+   * reading a slow in-process source waited as long as the source did. Now
+   * every call is held to TOOL_TIME_LIMIT_MS. The clock is mocked, so the
+   * test does not wait 8 real seconds.
    */
+  assert.equal(TOOL_TIME_LIMIT_MS, 8_000);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const call = getAccountDetails.execute({}, { customerId: "customer-001", savings: never });
-  const outcome = await Promise.race([
-    call.then(
-      () => "settled",
-      () => "settled",
+  let outcome = "still waiting";
+  const settled = call.then(
+    () => {
+      outcome = "answered";
+    },
+    (error: unknown) => {
+      outcome = "failed";
+      return error;
+    },
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(TOOL_TIME_LIMIT_MS - 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(outcome, "still waiting", "not before the limit");
+  t.mock.timers.tick(1);
+  const error = await settled;
+  assert.equal(outcome, "failed");
+  assert.ok(error instanceof ToolTimeoutError);
+  // A plain outage, not a contract error: the chat pipeline retries it once, then tool_unavailable.
+  assert.ok(!(error instanceof ToolContractError));
+  assert.equal(error.tool, "getAccountDetails");
+  assert.equal(error.limitMs, TOOL_TIME_LIMIT_MS);
+  assert.equal(error.message, "getAccountDetails gave no answer within 8000 ms");
+});
+
+test("a timed-out call reaches the observer as an error, like any other failed call", async (t) => {
+  const seen: string[] = [];
+  setToolCallObserver({
+    async around(call, run) {
+      try {
+        return await run();
+      } catch (error) {
+        seen.push(`${call.tool}: ${error instanceof ToolTimeoutError ? "timeout" : "error"}`);
+        throw error;
+      }
+    },
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const call = getAccountDetails.execute({}, { customerId: "customer-001", savings: never });
+    const settled = call.catch((error: unknown) => error);
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(TOOL_TIME_LIMIT_MS);
+    assert.ok((await settled) instanceof ToolTimeoutError);
+  } finally {
+    setToolCallObserver(null);
+  }
+  assert.deepEqual(seen, ["getAccountDetails: timeout"]);
+});
+
+test("a call that answers within the limit, or fails, is unchanged and leaves no timer behind", async () => {
+  /**
+   * Real timers here: an 8-second timer left running after the call would
+   * show up as an extra active "Timeout" in the process.
+   */
+  const before = activeTimers();
+  const viaSource = await getAccountDetails.execute(
+    {},
+    { customerId: "customer-001", savings: quick },
+  );
+  const direct = await getAccountDetails.execute({}, { customerId: "customer-001" });
+  assert.deepEqual(viaSource, direct);
+  await assert.rejects(
+    getAccountDetails.execute(
+      {},
+      {
+        customerId: "customer-001",
+        savings: async () => {
+          throw new Error("down");
+        },
+      },
     ),
-    new Promise((resolve) => setTimeout(() => resolve("still waiting"), 50)),
-  ]);
-  assert.equal(outcome, "still waiting");
+  );
+  assert.equal(activeTimers(), before);
 });
 
 test("a data source that throws passes its error through unchanged: the tool neither retries nor wraps it", async () => {

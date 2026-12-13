@@ -71,16 +71,68 @@ export function setToolCallObserver(observer: ToolCallObserver | null): void {
 }
 
 /**
+ * How long one tool call may take before it is given up (E06 PR 3,
+ * docs/industrialisation/17-e06-gateway-inventory.md): 8 seconds. A fixed
+ * setting, not a learned value. It sits above the 5-second limit on each
+ * signed request to a platform (apps/api/src/platform/outbound.ts), so a slow
+ * platform still fails with that request's own "timeout" first; and two tries
+ * (the chat pipeline retries a failed read once, after 150 ms) still end
+ * inside the 20-second turn deadline. It catches what those limits do not
+ * cover, such as an in-process data source that never answers.
+ */
+export const TOOL_TIME_LIMIT_MS = 8_000;
+
+/**
+ * A tool call ran past its time limit. A plain outage, like a platform that
+ * does not answer: not a ToolContractError, so the chat pipeline retries the
+ * read once and then ends the turn as `tool_unavailable` with the same fixed
+ * reply a platform failure gets. Names the tool and the limit, nothing else.
+ */
+export class ToolTimeoutError extends Error {
+  public constructor(
+    public readonly tool: string,
+    public readonly limitMs: number,
+  ) {
+    super(`${tool} gave no answer within ${limitMs} ms`);
+    this.name = "ToolTimeoutError";
+  }
+}
+
+/**
+ * Runs a tool call, or fails it with ToolTimeoutError once the limit passes.
+ * The timer is always cleared when the call settles, even when `run` throws
+ * before it returns a promise, so no timer outlives the call.
+ */
+function withinTimeLimit<T>(tool: string, limitMs: number, run: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new ToolTimeoutError(tool, limitMs)), limitMs);
+    const settle =
+      <V>(finish: (value: V) => void) =>
+      (value: V) => {
+        clearTimeout(timer);
+        finish(value);
+      };
+    try {
+      run().then(settle(resolve), settle(reject));
+    } catch (error) {
+      settle(reject)(error);
+    }
+  });
+}
+
+/**
  * Records a tool call through the observer, if one is set: one span with its
  * input and its checked output, so every tool answer is traced alike. Used by
  * this package's own tools and for a call made outside it (a platform's own
- * tool, read by the API).
+ * tool, read by the API). Every call here is held to TOOL_TIME_LIMIT_MS, and
+ * a call that runs past it is recorded as an error like any other failure.
  */
 export function aroundToolCall<T>(
   call: { tool: string; source: string; input: unknown },
   run: () => Promise<T>,
 ): Promise<T> {
-  return toolCallObserver ? toolCallObserver.around(call, run) : run();
+  const limited = () => withinTimeLimit(call.tool, TOOL_TIME_LIMIT_MS, run);
+  return toolCallObserver ? toolCallObserver.around(call, limited) : limited();
 }
 
 export function issuesOf(error: z.ZodError): Array<{ path: string; code: string }> {

@@ -130,10 +130,16 @@ export interface WriteServiceDeps {
   pack: DomainPack;
   /** The platform's bound writes; null: none (no write is ever offered). */
   sink: WriteSink | null;
-  /** The platform's own data for a customer; null: the sample data. */
-  savingsFor: ((customerId: string) => () => Promise<SavingsStore>) | null;
+  /**
+   * The platform's own data for a customer; null: the sample data. The
+   * signal, when given, is the turn's deadline: the reads stop waiting when
+   * it passes.
+   */
+  savingsFor: ((customerId: string, signal?: AbortSignal) => () => Promise<SavingsStore>) | null;
   /** The platform's data reads for a customer, by tool (councils: listRecentCollections); absent: none. */
-  readsFor?: ((customerId: string) => (tool: string) => Promise<unknown>) | null;
+  readsFor?:
+    | ((customerId: string, signal?: AbortSignal) => (tool: string) => Promise<unknown>)
+    | null;
   now(): number;
   newId(): string;
   publish?(event: RealtimeEvent): void;
@@ -175,6 +181,12 @@ export class WriteService {
     traceId: string;
     /** The partner whose conversation shows the card (partner API); absent: web chat. */
     partnerId?: string;
+    /**
+     * The turn's deadline (E06 PR 3), passed to the reads that fill the card
+     * (only reads: nothing is sent to the platform here), so a turn that runs
+     * out of time stops waiting on them.
+     */
+    signal?: AbortSignal;
   }): Promise<{ kind: "card"; card: WriteCard; reply: string } | { kind: "none"; reply: string }> {
     const spec = this.spec(input.write);
     const kind = WRITE_KIND_CODE[input.write];
@@ -183,8 +195,10 @@ export class WriteService {
     const options = await kind.options({
       customerId: input.customerId,
       asOf: new Date(now).toISOString().slice(0, 10),
-      ...(this.deps.savingsFor ? { savings: this.deps.savingsFor(input.customerId) } : {}),
-      ...(this.deps.readsFor ? { read: this.deps.readsFor(input.customerId) } : {}),
+      ...(this.deps.savingsFor
+        ? { savings: this.deps.savingsFor(input.customerId, input.signal) }
+        : {}),
+      ...(this.deps.readsFor ? { read: this.deps.readsFor(input.customerId, input.signal) } : {}),
     });
     if (options.length === 0) return { kind: "none", reply: spec.none };
     // A pack with no wording for a part offers the whole only, whatever the bank allows.

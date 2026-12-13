@@ -19,7 +19,9 @@ export {
   aroundToolCall,
   issuesOf,
   setToolCallObserver,
+  TOOL_TIME_LIMIT_MS,
   ToolContractError,
+  ToolTimeoutError,
   type FaqSearch,
   type ToolCallObserver,
 } from "./kit.js";
