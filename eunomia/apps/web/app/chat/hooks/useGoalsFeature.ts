@@ -4,11 +4,15 @@ import type { GoalsFeature } from "../model/goals-feature";
 /**
  * A domain feature's screens, loaded by the feature's name from `../features/`.
  * The core names no domain file: the bundler makes one chunk per file in that
- * folder, and the browser fetches it only when this is called. Test files are
- * left out by the `.tsx` ending.
+ * folder, and the browser fetches it only when this is called. The `.tsx`
+ * ending alone would also match a test file (`x.test.tsx`), so the
+ * `webpackExclude` comment leaves test files out of the bundle (Next's build
+ * uses webpack; `useGoalsFeature.test.ts` checks the pattern).
  */
 async function loadFeature(name: "goals"): Promise<GoalsFeature> {
-  const module = (await import(`../features/${name}.tsx`)) as { feature: GoalsFeature };
+  const module = (await import(/* webpackExclude: /\.test\.tsx$/ */ `../features/${name}.tsx`)) as {
+    feature: GoalsFeature;
+  };
   return module.feature;
 }
 

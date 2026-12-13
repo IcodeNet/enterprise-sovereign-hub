@@ -121,3 +121,39 @@ test("a chat turn in a goals-on installation with no goals feature registered an
     }
   });
 });
+
+test("the chat route's goal cue, reached on its own, answers 500 with goals on and no goals feature registered", async () => {
+  // The turn steps get a pack with goals off, so they never ask for the
+  // feature (no command, no facts); only the route's goal cue reads the
+  // installation's pack (savings: goals on). So this turn reaches the cue
+  // path and nothing else that could throw first (issue #89).
+  const savings = domainPack("savings");
+  const goalsOffForTheSteps = { ...savings, features: { ...savings.features, goals: false } };
+  const cueMessage = "I'm saving for a house, what is my balance?";
+  await withTempDir("eunomia-goals-feature-", async (dir) => {
+    const app = buildApp({ ...appOptions(dir), chatTurnDeps: { domainPack: goalsOffForTheSteps } });
+    try {
+      const ask = () =>
+        app.inject({
+          method: "POST",
+          url: "/v1/chat",
+          headers: { authorization: "Bearer demo-customer-002" },
+          payload: { message: cueMessage },
+        });
+      // With the savings goal registered the same turn is answered and the cue offered,
+      // so the turn below does reach the cue path.
+      const served = await ask();
+      assert.equal(served.statusCode, 200, served.body);
+      assert.equal(
+        (served.json() as { goalSuggestion?: { purpose: string } }).goalSuggestion?.purpose,
+        "house_deposit",
+      );
+      await withoutGoalsFeature(async () => {
+        const turn = await ask();
+        assert.equal(turn.statusCode, 500, "the cue is not quietly dropped");
+      });
+    } finally {
+      await app.close();
+    }
+  });
+});
