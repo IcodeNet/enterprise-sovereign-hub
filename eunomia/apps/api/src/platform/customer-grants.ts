@@ -63,6 +63,42 @@ export function parseCustomerId(
 /** Byte order of the UTF-8 id: what PostgreSQL's `collate "C"` gives, so both stores agree. */
 export const byIdBytes = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
+/**
+ * A customer id as the key tool prints it: in double quotes, JSON-style, so
+ * spaces at its ends show (`" x "` is not `"x"`) and nothing in it can pass
+ * for the rest of the line (issue #61).
+ */
+export const quoteCustomerId = (customerId: string) => JSON.stringify(customerId);
+
+/**
+ * What `platform-key list-customers --partner=<id>` prints (issue #61): one
+ * line per customer, its id quoted, when it was granted and, for a customer
+ * granted to other partners too, which ones (allowed since issue #47: each
+ * partner reaches only its own conversations and writes, but an operator
+ * reviewing a partner's list should see it); then a count. Plain text, for a
+ * person to read.
+ */
+export async function customerListLines(
+  grants: CustomerGrantStore,
+  partnerId: string,
+): Promise<string[]> {
+  const lines: string[] = [];
+  let shared = 0;
+  for (const grant of await grants.list(partnerId)) {
+    const others = (await grants.partnersOf(grant.customerId)).filter((p) => p !== partnerId);
+    if (others.length > 0) shared += 1;
+    lines.push(
+      `${quoteCustomerId(grant.customerId)}  granted ${grant.grantedAt}` +
+        (others.length > 0 ? `  also granted to: ${others.join(", ")}` : ""),
+    );
+  }
+  lines.push(
+    `${lines.length} customer(s) for partner ${partnerId}` +
+      (shared > 0 ? `; ${shared} also granted to other partners.` : "."),
+  );
+  return lines;
+}
+
 /** Tests, and nowhere else: a grant must survive a restart. */
 export class MemoryCustomerGrantStore implements CustomerGrantStore {
   private readonly grants = new Map<string, CustomerGrant>();
