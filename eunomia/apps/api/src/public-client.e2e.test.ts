@@ -9,6 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createEunomiaClient, EunomiaApiError } from "@eunomia/client";
 import { MemoryPublicConversationStore } from "./platform/conversations.js";
+import { MemoryCustomerGrantStore } from "./platform/customer-grants.js";
 import { MemoryPlatformKeyStore, newPlatformKey } from "./platform/keys.js";
 
 process.env.EUNOMIA_INSTALLATION = "brookfield";
@@ -35,7 +36,11 @@ test("a partner's server runs a short flow through the client", async () => {
       traceStorePath: join(dir, "traces.json"),
       policyAuditPath: join(dir, "policy-audit.jsonl"),
       logger: false,
-      publicApi: { keys, publicConversations: new MemoryPublicConversationStore() },
+      publicApi: {
+        keys,
+        publicConversations: new MemoryPublicConversationStore(),
+        customerGrants: new MemoryCustomerGrantStore({ "client-e2e-partner": [CUSTOMER] }),
+      },
     });
     try {
       const baseUrl = await app.listen({ host: "127.0.0.1", port: 0 });

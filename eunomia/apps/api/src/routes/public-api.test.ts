@@ -7,6 +7,7 @@ import test from "node:test";
 import { withoutEnv } from "../shared/test-env.js";
 import { newPlatformKey, MemoryPlatformKeyStore } from "../platform/keys.js";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
+import { MemoryCustomerGrantStore } from "../platform/customer-grants.js";
 import { AgentMessage, ConversationView, ConversationWithTurns } from "./public-api-schemas.js";
 
 process.env.EUNOMIA_INSTALLATION = "brookfield";
@@ -30,7 +31,13 @@ async function makeHarness(dir: string, overrides: Record<string, unknown> = {})
     traceStorePath: join(dir, "traces.json"),
     policyAuditPath: join(dir, "policy-audit.jsonl"),
     logger: false,
-    publicApi: { keys, publicConversations: new MemoryPublicConversationStore() },
+    publicApi: {
+      keys,
+      publicConversations: new MemoryPublicConversationStore(),
+      customerGrants: new MemoryCustomerGrantStore({
+        "test-partner": ["customer-001", "customer-004"],
+      }),
+    },
     ...overrides,
   });
   const call = (method: "GET" | "POST" | "PUT", url: string, payload?: unknown) =>

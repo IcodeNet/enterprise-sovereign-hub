@@ -4,20 +4,35 @@
  * pnpm --filter @eunomia/api platform-key rotate --key=<id> [--overlap-hours=<n>]
  * pnpm --filter @eunomia/api platform-key revoke --key=<id>
  * pnpm --filter @eunomia/api platform-key move-legacy --partner=<partner id>
+ * pnpm --filter @eunomia/api platform-key grant-customer --partner=<partner id> --customer=<customer id>
+ * pnpm --filter @eunomia/api platform-key revoke-customer --partner=<partner id> --customer=<customer id>
+ * pnpm --filter @eunomia/api platform-key list-customers --partner=<partner id>
  *
  * --partner names the organisation the key acts for. Keys with different
  * partners cannot see each other's conversations; keys with the same partner
  * share them. Use a short stable id (for example "brookfield-council").
  *
+ * A partner's keys may only name customers the partner has been allowed to
+ * act for (issue #49); any other customer id is answered 404, as if it did
+ * not exist. grant-customer allows one, revoke-customer takes it back (at
+ * once, also for that customer's conversations already started, which then
+ * read as missing to the partner), list-customers shows the partner's list.
+ * --customer is the platform's own customer id, exactly as its server sends
+ * it in customer_id (case kept). These three accept the partner "legacy"
+ * (an installation that has not yet named its partner grants there).
+ *
  * --partner also works as `--partner name`. "legacy" is refused unless
  * --join-legacy is given. move-legacy gives every key and conversation made
  * before partners existed (partner "legacy") to the named partner, in one
- * transaction; run it once when the first real partner is named. Stop every
+ * transaction, and with them the customers the "legacy" partner could act
+ * for, plus every customer id in the moved conversations, so the partner
+ * keeps every customer it was already serving (revoke any it should not
+ * keep afterwards). Run it once when the first real partner is named. Stop every
  * API server first. The command first takes, exclusively, the lock that each
  * API server of this version holds (shared) for as long as it runs, so it
  * refuses while any such server is up, idle or not. It does NOT see servers
  * running a version from before this check: stop those by hand. It then locks
- * both tables (waiting at most 15 seconds for each lock, or
+ * the three tables (waiting at most 15 seconds for each lock, or
  * EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS), moves the rows and checks that no
  * "legacy" row is left. Exit code 2 means nothing was changed.
  *
@@ -29,6 +44,8 @@ import { API_PRESENCE_LOCK } from "../shared/postgres-api-presence.js";
 import { newPlatformKey, parsePartnerId, rotateKey, type KeyScope } from "../platform/keys.js";
 import { PostgresPlatformKeyStore } from "../platform/postgres-keys.js";
 import { PostgresPublicConversationStore } from "../platform/postgres-conversations.js";
+import { PostgresCustomerGrantStore } from "../platform/postgres-customer-grants.js";
+import { parseCustomerId } from "../platform/customer-grants.js";
 
 const [command] = process.argv.slice(2);
 const arg = (name: string) => {
@@ -44,6 +61,13 @@ const partnerArg = (allowLegacy: boolean) => {
     arg("partner") ?? fail("Name the partner: --partner=<the organisation this key acts for>");
   const parsed = parsePartnerId(raw as string, { allowLegacy });
   return parsed.ok ? parsed.partnerId : fail(parsed.reason);
+};
+const customerArg = () => {
+  const raw =
+    arg("customer") ??
+    fail("Name the customer: --customer=<the platform's own customer id, as sent in customer_id>");
+  const parsed = parseCustomerId(raw as string);
+  return parsed.ok ? parsed.customerId : fail(parsed.reason);
 };
 const url = process.env.EUNOMIA_DATABASE_URL;
 const fail = (message: string): never => {
@@ -128,12 +152,32 @@ try {
       const asPool = work as unknown as pg.Pool;
       await new PostgresPublicConversationStore(asPool).ready();
       await new PostgresPlatformKeyStore(asPool).ready();
+      // Made now if it is not there yet, with the legacy partner's customers in it.
+      await new PostgresCustomerGrantStore(asPool).ready();
       await work.query("begin");
       // Nothing else may read or write either table from here to the commit; it also
       // waits for transactions already using them. (Not separately testable: the start-up
       // table checks above already need the same lock, so a test cannot hold a reader
       // between them and this line. The server lock above is what keeps writers away.)
-      await work.query("lock table platform_keys, public_conversations in access exclusive mode");
+      await work.query(
+        "lock table platform_keys, public_conversations, partner_customers in access exclusive mode",
+      );
+      // The partner keeps every customer it was serving: those in the moved conversations
+      // (issue #49: without a grant, its keys could not reach them any more), and those
+      // the legacy partner had been granted.
+      const fromConversations = await work.query(
+        `insert into partner_customers (partner_id, customer_id, granted_at)
+         select distinct $1, customer_id, now() from public_conversations where partner_id = 'legacy'
+         on conflict (partner_id, customer_id) do nothing`,
+        [partnerId],
+      );
+      const fromGrants = await work.query(
+        `insert into partner_customers (partner_id, customer_id, granted_at)
+         select $1, customer_id, granted_at from partner_customers where partner_id = 'legacy'
+         on conflict (partner_id, customer_id) do nothing`,
+        [partnerId],
+      );
+      await work.query("delete from partner_customers where partner_id = 'legacy'");
       const keys = await work.query(
         "update platform_keys set partner_id = $1 where partner_id = 'legacy'",
         [partnerId],
@@ -144,12 +188,13 @@ try {
       );
       const left = await work.query<{ n: number }>(
         `select (select count(*) from platform_keys where partner_id = 'legacy')
-              + (select count(*) from public_conversations where partner_id = 'legacy') as n`,
+              + (select count(*) from public_conversations where partner_id = 'legacy')
+              + (select count(*) from partner_customers where partner_id = 'legacy') as n`,
       );
       if (Number(left.rows[0]?.n) !== 0) throw new Error("legacy rows are left after the move");
       await work.query("commit");
       console.log(
-        `Moved ${keys.rowCount} key(s) and ${rows.rowCount} conversation(s) to partner ${partnerId}; 0 legacy rows left.`,
+        `Moved ${keys.rowCount} key(s) and ${rows.rowCount} conversation(s) to partner ${partnerId}, and granted it ${(fromConversations.rowCount ?? 0) + (fromGrants.rowCount ?? 0)} customer(s); 0 legacy rows left.`,
       );
     } catch (error) {
       await work.query("rollback").catch(() => undefined);
@@ -168,8 +213,34 @@ try {
     const keyId = arg("key") ?? fail("Name the key: --key=<id>");
     if (!(await store.revoke(keyId as string, now.toISOString()))) fail("No key with that id.");
     console.log("Revoked.");
+  } else if (command === "grant-customer" || command === "revoke-customer") {
+    const partnerId = partnerArg(true);
+    const customerId = customerArg();
+    const grants = new PostgresCustomerGrantStore(pool);
+    if (command === "grant-customer") {
+      const added = await grants.grant(partnerId, customerId, now.toISOString());
+      console.log(
+        added
+          ? `Partner ${partnerId} may now act for customer ${customerId}.`
+          : `Partner ${partnerId} could already act for customer ${customerId}; nothing changed.`,
+      );
+    } else {
+      if (!(await grants.revoke(partnerId, customerId))) {
+        fail(`Partner ${partnerId} had no grant for customer ${customerId}; nothing changed.`);
+      }
+      console.log(
+        `Revoked. Partner ${partnerId}'s keys can no longer name customer ${customerId}, and that customer's conversations now read as missing to them.`,
+      );
+    }
+  } else if (command === "list-customers") {
+    const partnerId = partnerArg(true);
+    const list = await new PostgresCustomerGrantStore(pool).list(partnerId);
+    for (const grant of list) console.log(`${grant.customerId}  granted ${grant.grantedAt}`);
+    console.log(`${list.length} customer(s) for partner ${partnerId}.`);
   } else {
-    fail("Use: create, list, rotate, revoke or move-legacy");
+    fail(
+      "Use: create, list, rotate, revoke, move-legacy, grant-customer, revoke-customer or list-customers",
+    );
   }
 } finally {
   await pool.end();

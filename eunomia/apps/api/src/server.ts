@@ -41,6 +41,7 @@ import { registerPublicApiRoutes, type PublicApiDeps } from "./routes/public-api
 import { publicErrorFromCatalogue } from "./platform/errors.js";
 import { PostgresPlatformKeyStore } from "./platform/postgres-keys.js";
 import { PostgresPublicConversationStore } from "./platform/postgres-conversations.js";
+import { PostgresCustomerGrantStore } from "./platform/postgres-customer-grants.js";
 import type { GuardrailResult } from "./guardrails/guardrails.js";
 import type { Intent } from "./agent/intent-classifier.js";
 import type { IntentPolicyDecision } from "./agent/action-policy.js";
@@ -187,7 +188,7 @@ export interface BuildAppOptions {
   outputGuardOverride?: (reply: string) => GuardrailResult;
   inboundRouteConfig?: InboundRouteConfig;
   /** Test seam: the public API's stores. Default: Postgres, or no public API without a database. */
-  publicApi?: Pick<PublicApiDeps, "keys" | "publicConversations">;
+  publicApi?: Pick<PublicApiDeps, "keys" | "publicConversations" | "customerGrants">;
   inboundPolicyEvaluator?: (intent: Intent) => IntentPolicyDecision;
   allowedCorsOrigins?: string[];
 }
@@ -1004,6 +1005,7 @@ export function buildApp(options: BuildAppOptions = {}) {
       ? {
           keys: new PostgresPlatformKeyStore(pool),
           publicConversations: new PostgresPublicConversationStore(pool),
+          customerGrants: new PostgresCustomerGrantStore(pool),
         }
       : null);
   if (publicStores) {

@@ -48,7 +48,7 @@ export function publicOpenApi() {
       title: "Agent public API",
       version: "1.0.0",
       description:
-        "See docs/public-api.md. New fields may appear at any time; ignore what you do not know. Every platform key belongs to one partner, and a conversation can be reached only by keys of the partner that started it: any other partner's conversation answers 404 not_found, the same as an id never used, and starting a conversation under an id another partner already uses answers 409 already_exists. Until issue #49 an installation should serve one partner only: customer ids are shared by all partners.",
+        "See docs/public-api.md. New fields may appear at any time; ignore what you do not know. Every platform key belongs to one partner, and a conversation can be reached only by keys of the partner that started it: any other partner's conversation answers 404 not_found, the same as an id never used, and starting a conversation under an id another partner already uses answers 409 already_exists. A partner may also name only customers it has been allowed to act for (platform-key grant-customer): any other customer_id answers 404 not_found, the same whether the customer belongs to another partner or to nobody, and a conversation whose customer's grant was revoked reads as missing. Until issue #47, do not grant one customer id to more than one partner: writes are found by id and customer, not by partner.",
     },
     components: { securitySchemes: { platformKey: { type: "http", scheme: "bearer" } } },
     paths,

@@ -3,7 +3,8 @@
  * inside a deletion request). One transaction across every table that
  * holds the customer, so an erasure is all or nothing:
  *
- * - deleted: conversations and their turns, goals (every version),
+ * - deleted: conversations and their turns, partners' grants to act for
+ *   the customer, goals (every version),
  *   feedback, traces and their check verdicts, handoffs, approvals,
  *   our record of platform writes (the platform keeps its own),
  *   challenges;
@@ -23,6 +24,9 @@ const TABLES = [
   ["conversations", "customer_id"],
   ["public_conversations", "customer_id"],
   ["public_message_receipts", "customer_id"],
+  // Which partners may act for the customer (issue #49): it names them, and an
+  // erased customer is acted for by nobody until granted again.
+  ["partner_customers", "customer_id"],
   ["customer_goals", "customer_id"],
   ["feedback", "customer_id"],
   ["traces", "customer_id"],
