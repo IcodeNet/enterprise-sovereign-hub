@@ -868,7 +868,7 @@
         "path": "packages/evals/data/eval-config-fingerprint.json",
         "kind": "data",
         "sha256": "72be26635e81d4410c98ec09e99da75758947a74900f0398f4d856a99a8ee4d4",
-        "reason": "the accepted configuration (prompt versions, data version, classifier settings: the classifier decides what kind of question a message is); the preflight check (run before any case) fails if the running configuration differs"
+        "reason": "the accepted configuration (prompt versions, data version, the reply checks' version, classifier settings: the classifier decides what kind of question a message is); the preflight check (run before any case) fails if the running configuration differs"
       },
       {
         "path": "packages/evals/package.json",
