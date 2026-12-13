@@ -15,6 +15,7 @@
     "records:brookfield": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/records-server.ts brookfield",
     "records:tidewell": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/records-server.ts tidewell",
     "mirror:experiment": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/mirror-experiment.ts",
+    "verifier:baseline": "tsx src/scripts/verifier-baseline.ts",
     "public-openapi": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/public-openapi.ts",
     "typecheck": "tsc --noEmit",
     "test": "NODE_ENV=test node --import tsx --test \"src/**/*.test.ts\"",
