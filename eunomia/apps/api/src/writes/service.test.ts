@@ -23,6 +23,8 @@ import { noticePart, WRITE_KIND_CODE } from "./kinds.js";
 import { JsonWriteRepository } from "./store.js";
 
 const savings = domainPack("savings");
+/** The signed-in customer, as web chat confirms (no partner). */
+const SIGNED_IN = { customer: "signed_in" } as const;
 const bound = () => true;
 
 function fakeSink(answer: () => Promise<unknown>): WriteSink & { sent: number } {
@@ -83,6 +85,7 @@ test("a card past its time cannot be confirmed, and nothing is sent", async () =
       customerId: "customer-001",
       writeId,
       accountId: "acc-2001",
+      by: SIGNED_IN,
     });
     assert.equal(outcome.kind, "expired");
     assert.equal(sink.sent, 0);
@@ -105,10 +108,10 @@ test("a server that stopped mid-request leaves it unconfirmed, and the retry car
       },
       { status: "offered", attempts: 0 },
     );
-    const waiting = await service.view("customer-001", writeId);
+    const waiting = await service.view("customer-001", writeId, SIGNED_IN);
     assert.equal(waiting?.status, "sending");
     clock.now += STALE_SENDING_MS + 1;
-    const lost = await service.view("customer-001", writeId);
+    const lost = await service.view("customer-001", writeId, SIGNED_IN);
     assert.equal(lost?.status, "unconfirmed");
     assert.match(lost?.message ?? "", /We could not confirm/);
     assert.equal(lost?.canConfirm, true);
@@ -116,6 +119,7 @@ test("a server that stopped mid-request leaves it unconfirmed, and the retry car
       customerId: "customer-001",
       writeId,
       accountId: "acc-2001",
+      by: SIGNED_IN,
     });
     assert.equal(retried.kind === "view" && retried.view.status, "done");
     assert.equal(sink.sent, 1);
@@ -129,7 +133,7 @@ test("an unconfirmed write is not sent again after the retry window", async () =
     },
     async ({ service, sink, clock, card }) => {
       const { writeId } = await card();
-      const input = { customerId: "customer-001", writeId, accountId: "acc-2001" };
+      const input = { customerId: "customer-001", writeId, accountId: "acc-2001", by: SIGNED_IN };
       const first = await service.confirm(input);
       assert.equal(first.kind === "view" && first.view.status, "unconfirmed");
       clock.now += RETRY_WINDOW_MS + 1;
@@ -145,7 +149,12 @@ test("an answer with more than it should have is read for its known fields only"
     async () => ({ status: "done", reference: "NTC-9", balance: 6500000, note: "<b>hi</b>" }),
     async ({ service, card, repository }) => {
       const { writeId } = await card();
-      await service.confirm({ customerId: "customer-001", writeId, accountId: "acc-2001" });
+      await service.confirm({
+        customerId: "customer-001",
+        writeId,
+        accountId: "acc-2001",
+        by: SIGNED_IN,
+      });
       const record = await repository.get(writeId);
       assert.deepEqual(record?.result, { reference: "NTC-9" });
     },
@@ -161,6 +170,7 @@ test("a refusal with a reason that is not one plain line is unconfirmed, never s
         customerId: "customer-001",
         writeId,
         accountId: "acc-2001",
+        by: SIGNED_IN,
       });
       assert.equal(outcome.kind === "view" && outcome.view.status, "unconfirmed");
     },
@@ -234,6 +244,7 @@ test("a bank that allows no part: the card offers the whole only, and a part is 
         customerId: "customer-001",
         writeId,
         accountId: "acc-2001",
+        by: SIGNED_IN,
         amountMinorUnits: 150000,
       });
       assert.deepEqual(outcome, { kind: "amount_invalid", part: null });
