@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 227,
-    "combinedSha256": "1a66652c3a8b67a29bcdaafc65b555b81f54a74885933690086047846111b402",
+    "combinedSha256": "9f7d0ed1ae5ffe9a3d0af6b27990bdb2c737c9468f472d3475cdaeb71460e0ec",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -227,7 +227,7 @@
       {
         "path": "apps/api/src/dev/labels.ts",
         "kind": "code",
-        "sha256": "faa7b1bc9445e751a31ab9c91b26c007f68844e14e83c561d7399bbce1439834"
+        "sha256": "c82d9dc6f2c3242d89d2873af3fcbd7d1ea2972d700c6fd4fe29e93c8ec5823b"
       },
       {
         "path": "apps/api/src/dev/question-library.ts",
@@ -257,17 +257,17 @@
       {
         "path": "apps/api/src/domain/platform-logo.ts",
         "kind": "code",
-        "sha256": "ed003508760b57fa590c8f29c997c3572b3b1365ef25c4eb1c76f8d7ccdc078d"
+        "sha256": "22f0d0c8ba7a24183372fedda5d739980e6d7212ba80be163667db9a19524d89"
       },
       {
         "path": "apps/api/src/domain/platform-theme.ts",
         "kind": "code",
-        "sha256": "88d5ddece1b0c77ec9d9568fed05f066347d6512304381a6b091b35d2561cc06"
+        "sha256": "34e1f7936ab11a52da27ffb1a6063930f03da9187a793c2e2c84baf46f1afe61"
       },
       {
         "path": "apps/api/src/domain/profiles.ts",
         "kind": "code",
-        "sha256": "6340feaafc67bef5645685d185bf83d9931da326dee55c9a709f83d2dd714032"
+        "sha256": "8ae79ce7338d88bda0a87870bff8f8b6297146ba6f2caed72487040b5c63d912"
       },
       {
         "path": "apps/api/src/domain/records.ts",
@@ -362,7 +362,7 @@
       {
         "path": "apps/api/src/platform/tool-bindings.ts",
         "kind": "code",
-        "sha256": "7571362db7505510335d392004ab57a9b4787dd21206292f510c1e3b8ed21980"
+        "sha256": "0c534a654fd978fff6e10086052bc526261e6a7cd5f237aeb9e23591b4464034"
       },
       {
         "path": "apps/api/src/policy-audit/anchor-verification-helpers.ts",
@@ -492,7 +492,7 @@
       {
         "path": "apps/api/src/routes/dev-installation.ts",
         "kind": "code",
-        "sha256": "a002d22671937564cef7c970545c279f0942acc21ecb0516c11507e9bec76e32"
+        "sha256": "2630485687b5de98dd73906f7a366de55b2fa87e673def07c3ade966affb0f59"
       },
       {
         "path": "apps/api/src/routes/dev-labels.ts",

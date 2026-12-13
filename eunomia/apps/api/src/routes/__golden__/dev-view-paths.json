@@ -1,0 +1,76 @@
+{
+  "brookfield": {
+    "folders": {
+      "platform": "clients/brookfield",
+      "domain": "domains/councils"
+    },
+    "corpus": "clients/brookfield/corpus",
+    "toolData": [
+      "the installation's own corpus (clients/brookfield/corpus)"
+    ],
+    "records": "clients/brookfield/tools.json",
+    "theme": [
+      "clients/brookfield/theme.json"
+    ],
+    "logo": [
+      "clients/brookfield/logo.json"
+    ],
+    "profiles": [
+      "clients/brookfield/residents.json"
+    ]
+  },
+  "eunomia": {
+    "folders": {
+      "platform": "clients/eunomia",
+      "domain": "domains/savings"
+    },
+    "corpus": "clients/tidewell/corpus",
+    "toolData": [
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)",
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)",
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)",
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)",
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)",
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)",
+      "the three built-in passages (packages/tools, mock store)",
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)"
+    ],
+    "records": null,
+    "theme": [
+      null
+    ],
+    "logo": [
+      null
+    ],
+    "profiles": [
+      "domains/savings/customers.json"
+    ]
+  },
+  "tidewell": {
+    "folders": {
+      "platform": "clients/tidewell",
+      "domain": "domains/savings"
+    },
+    "corpus": "clients/tidewell/corpus",
+    "toolData": [
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)",
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)",
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)",
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)",
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)",
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)",
+      "the installation's own corpus (clients/tidewell/corpus)",
+      "fictional savings data (domains/savings/sample-data/accounts.json, domains/savings/sample-data/products.json)"
+    ],
+    "records": "clients/tidewell/tools.json",
+    "theme": [
+      null
+    ],
+    "logo": [
+      null
+    ],
+    "profiles": [
+      "domains/savings/customers.json"
+    ]
+  }
+}
