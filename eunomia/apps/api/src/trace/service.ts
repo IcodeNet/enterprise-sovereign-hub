@@ -1,4 +1,4 @@
-import type { GoalRef } from "../goals/goal-facts.js";
+import type { TurnRecordRef } from "../shared/turn-facts.js";
 import type { ConsentRecord } from "../agent/consent.js";
 import {
   JsonTraceRepository,
@@ -34,7 +34,7 @@ export interface TraceRecordInput {
   llmCalls?: LlmCall[];
   replyChecks?: Array<{ verifierId: string; passed: boolean }>;
   consent?: ConsentRecord | null;
-  goal?: GoalRef | null;
+  goal?: TurnRecordRef | null;
 }
 
 export class TraceService {

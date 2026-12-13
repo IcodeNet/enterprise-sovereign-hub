@@ -1,5 +1,4 @@
 import { detectGoalCue, goalSuggestionSentence } from "../goals/goal-cues.js";
-import { goalRef } from "../goals/goal-facts.js";
 import type { GoalStore } from "../goals/goal-store.js";
 import { noAlerts, type AlertGuard } from "../alerts/alert-guard.js";
 import { memoryHandoffChannel, type HandoffChannel } from "../care/handoff.js";
@@ -50,6 +49,7 @@ import type { WriteService } from "../writes/service.js";
 import { noopTurnTelemetry, type TurnTelemetry } from "../trace/turn-telemetry.js";
 import { principalIdForToken, unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
 import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
+import { turnRecordRef } from "../shared/turn-facts.js";
 
 const ChatRequest = z.object({
   message: z.string().min(1).max(2000),
@@ -384,7 +384,7 @@ export function registerChatRoutes(
         llmCalls,
         replyChecks,
         consent: outcome.consent ?? null,
-        goal: goalRef(goal),
+        goal: turnRecordRef(goal),
         latencyMs,
         writeTrace: outcome.writeTrace,
       });
@@ -514,7 +514,7 @@ export function registerChatRoutes(
       customerId: turn.customerId,
       channel: "chat" as const,
       input: [{ role: "user" as const, content: message }],
-      goal: goalRef(goal),
+      goal: turnRecordRef(goal),
       ...(experimentId && (options.devTools ?? devToolsEnabled()) ? { experimentId } : {}),
     };
     /**
