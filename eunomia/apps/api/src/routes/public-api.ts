@@ -15,7 +15,6 @@ import { memoryHandoffChannel, type HandoffChannel } from "../care/handoff.js";
 import type { ErrorClass } from "../errors/catalogue.js";
 import { composeOutputGuard, type GuardrailResult } from "../guardrails/guardrails.js";
 import { evaluateIntentPolicy } from "../agent/action-policy.js";
-import { goalRef } from "../goals/goal-facts.js";
 import type { GoalStore } from "../goals/goal-store.js";
 import { installationId } from "../dev/labels.js";
 import { defaultFaqSource, turnFaq } from "../knowledge/corpus-faq.js";
@@ -43,6 +42,7 @@ import {
 } from "./public-api-schemas.js";
 import { persistTurnOutcomeWithPolicy } from "./turn-outcome.js";
 import { runTurn, sharedTurnPorts } from "./turn-runner.js";
+import { turnRecordRef } from "../shared/turn-facts.js";
 
 /** A receipt in progress this long ago was left by a crash: well past the turn's own deadline. */
 const RECEIPT_TAKEOVER_MS = 2 * 60_000;
@@ -507,7 +507,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
         customerId,
         channel: "inbound" as const,
         input: [{ role: "user" as const, content: message }],
-        goal: goalRef(goal),
+        goal: turnRecordRef(goal),
       },
       async (root) =>
         (
@@ -540,7 +540,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
       errorClass: outcome.errorClass ?? null,
       writeTrace: outcome.writeTrace,
       consent: outcome.consent ?? null,
-      goal: goalRef(goal),
+      goal: turnRecordRef(goal),
     });
     if (persisted === false) {
       await abandon();

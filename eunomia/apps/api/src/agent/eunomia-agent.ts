@@ -4,7 +4,7 @@
  * - fall back to deterministic rules on provider failure,
  * - run one typed tool and render a bounded reply.
  */
-import type { GoalFact } from "../goals/goal-facts.js";
+import type { TurnFact } from "../shared/turn-facts.js";
 import {
   getAccountDetails,
   getAvailableProducts,
@@ -137,7 +137,7 @@ export interface AgentRunResult {
    * composer sees it in its own fence and the grounding check counts it as
    * evidence; the tool's result itself never changes.
    */
-  goalFacts?: GoalFact[];
+  goalFacts?: TurnFact[];
 }
 
 export interface AgentClassification {

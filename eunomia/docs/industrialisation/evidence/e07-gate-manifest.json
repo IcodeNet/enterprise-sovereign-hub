@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 227,
-    "combinedSha256": "9f7d0ed1ae5ffe9a3d0af6b27990bdb2c737c9468f472d3475cdaeb71460e0ec",
+    "count": 228,
+    "combinedSha256": "b66d76170032c4245262f7387e46bd5d6b61da0b86f8d5999fb62f7e90a078d3",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -72,7 +72,7 @@
       {
         "path": "apps/api/src/agent/eunomia-agent.ts",
         "kind": "code",
-        "sha256": "5b9a823511cd333c1a2b742a232f1719a1624f10f4f65cfa1a5c855894d99bfd"
+        "sha256": "e5fa4dfe032a9af5bd61bc102234b02508be9b1cefbbc4c57f16f9e3ae1bb758"
       },
       {
         "path": "apps/api/src/agent/intent-classifier.ts",
@@ -302,7 +302,7 @@
       {
         "path": "apps/api/src/goals/goal-facts.ts",
         "kind": "code",
-        "sha256": "508ca3a8cc6e0a0342ac909185e939d8545bcf103b9af3250ffb20751af8ddf2"
+        "sha256": "d8b61d2a722b97ac9792d5f86864b3d385b19f81f897c17f1db53127638c077e"
       },
       {
         "path": "apps/api/src/goals/goal-store.ts",
@@ -472,7 +472,7 @@
       {
         "path": "apps/api/src/routes/chat.ts",
         "kind": "code",
-        "sha256": "57c1453600929a9d2882caf96953162cb13f40fe1b9deff7c3b7f15191e5b811"
+        "sha256": "bff0152746ed71c1144df855535b9397311aa77f69c7596e0ef0618c145e72af"
       },
       {
         "path": "apps/api/src/routes/dev-customer-record.ts",
@@ -522,7 +522,7 @@
       {
         "path": "apps/api/src/routes/inbound.ts",
         "kind": "code",
-        "sha256": "cc0fb8aab81d16ad748fbfd6ccae3e286853b04526c50fa1ea18fc6ab6ca6704"
+        "sha256": "ff72c9127f1d8b2301e0973973e668e05ddbacc424e38cfc1ac9b55bfb49e460"
       },
       {
         "path": "apps/api/src/routes/installation.ts",
@@ -542,7 +542,7 @@
       {
         "path": "apps/api/src/routes/public-api.ts",
         "kind": "code",
-        "sha256": "f186cc81f66d4eea8c97edd290049a2ea3bc4ae700bdcb825f8ed8ed1c8cb496"
+        "sha256": "9e5034c215ccd37aefea7af795fba3fa9ae91b531549a24cae23e873a2d28704"
       },
       {
         "path": "apps/api/src/routes/realtime.ts",
@@ -557,7 +557,7 @@
       {
         "path": "apps/api/src/routes/turn-outcome.ts",
         "kind": "code",
-        "sha256": "6d41d908dc475ffe0fd66f90fb1c5d4c7411a2f6ceb59ecb063d7eea92bda193"
+        "sha256": "fb54a395f118f55871f818dff47508cf6a599a4722a361593eae029d732b9109"
       },
       {
         "path": "apps/api/src/routes/turn-runner.ts",
@@ -685,6 +685,11 @@
         "sha256": "a43deed52e9ff7194788a92ade5128aed64509ec35351d97d15c900f18274804"
       },
       {
+        "path": "apps/api/src/shared/turn-facts.ts",
+        "kind": "code",
+        "sha256": "f5551bd5f58d22b8251557a78a8d2ae45b905a6b26b2f4a8d6deef82f42bd2fa"
+      },
+      {
         "path": "apps/api/src/shared/write-json-records-file.ts",
         "kind": "code",
         "sha256": "946c43b1ab77ce0a9b028fee6ebcbe5a0556eb069f48573238c024ab32ee26a2"
@@ -737,12 +742,12 @@
       {
         "path": "apps/api/src/trace/service.ts",
         "kind": "code",
-        "sha256": "21abb69668a774f0f0921b4295b83b160a8cb6a1726b429edf9dc3dd29d7087b"
+        "sha256": "b6d48e46f5486b6642f67d4fa77dd7f724b9453418f62e1de7ef119f36631785"
       },
       {
         "path": "apps/api/src/trace/store.ts",
         "kind": "code",
-        "sha256": "1090a8e0f7a96185e10ec44cdfc7a7c0525807aa335acd174b8b108292a7ffc3"
+        "sha256": "781c7b88e35717d72f0a9a037f4f8bd503b130560023d199239fe6c070e2cecd"
       },
       {
         "path": "apps/api/src/trace/trace-mask.ts",
@@ -752,7 +757,7 @@
       {
         "path": "apps/api/src/trace/turn-telemetry.ts",
         "kind": "code",
-        "sha256": "d82ce43a632ece49766f815e56c7971f0be9f548c8f74699b680def30dc481bf"
+        "sha256": "1e9e5ab8c755a84537460d1ec02fd06d446b353f00fd7bb2b18074f643cdcb74"
       },
       {
         "path": "apps/api/src/trace/versions.ts",

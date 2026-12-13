@@ -1,4 +1,4 @@
-import type { GoalRef } from "../goals/goal-facts.js";
+import type { TurnRecordRef } from "../shared/turn-facts.js";
 import type { ConsentRecord } from "../agent/consent.js";
 import { FileJsonRecordStore } from "../shared/file-json-record-store.js";
 import type { LlmCall } from "../agent/llm-call.js";
@@ -28,7 +28,7 @@ export interface TraceRecord {
   /** The customer's recorded consent, on turns that needed it (e.g. a portfolio spread). */
   consent?: ConsentRecord;
   /** The customer's goal in force for this turn, if any: which one and which version (owner decisions 2026-11-04). */
-  goal?: GoalRef;
+  goal?: TurnRecordRef;
   createdAt: string;
 }
 
