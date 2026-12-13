@@ -4,7 +4,7 @@
  * evidence by the grounding check, so "your £30,000.00 goal" is grounded and
  * any other figure about the goal (how much more, how long) is not.
  */
-import { formatGbp } from "../agent/eunomia-agent.js";
+import { formatGbp } from "../shared/money.js";
 import type { TurnFact, TurnRecordRef } from "../shared/turn-facts.js";
 import type { AccessNeed, GoalPurpose, GoalRecord } from "./goal-store.js";
 
