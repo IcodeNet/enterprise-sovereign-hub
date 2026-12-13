@@ -87,7 +87,12 @@ import { installationRouter } from "./agent/intent-router.js";
 import { registerDevLabelRoutes } from "./routes/dev-labels.js";
 import { registerDevQuestionRoutes } from "./routes/dev-questions.js";
 import { authenticateRequest } from "./auth/auth.js";
-import { goalsFeature, type GoalReader, type OpenGoals } from "./domain/goals-feature.js";
+import {
+  goalsFeature,
+  NO_GOALS_FEATURE,
+  type GoalReader,
+  type OpenGoals,
+} from "./domain/goals-feature.js";
 import pg from "pg";
 import { PostgresConversationStore } from "./conversation/postgres-conversation-store.js";
 import { FileJsonRecordStore } from "./shared/file-json-record-store.js";
@@ -520,8 +525,7 @@ function goalsFor(
 ): OpenGoals {
   const feature = goalsFeature();
   if (feature) return feature.open({ given, pool, log: app.log });
-  if (goalsOn)
-    throw new Error("the domain pack turns goals on, but no goals feature is registered");
+  if (goalsOn) throw new Error(NO_GOALS_FEATURE);
   const none: GoalReader = given ?? { current: async () => null, history: async () => [] };
   return {
     reader: none,

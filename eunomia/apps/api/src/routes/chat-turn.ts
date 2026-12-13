@@ -10,6 +10,7 @@
  */
 import {
   goalsFeature,
+  goalsFeatureFor,
   type GoalAction,
   type GoalsFeature,
   type SavedGoal,
@@ -688,7 +689,8 @@ export const screenInput: ChatTurnStep<TurnBase, TurnBase> = {
       const care = detectCareSignal(ctx.message);
       if (care) return handToPerson(ctx, deps, care, records);
       // "My goal has changed": only where the domain has goals (a council resident gets no savings goal flow).
-      const goals = deps.domainPack?.features.goals === false ? null : goalsFeature();
+      // Goals on with no feature registered throws rather than dropping the command.
+      const goals = goalsFeatureFor(deps.domainPack?.features.goals);
       const command = goals?.detectCommand(ctx.message) ?? null;
       if (goals && command) return answerGoalCommand(ctx, deps, goals, command, records);
       const outOfScope = deps.outOfScopeReply?.(turn.customerId);
@@ -1231,7 +1233,10 @@ export const composeReply: ChatTurnStep<Tooled, Composed> = {
   id: "compose-reply",
   async run(ctx, deps) {
     // The goal joins the evidence here, so the composer and the grounding check read the same facts.
-    const facts = ctx.goal ? goalsFeature()?.facts(ctx.goal) : undefined;
+    // Goals on with no feature registered throws rather than dropping the goal's facts;
+    // with goals off or no pack given, the registered feature is used as before.
+    const goals = deps.domainPack?.features.goals ? goalsFeatureFor(true) : goalsFeature();
+    const facts = ctx.goal ? goals?.facts(ctx.goal) : undefined;
     let result = facts ? { ...ctx.result, goalFacts: facts } : ctx.result;
     const records: TurnRecord[] = [];
     const startedAt = deps.now();

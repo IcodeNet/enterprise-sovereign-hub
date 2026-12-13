@@ -76,3 +76,23 @@ export function registerGoalsFeature(feature: GoalsFeature): void {
 export function goalsFeature(): GoalsFeature | null {
   return registered;
 }
+
+/** Why a turn or a start stops when a pack turns goals on and nothing registered the feature. */
+export const NO_GOALS_FEATURE =
+  "the domain pack turns goals on, but no goals feature is registered";
+
+/**
+ * The goals feature as a domain pack's `features.goals` allows it:
+ * - `false` (goals off for this installation): null, whatever is registered.
+ * - `true` (goals on): the registered feature. None registered is a broken
+ *   installation, so this throws rather than quietly dropping goal commands,
+ *   cues and facts. The server already refuses to start in that case
+ *   (`goalsFor` in server.ts); this covers code that runs outside it.
+ * - `undefined` (no pack given, as in unit tests of the turn steps): the
+ *   registered feature, or null, as before.
+ */
+export function goalsFeatureFor(goalsOn: boolean | undefined): GoalsFeature | null {
+  if (goalsOn === false) return null;
+  if (goalsOn === true && !registered) throw new Error(NO_GOALS_FEATURE);
+  return registered;
+}

@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 233,
-    "combinedSha256": "4c63b3a945d12d88168b889ecb2c25db7114b84848d699870e80130e3732831e",
+    "combinedSha256": "df09b38d39ff881452869d03e024dd58fd449e1a1f00b55b9a1c7220bfff85c8",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -252,7 +252,7 @@
       {
         "path": "apps/api/src/domain/goals-feature.ts",
         "kind": "code",
-        "sha256": "497112cdfb7a5d4bd165d2f2836c9b7dda1aee90c7e89261ca6f9ceddc078f56"
+        "sha256": "95e19ccc30898ab9e2f72a20c756c5f14c38e2f69cc34d4c61b08316512fe55e"
       },
       {
         "path": "apps/api/src/domain/locale.ts",
@@ -482,12 +482,12 @@
       {
         "path": "apps/api/src/routes/chat-turn.ts",
         "kind": "code",
-        "sha256": "b73b88dee169149931fa16e5a1627f2786221e8564e600fa4cee3910a8137293"
+        "sha256": "8cfcb842bb00b73ca98982c0eee04a4a845dbeaf93dfec06773ac516f3f164c2"
       },
       {
         "path": "apps/api/src/routes/chat.ts",
         "kind": "code",
-        "sha256": "0d8b3b4855013d521036f081a315211c537ff93511183989653dbe0bcba6d60f"
+        "sha256": "0b516861863c0016ad68da37e01dc7b4cfd8d06afcf465cf020242a64533b3d9"
       },
       {
         "path": "apps/api/src/routes/dev-customer-record.ts",
@@ -612,7 +612,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "914581f3ef2892868b3d3f06a1cfd163d160502c9a4dfc83c45369701d3b70b8"
+        "sha256": "be6a644332c3c8dd0e52405e4048e217ce8e51a8cae212c2d2432661291dd234"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -657,7 +657,7 @@
       {
         "path": "apps/api/src/shared/money.ts",
         "kind": "code",
-        "sha256": "f5cb2db62ad780b6e980b16b68ad14eafb78e1b571ddc25aae6c82e7fad470ef"
+        "sha256": "87734cd55d1bc6dbde22120bcfa4efd1d7ea0ea549a7f0116870e4ad106fa7db"
       },
       {
         "path": "apps/api/src/shared/node-error.ts",
