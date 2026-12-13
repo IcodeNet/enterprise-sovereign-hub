@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 230,
-    "combinedSha256": "9587063f64a23780fddbf69e66f543397cb10eadda5654a26ccc9430c9fc110f",
+    "count": 233,
+    "combinedSha256": "4c63b3a945d12d88168b889ecb2c25db7114b84848d699870e80130e3732831e",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -72,7 +72,7 @@
       {
         "path": "apps/api/src/agent/eunomia-agent.ts",
         "kind": "code",
-        "sha256": "e5fa4dfe032a9af5bd61bc102234b02508be9b1cefbbc4c57f16f9e3ae1bb758"
+        "sha256": "ebd50516ad1dd3f831c83dee185bef07972ca545c34e9ff4b81d256a688fb239"
       },
       {
         "path": "apps/api/src/agent/intent-classifier.ts",
@@ -250,6 +250,11 @@
         "sha256": "9a1f4844008c36136858f28e90a60afa006777c21c8d6f862c7c3793639f8f33"
       },
       {
+        "path": "apps/api/src/domain/goals-feature.ts",
+        "kind": "code",
+        "sha256": "497112cdfb7a5d4bd165d2f2836c9b7dda1aee90c7e89261ca6f9ceddc078f56"
+      },
+      {
         "path": "apps/api/src/domain/locale.ts",
         "kind": "code",
         "sha256": "25d6404f26a59ec45b16f53109f54047395359185c3991f747662adb6cb5f664"
@@ -282,7 +287,7 @@
       {
         "path": "apps/api/src/domain/routers/savings.ts",
         "kind": "code",
-        "sha256": "fdfc6c6c8876b389139070ae9c613feb668074d47b7f9c45e71d415ad0d680c4"
+        "sha256": "b4f322de204d235643906695531e237cdea5ca783be78a7ca5c47381f5052544"
       },
       {
         "path": "apps/api/src/domain/writes.ts",
@@ -302,12 +307,22 @@
       {
         "path": "apps/api/src/goals/goal-facts.ts",
         "kind": "code",
-        "sha256": "d8b61d2a722b97ac9792d5f86864b3d385b19f81f897c17f1db53127638c077e"
+        "sha256": "4fc1d894d35051ef0b9195be2248e365c27760c32e15e172e14c1f212d23e7f9"
+      },
+      {
+        "path": "apps/api/src/goals/goal-routes.ts",
+        "kind": "code",
+        "sha256": "32391820aa771687e2a0bdea3d102fc3920248feaa535a9733db9fe3d5f1561d"
       },
       {
         "path": "apps/api/src/goals/goal-store.ts",
         "kind": "code",
         "sha256": "894f57a18e7840fce6c3dd46207ebc5607c1acd36faae96069c4f6496657de5e"
+      },
+      {
+        "path": "apps/api/src/goals/goals-feature.ts",
+        "kind": "code",
+        "sha256": "6045396ad5f0182dd5443ae70379efa302fc28368baee60ec4401eba1b158429"
       },
       {
         "path": "apps/api/src/goals/postgres-goal-store.ts",
@@ -467,17 +482,17 @@
       {
         "path": "apps/api/src/routes/chat-turn.ts",
         "kind": "code",
-        "sha256": "53abd37f201f6c68b2eb67e82f5240bcd59f5212ca379b1d30f3ddead03961b6"
+        "sha256": "b73b88dee169149931fa16e5a1627f2786221e8564e600fa4cee3910a8137293"
       },
       {
         "path": "apps/api/src/routes/chat.ts",
         "kind": "code",
-        "sha256": "bff0152746ed71c1144df855535b9397311aa77f69c7596e0ef0618c145e72af"
+        "sha256": "0d8b3b4855013d521036f081a315211c537ff93511183989653dbe0bcba6d60f"
       },
       {
         "path": "apps/api/src/routes/dev-customer-record.ts",
         "kind": "code",
-        "sha256": "0a4ed741e326e3688ebe49a5170ac6585e2810607a5624cf52470888a3cb1cc9"
+        "sha256": "acc0a1a6352b1e327abc7f2186c1a8dc293e14f138bc3e1bbc8e78d02c7968d5"
       },
       {
         "path": "apps/api/src/routes/dev-error-analysis.ts",
@@ -515,14 +530,9 @@
         "sha256": "421afca0356588dd1f574a5f2aba2f8d84ef1d2435d664680d6380084a9136fd"
       },
       {
-        "path": "apps/api/src/routes/goal.ts",
-        "kind": "code",
-        "sha256": "7b2ded2e4e80790381fe63491d107ad9fafc695ade5e0d756c72addce06a54cc"
-      },
-      {
         "path": "apps/api/src/routes/inbound.ts",
         "kind": "code",
-        "sha256": "ff72c9127f1d8b2301e0973973e668e05ddbacc424e38cfc1ac9b55bfb49e460"
+        "sha256": "a0f046948c08b82c05c0bcd235c4c94c923f2a38490abe2209f557b81fb913e0"
       },
       {
         "path": "apps/api/src/routes/installation.ts",
@@ -542,7 +552,7 @@
       {
         "path": "apps/api/src/routes/public-api.ts",
         "kind": "code",
-        "sha256": "9e5034c215ccd37aefea7af795fba3fa9ae91b531549a24cae23e873a2d28704"
+        "sha256": "978a96b682811c2b0e2a0fc762d83bbd18472d5479467ed94829273fe204a1b9"
       },
       {
         "path": "apps/api/src/routes/realtime.ts",
@@ -602,7 +612,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "00ef0de6bd641ee0a016894e44abfc90699a69acd815ecdda5eb029496c69169"
+        "sha256": "914581f3ef2892868b3d3f06a1cfd163d160502c9a4dfc83c45369701d3b70b8"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -643,6 +653,11 @@
         "path": "apps/api/src/shared/maintenance.ts",
         "kind": "code",
         "sha256": "6215c22d4aecb450571c8f3760dfd6b049c004b705f93609de01dbc3dbbd71e6"
+      },
+      {
+        "path": "apps/api/src/shared/money.ts",
+        "kind": "code",
+        "sha256": "f5cb2db62ad780b6e980b16b68ad14eafb78e1b571ddc25aae6c82e7fad470ef"
       },
       {
         "path": "apps/api/src/shared/node-error.ts",

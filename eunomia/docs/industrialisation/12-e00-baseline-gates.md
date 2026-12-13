@@ -107,7 +107,7 @@ Limits to keep in mind:
 Evidence:
 
 - `apps/api/src/auth/auth.ts` lines 170–175 build one `authenticateRequest` function when the module loads, fixed to the token list from `EUNOMIA_AUTH_TOKENS_JSON` (a JSON list of bearer tokens with a customer id and a role each; the loader also accepts the alternative name `EUNOMIA_DEMO_TOKENS`, `auth.ts` lines 55–58). `authenticateRealtimeRequest` is the same function.
-- Each route file imports it and passes it per route, for example `routes/goal.ts` lines 36, 41 and 56: `{ preHandler: authenticateRequest }`.
+- Each route file imports it and passes it per route, for example `routes/goal.ts` lines 36, 41 and 56: `{ preHandler: authenticateRequest }`. (Since E01 PR 6 those goal routes live in `goals/goal-routes.ts` and the server passes the same function in; see [doc 13](13-e01-extraction-plan.md).)
 - The one server-wide request hook (`server.ts` lines 615–630) handles planned maintenance only. It does not check who is calling.
 
 Inventory of the 48 routes the API serves (a scan of every route definition in `apps/api/src`, test files excluded):

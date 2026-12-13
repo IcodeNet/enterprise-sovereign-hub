@@ -4,6 +4,7 @@
  * - fall back to deterministic rules on provider failure,
  * - run one typed tool and render a bounded reply.
  */
+import { formatGbp } from "../shared/money.js";
 import type { TurnFact } from "../shared/turn-facts.js";
 import {
   getAccountDetails,
@@ -183,16 +184,8 @@ interface AgentRunOptions {
   previousMessage?: string;
 }
 
-const GBP = new Intl.NumberFormat("en-GB", {
-  style: "currency",
-  currency: "GBP",
-  minimumFractionDigits: 2,
-});
-
-/** One money format everywhere (e.g. £12,500.00), so the reply and its evidence rows always match. */
-export function formatGbp(minorUnits: number): string {
-  return GBP.format(minorUnits / 100);
-}
+/** One money format everywhere (e.g. £12,500.00); lives in shared/money.ts. */
+export { formatGbp };
 
 /** "northfield-bank" -> "Northfield Bank": customers see a name, not a store id. */
 const DATE = new Intl.DateTimeFormat("en-GB", {
