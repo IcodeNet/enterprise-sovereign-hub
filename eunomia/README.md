@@ -518,6 +518,13 @@ calibration workflow depth, and direct deploy rollback actuation are not present
 - `pnpm --filter @eunomia/api exec tsc --noEmit` — clean
 - `pnpm --filter @eunomia/web exec tsc --noEmit` — clean
 - `pnpm test` — non-zero tests run for tools and API
+- `node scripts/check-boundaries.mjs --check` — the layer boundary check (E01):
+  core code must not gain a new import of savings- or councils-only code, one
+  domain must not import another, and `scripts/boundary-allowlist.json` (the
+  core-into-domain imports still to remove) may only shrink. The pull-request
+  checks (`.github/workflows/eunomia-pr.yml`) run it as "Layer boundary
+  check"; its own test (`scripts/check-boundaries.test.mjs`) runs in `pnpm test`.
+  See `docs/industrialisation/13-e01-extraction-plan.md`.
 - Real server + real browser round trip tested for all 5 intents (balance,
   coverage, products, FAQ, and a blocked prompt-injection attempt), plus
   observability-panel trace JSON export (`Load trace JSON` -> `Download JSON`) —
