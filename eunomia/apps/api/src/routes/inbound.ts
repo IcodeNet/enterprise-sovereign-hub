@@ -1,5 +1,5 @@
 import { defaultFaqSource, turnFaq } from "../knowledge/corpus-faq.js";
-import type { GoalStore } from "../goals/goal-store.js";
+import type { GoalReader } from "../domain/goals-feature.js";
 import { noAlerts, type AlertGuard } from "../alerts/alert-guard.js";
 import { memoryHandoffChannel, type HandoffChannel } from "../care/handoff.js";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
@@ -65,7 +65,7 @@ export interface InboundRouteDeps {
   /** The same handoff channel the web chat uses (roadmap 13). */
   handoff?: HandoffChannel;
   /** The customer's saved goals, read once per turn as on web chat (owner decisions 2026-11-04). */
-  goals?: GoalStore;
+  goals?: GoalReader;
   /** Langfuse alerts that pause live models; none in route tests. */
   alertGuard?: AlertGuard;
 }

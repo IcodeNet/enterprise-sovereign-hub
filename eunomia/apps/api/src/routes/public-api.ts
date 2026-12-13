@@ -15,7 +15,7 @@ import { memoryHandoffChannel, type HandoffChannel } from "../care/handoff.js";
 import type { ErrorClass } from "../errors/catalogue.js";
 import { composeOutputGuard, type GuardrailResult } from "../guardrails/guardrails.js";
 import { evaluateIntentPolicy } from "../agent/action-policy.js";
-import type { GoalStore } from "../goals/goal-store.js";
+import type { GoalReader } from "../domain/goals-feature.js";
 import { installationId } from "../dev/labels.js";
 import { defaultFaqSource, turnFaq } from "../knowledge/corpus-faq.js";
 import { platformAuthenticator } from "../platform/authenticate.js";
@@ -76,7 +76,7 @@ export interface PublicApiDeps {
   turnTelemetry?: TurnTelemetry;
   spendGuard?: SpendGuard;
   handoff?: HandoffChannel;
-  goals?: GoalStore;
+  goals?: GoalReader;
   alertGuard?: AlertGuard;
   /**
    * The platform's writes (giving notice): a turn that asks for one returns
