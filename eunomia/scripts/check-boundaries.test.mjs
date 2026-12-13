@@ -11,7 +11,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -245,4 +245,18 @@ test("the domain->domain message points at a section of doc 13 that states the r
   assert.ok(rules.length >= 3, "the note lists fewer than three rules");
   assert.match(rules[2], /one domain importing another domain's code/);
   assert.match(rules[2], /no allow-list/);
+});
+
+test("every file the web page loads by name from chat/features/ is listed as domain code", () => {
+  // The chat page loads a domain feature by its name (E01 PR 6), so no import
+  // line names these files and the check cannot see that edge. Listing each one
+  // as domain code keeps its own imports checked and keeps core code out of it.
+  const repo = join(dirname(SCRIPT), "..");
+  const folder = "apps/web/app/chat/features";
+  const script = readFileSync(SCRIPT, "utf8");
+  const files = readdirSync(join(repo, folder)).filter((name) => !/\.test\.tsx?$/.test(name));
+  assert.ok(files.length > 0);
+  for (const name of files) {
+    assert.ok(script.includes(`"${folder}/${name}"`), `${folder}/${name} is not listed`);
+  }
 });
