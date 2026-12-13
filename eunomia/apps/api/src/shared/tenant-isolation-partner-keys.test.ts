@@ -36,7 +36,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createServer, connect, type Server } from "node:net";
+import { createServer, connect, type Server, type Socket } from "node:net";
 import { promisify } from "node:util";
 import pg from "pg";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
@@ -643,7 +643,9 @@ test(
   "database mode: move-legacy migrates ownership without exhausting its single connection",
   { skip, timeout: 30_000 },
   async () => {
-    await withSchema(async (pool, url) => {
+    // A database of its own: servers of other test files running at the same time hold
+    // the "API server running" lock on the shared one, and move-legacy rightly refuses there.
+    await withDatabase(async (pool, url) => {
       const keys = new PostgresPlatformKeyStore(pool);
       const conversations = new PostgresPublicConversationStore(pool);
       const now = new Date().toISOString();
@@ -1067,13 +1069,15 @@ async function eventually(check: () => Promise<boolean>, what: string, ms = 15_0
   }
   assert.fail(`never happened: ${what}`);
 }
-/** Session ids (pids) holding the "API server running" lock. */
+/**
+ * Session ids (pids) holding the "API server running" lock in this test's own database
+ * (pg_locks lists every database on the server, and other test files run alongside).
+ */
 const lockHolders = async (pool: pg.Pool) =>
   (
     await pool.query<{ pid: number }>(
-      // Only this test's own database: other test files run servers on others at the same time.
       `select pid from pg_locks where locktype = 'advisory' and objid = $1 and mode = 'ShareLock'
-         and granted and database = (select oid from pg_database where datname = current_database())`,
+       and granted and database = (select oid from pg_database where datname = current_database())`,
       [PRESENCE_LOCK_NUMBER],
     )
   ).rows.map((row) => row.pid);
@@ -1212,61 +1216,287 @@ test(
   },
 );
 
+/**
+ * A forwarder between the server and the database that misbehaves on the lock connection
+ * only, the way a network or a pooler can:
+ * - `cutLock()` ends the database side and leaves the server's side open and quiet (even a
+ *   goodbye from the server is never answered), which no error ever reports, as a firewall does;
+ * - `unlockOnLock()` slips `pg_advisory_unlock_shared` into the live lock connection and hides
+ *   the answer, as a pooler that resets the session does: the connection lives, the lock is gone.
+ * Every other connection (the server's pool) is forwarded untouched.
+ */
+async function startForwarder(pool: pg.Pool, url: string) {
+  const real = new URL(url);
+  interface Pair {
+    client: Socket;
+    upstream: Socket;
+    silent: boolean;
+    /** While a slipped-in query is answered: the bytes not yet hidden, else null. */
+    hiding: Buffer | null;
+    hidden?: () => void;
+    /**
+     * The database session (backend pid) behind this connection, read from PostgreSQL's own
+     * startup reply as it passes through, so no port as the database sees it is relied on
+     * (behind Docker's port mapping, those differ from ours).
+     */
+    pid: number | null;
+    /** Startup reply bytes not yet read, until the pid is found. */
+    startup: Buffer;
+  }
+  const pairs: Pair[] = [];
+  // allowHalfOpen: the forwarder decides when the server's side ends (in silence: never).
+  const forwarder = createServer({ allowHalfOpen: true }, (client) => {
+    const upstream = connect(Number(real.port), real.hostname);
+    const pair: Pair = {
+      client,
+      upstream,
+      silent: false,
+      hiding: null,
+      pid: null,
+      startup: Buffer.alloc(0),
+    };
+    pairs.push(pair);
+    client.on("error", () => undefined);
+    upstream.on("error", () => undefined);
+    client.on("data", (chunk: Buffer) => {
+      if (!pair.silent) upstream.write(chunk);
+    });
+    client.on("end", () => {
+      if (!pair.silent) upstream.end();
+    });
+    upstream.on("end", () => {
+      if (!pair.silent) client.end();
+    });
+    upstream.on("close", () => {
+      if (!pair.silent) client.destroy();
+    });
+    upstream.on("data", (chunk: Buffer) => {
+      if (pair.pid === null) {
+        // Each message: a type byte, then its length (which counts itself). BackendKeyData
+        // ("K") carries the session's pid first; every message before it is typed too.
+        let rest = Buffer.concat([pair.startup, chunk]);
+        while (pair.pid === null && rest.length >= 5 && rest.length >= 1 + rest.readInt32BE(1)) {
+          if (rest[0] === "K".charCodeAt(0)) pair.pid = rest.readInt32BE(5);
+          rest = rest.subarray(1 + rest.readInt32BE(1));
+        }
+        pair.startup = pair.pid === null ? rest : Buffer.alloc(0);
+      }
+      if (pair.silent) return;
+      if (!pair.hiding) {
+        client.write(chunk);
+        return;
+      }
+      // Hide every message up to
+      // and including ReadyForQuery ("Z"), which ends the answer to the slipped-in query.
+      let rest = Buffer.concat([pair.hiding, chunk]);
+      while (rest.length >= 5 && rest.length >= 1 + rest.readInt32BE(1)) {
+        const type = String.fromCharCode(rest[0]!);
+        rest = rest.subarray(1 + rest.readInt32BE(1));
+        if (type === "Z") {
+          pair.hiding = null;
+          if (rest.length > 0) client.write(rest);
+          pair.hidden?.();
+          return;
+        }
+      }
+      pair.hiding = rest;
+    });
+  });
+  await new Promise<void>((resolve) => forwarder.listen(0, "127.0.0.1", resolve));
+  const proxied = new URL(url);
+  proxied.hostname = "127.0.0.1";
+  proxied.port = String((forwarder.address() as { port: number }).port);
+  /** The live pair carrying the lock, matched on the session pid PostgreSQL reported to it. */
+  const lockPair = async (): Promise<Pair> => {
+    const [pid] = await lockHolders(pool);
+    const pair = pairs.find(
+      (each) => !each.upstream.destroyed && !each.client.destroyed && each.pid === pid,
+    );
+    assert.ok(pair, "the lock connection goes through the forwarder");
+    return pair;
+  };
+  return {
+    url: proxied.toString(),
+    async cutLock(): Promise<void> {
+      const pair = await lockPair();
+      pair.silent = true;
+      pair.upstream.destroy(); // the database side goes
+    },
+    /** The path works again: the server's side of a cut connection is closed at last. */
+    heal(): void {
+      for (const pair of pairs) if (pair.silent) pair.client.destroy();
+    },
+    async unlockOnLock(): Promise<void> {
+      const pair = await lockPair();
+      const sql = Buffer.from(`select pg_advisory_unlock_shared(${PRESENCE_LOCK_NUMBER})\0`);
+      const header = Buffer.alloc(5);
+      header.write("Q", 0); // a simple query message
+      header.writeInt32BE(4 + sql.length, 1);
+      const done = new Promise<void>((resolve) => {
+        pair.hidden = resolve;
+      });
+      pair.hiding = Buffer.alloc(0);
+      pair.upstream.write(Buffer.concat([header, sql]));
+      await done;
+    },
+    close(): void {
+      forwarder.close();
+      for (const pair of pairs) {
+        pair.client.destroy();
+        pair.upstream.destroy();
+      }
+    },
+  };
+}
+
+/** Runs `run` with EUNOMIA_DATABASE_URL pointing through a fresh forwarder. */
+async function withForwarder(
+  pool: pg.Pool,
+  url: string,
+  run: (forwarder: Awaited<ReturnType<typeof startForwarder>>) => Promise<void>,
+): Promise<void> {
+  const forwarder = await startForwarder(pool, url);
+  const saved = process.env.EUNOMIA_DATABASE_URL;
+  process.env.EUNOMIA_DATABASE_URL = forwarder.url;
+  try {
+    await run(forwarder);
+  } finally {
+    forwarder.close();
+    if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+    else process.env.EUNOMIA_DATABASE_URL = saved;
+  }
+}
+
 test(
   "database mode: a lock connection cut silently (as a firewall does) is noticed within seconds and retaken",
   { skip, timeout: 90_000 },
   async () => {
     await withDatabase(async (pool, url) => {
-      const real = new URL(url);
-      const upstreams = new Set<ReturnType<typeof connect>>();
-      const downstreams = new Set<import("node:net").Socket>();
-      let silent = false;
-      // Forwards to the database; "cut" ends only the database side and leaves the
-      // server's side open and quiet, which no error ever reports.
-      const forwarder = createServer((client) => {
-        downstreams.add(client);
-        client.on("error", () => undefined);
-        if (silent) return; // accepted and ignored
-        const upstream = connect(Number(real.port), real.hostname);
-        upstreams.add(upstream);
-        upstream.on("error", () => undefined);
-        client.pipe(upstream);
-        upstream.on("data", (chunk) => {
-          if (!silent) client.write(chunk);
+      await withForwarder(pool, url, async (forwarder) => {
+        await withTempDir("eunomia-lock-silent-", async (dir) => {
+          const app = buildApp({
+            logger: false,
+            ...noFiles,
+            approvalStorePath: join(dir, "a.json"),
+          });
+          const status = async () =>
+            (await app.inject({ method: "GET", url: "/public/v1/conversations/x" })).statusCode;
+          try {
+            await app.ready();
+            assert.equal(await status(), 401);
+            assert.equal((await lockHolders(pool)).length, 1);
+            await forwarder.cutLock();
+            await eventually(
+              async () => (await lockHolders(pool)).length === 0,
+              "database freed it",
+            );
+            // Nothing was reported to the server; it must find out by itself, in seconds.
+            await eventually(async () => (await status()) === 503, "paused", 12_000);
+            assert.equal((await app.inject({ method: "GET", url: "/ready" })).statusCode, 503);
+            forwarder.heal();
+            await eventually(async () => (await lockHolders(pool)).length === 1, "lock retaken");
+            await eventually(async () => (await status()) === 401, "served again");
+            assert.equal((await runMoveLegacy(url)).code, 2, "move-legacy sees it again");
+          } finally {
+            await app.close();
+          }
         });
       });
-      await new Promise<void>((resolve) => forwarder.listen(0, "127.0.0.1", resolve));
-      const proxied = new URL(url);
-      proxied.hostname = "127.0.0.1";
-      proxied.port = String((forwarder.address() as { port: number }).port);
-      const saved = process.env.EUNOMIA_DATABASE_URL;
-      process.env.EUNOMIA_DATABASE_URL = proxied.toString();
-      await withTempDir("eunomia-lock-silent-", async (dir) => {
-        const app = buildApp({ logger: false, ...noFiles, approvalStorePath: join(dir, "a.json") });
-        const status = async () =>
-          (await app.inject({ method: "GET", url: "/public/v1/conversations/x" })).statusCode;
-        try {
-          await app.ready();
-          assert.equal(await status(), 401);
-          assert.equal((await lockHolders(pool)).length, 1);
-          silent = true;
-          for (const upstream of upstreams) upstream.destroy(); // the database side goes
-          await eventually(async () => (await lockHolders(pool)).length === 0, "database freed it");
-          // Nothing was reported to the server; it must find out by itself, in seconds.
-          await eventually(async () => (await status()) === 503, "paused", 12_000);
-          assert.equal((await app.inject({ method: "GET", url: "/ready" })).statusCode, 503);
-          silent = false; // the path works again
-          for (const client of downstreams) client.destroy();
-          await eventually(async () => (await lockHolders(pool)).length === 1, "lock retaken");
-          await eventually(async () => (await status()) === 401, "served again");
-          assert.equal((await runMoveLegacy(url)).code, 2, "move-legacy sees it again");
-        } finally {
-          await app.close();
-          forwarder.close();
-          for (const socket of [...upstreams, ...downstreams]) socket.destroy();
-          if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
-          else process.env.EUNOMIA_DATABASE_URL = saved;
-        }
+    });
+  },
+);
+
+test(
+  "database mode: stopping a server whose lock connection was just cut silently does not hang",
+  { skip, timeout: 60_000 },
+  async () => {
+    await withDatabase(async (pool, url) => {
+      await withForwarder(pool, url, async (forwarder) => {
+        await withTempDir("eunomia-lock-stop-", async (dir) => {
+          // A check far in the future: the cut is surely not noticed before the stop.
+          const app = buildApp({
+            logger: false,
+            ...noFiles,
+            approvalStorePath: join(dir, "a.json"),
+            presenceHeartbeatMs: 600_000,
+          });
+          let closed = false;
+          try {
+            await app.ready();
+            await forwarder.cutLock();
+            await eventually(
+              async () => (await lockHolders(pool)).length === 0,
+              "database freed it",
+            );
+            const status = await app.inject({ method: "GET", url: "/public/v1/conversations/x" });
+            assert.equal(status.statusCode, 401, "the server has not noticed the cut yet");
+            const started = Date.now();
+            let giveUp: NodeJS.Timeout | undefined;
+            const finished = await Promise.race([
+              app.close().then(() => true),
+              new Promise<false>((resolve) => {
+                giveUp = setTimeout(() => resolve(false), 5_000);
+              }),
+            ]);
+            clearTimeout(giveUp);
+            assert.ok(finished, "app.close() still waiting after 5 seconds");
+            closed = true;
+            const took = Date.now() - started;
+            assert.ok(took < 3_000, `app.close() took ${took} ms`);
+          } finally {
+            if (!closed) {
+              forwarder.heal(); // lets a hung close finish so the test run can end
+              await app.close();
+            }
+          }
+        });
+      });
+    });
+  },
+);
+
+test(
+  "database mode: a lock released while its connection lives is noticed on the next check, then retaken",
+  { skip, timeout: 60_000 },
+  async () => {
+    await withDatabase(async (pool, url) => {
+      await withForwarder(pool, url, async (forwarder) => {
+        await withTempDir("eunomia-lock-released-", async (dir) => {
+          const heartbeatMs = 1_500;
+          const app = buildApp({
+            logger: false,
+            ...noFiles,
+            approvalStorePath: join(dir, "a.json"),
+            presenceHeartbeatMs: heartbeatMs,
+          });
+          const status = async () =>
+            (await app.inject({ method: "GET", url: "/public/v1/conversations/x" })).statusCode;
+          try {
+            await app.ready();
+            assert.equal(await status(), 401);
+            const [before] = await lockHolders(pool);
+            await forwarder.unlockOnLock();
+            const released = Date.now();
+            // The lock is gone, but its session (connection) is alive: only the lock-table check sees it.
+            assert.equal((await lockHolders(pool)).length, 0, "the lock was released");
+            const alive = await pool.query(
+              "select 1 from pg_stat_activity where pid = $1 and datname = current_database()",
+              [before],
+            );
+            assert.equal(alive.rowCount, 1, "the lock connection is still alive");
+            await eventually(async () => (await status()) === 503, "paused", 10_000);
+            const noticed = Date.now() - released;
+            // Noticed on the shortened check, well before the default 5-second one would run.
+            assert.ok(noticed < heartbeatMs + 1_000, `noticed after ${noticed} ms`);
+            assert.equal((await app.inject({ method: "GET", url: "/ready" })).statusCode, 503);
+            await eventually(async () => (await status()) === 401, "served again");
+            const after = await lockHolders(pool);
+            assert.equal(after.length, 1, "lock retaken");
+            assert.notEqual(after[0], before, "on a new connection");
+          } finally {
+            await app.close();
+          }
+        });
       });
     });
   },
