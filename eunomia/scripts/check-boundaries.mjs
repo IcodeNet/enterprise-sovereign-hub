@@ -25,6 +25,12 @@
  *   node scripts/check-boundaries.mjs --write-allowlist
  *                                                write today's list (use once,
  *                                                then only delete entries)
+ *   --root <folder>                              check another tree laid out
+ *                                                like eunomia/ (used by the
+ *                                                script's own test)
+ *
+ * CI runs --check on every pull request (.github/workflows/eunomia-pr.yml).
+ * The plan it serves: docs/industrialisation/13-e01-extraction-plan.md.
  *
  * Imports are read with a regular expression, not a compiler, so a type-only
  * import counts the same as a value import. That is deliberate: a type from a
@@ -34,7 +40,11 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const rootArg = process.argv.indexOf("--root");
+const ROOT =
+  rootArg > 0 && process.argv[rootArg + 1]
+    ? resolve(process.argv[rootArg + 1])
+    : resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ALLOWLIST = join(ROOT, "scripts", "boundary-allowlist.json");
 
 // Folders whose shipped code is scanned.
@@ -195,10 +205,37 @@ if (process.argv.includes("--check")) {
   const added = keys.filter((k) => !allowed.has(k));
   const stale = [...allowed].filter((k) => !keys.includes(k));
   const domainToOther = edges.filter((e) => e.fromLayer !== "core" && e.toLayer !== "core");
+  const PLAN = "docs/industrialisation/13-e01-extraction-plan.md";
   for (const k of added) console.error(`NEW core->domain import (not allowed): ${k}`);
+  if (added.length)
+    console.error(
+      [
+        "  What to do: remove the import. Move what the core file needs into core code, or have",
+        "  the domain register itself with the core, so the core never names the domain.",
+        "  Do not add the pair to scripts/boundary-allowlist.json: that list only shrinks. If the",
+        "  import truly cannot be avoided yet, split the pull request or ask the owner in it.",
+        `  See ${PLAN}, sections 3 and 4.`,
+      ].join("\n"),
+    );
   for (const k of stale) console.error(`allow-list entry no longer needed, delete it: ${k}`);
+  if (stale.length)
+    console.error(
+      [
+        "  What to do: delete the line(s) above from scripts/boundary-allowlist.json in this",
+        "  pull request, so the list keeps shrinking and the import cannot quietly come back.",
+        `  See ${PLAN}, section 3 (PR 1).`,
+      ].join("\n"),
+    );
   for (const e of domainToOther)
     console.error(`domain->domain import: ${e.from}:${e.line} -> ${e.to}`);
+  if (domainToOther.length)
+    console.error(
+      [
+        "  What to do: one domain must not use another domain's code (savings and councils stay",
+        "  apart). Move the shared part into core code. There is no allow-list for this.",
+        `  See ${PLAN}, section 1.`,
+      ].join("\n"),
+    );
   if (added.length || stale.length || domainToOther.length) process.exit(1);
   console.log(`boundaries ok: ${keys.length} known core->domain pairs, none new`);
   process.exit(0);

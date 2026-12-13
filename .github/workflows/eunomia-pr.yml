@@ -86,6 +86,16 @@ jobs:
       - name: Format check
         run: pnpm format:check
 
+      # Layer boundary check (E01, docs/industrialisation/13-e01-extraction-plan.md).
+      # The core (code the same for every client and domain) must not import
+      # code that exists only for one domain (savings or councils). This step
+      # reads import lines only, runs no product code, and fails on a new
+      # core-into-domain import, on a domain importing another domain, or on
+      # an entry in scripts/boundary-allowlist.json whose import is gone (so
+      # the list of known imports can only shrink). Its message says what to do.
+      - name: Layer boundary check
+        run: node scripts/check-boundaries.mjs --check
+
       - name: Build
         run: pnpm build
 
