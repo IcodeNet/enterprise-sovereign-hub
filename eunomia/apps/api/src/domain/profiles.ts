@@ -13,8 +13,8 @@
  * a half-filled line. Read on each request, like the theme.
  */
 import { readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import { CLIENTS_DIR, installationId } from "../dev/labels.js";
+import { join, resolve } from "node:path";
+import { CLIENTS_DIR, installationId, shownPath } from "../dev/labels.js";
 import {
   domainPack,
   DOMAINS_DIR,
@@ -133,7 +133,7 @@ export function installationProfiles(
     if (rows !== null) break;
   }
   if (rows === null) return { file: null, passed: true, errors: [], ...empty };
-  const file = relative(root, path);
+  const file = shownPath(path, root, env);
   if (rows.length === 0) {
     return { file, passed: false, errors: [`${file} has no "people" list`], ...empty };
   }

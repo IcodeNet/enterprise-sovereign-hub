@@ -23,6 +23,11 @@ start-up; added 2026-12-13 for E01 so a test can boot an installation built
 in a temporary folder). `apps/api/src/domain/third-fixture.test.ts` does
 that: a new council and a new savings platform, each a copy of a shipped
 folder with a new id and name, start and answer with no code change.
+With the setting on, the developer view shows a file in that folder as
+`$EUNOMIA_CLIENTS_DIR/<installation>/…` ("in the folder the setting names")
+and a repository file by its repository path, never as `../…`; unset, every
+path is shown as before (issue #73 item 3, `shownPath` in
+`apps/api/src/dev/labels.ts`).
 
 ## The sweep (2026-11-06)
 

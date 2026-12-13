@@ -11,13 +11,13 @@
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import {
   checkPlatformTheme,
   type PlatformTheme,
   type Tokens,
 } from "@eunomia/design-tokens/theme-check";
-import { CLIENTS_DIR, installationId } from "../dev/labels.js";
+import { CLIENTS_DIR, installationId, shownPath } from "../dev/labels.js";
 
 const tokens = JSON.parse(
   readFileSync(
@@ -45,7 +45,7 @@ export function installationTheme(
   clientsDir: string = CLIENTS_DIR,
 ): InstallationTheme {
   const path = join(clientsDir, installationId(env), "theme.json");
-  const shown = relative(resolve(clientsDir, ".."), path);
+  const shown = shownPath(path, resolve(clientsDir, ".."), env);
   const allThemes = Object.keys(tokens.themes);
   const none = { overrides: {}, defaultTheme: tokens.meta.defaultTheme, themes: allThemes };
   let file: PlatformTheme;
