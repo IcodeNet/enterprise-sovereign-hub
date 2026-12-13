@@ -12,10 +12,36 @@
     "packages/evals/src/route-review-queues-cli.ts",
     "scripts/legacy-env-guard-preload.mjs"
   ],
+  "expectedAbsent": [
+    {
+      "path": "clients/eunomia/corpus",
+      "reason": "the default installation's own folder of knowledge passages: if present, the FAQ (frequently asked questions) cases would be answered from it instead of the built-in passages"
+    },
+    {
+      "path": "clients/eunomia/sample-data/accounts.json",
+      "reason": "the default installation's own mock accounts: if present, they would replace domains/savings/sample-data/accounts.json"
+    },
+    {
+      "path": "clients/eunomia/sample-data/faqs.json",
+      "reason": "the default installation's own FAQ (frequently asked questions) answers: if present, they would replace domains/savings/sample-data/faqs.json"
+    },
+    {
+      "path": "clients/eunomia/sample-data/products.json",
+      "reason": "the default installation's own mock savings products: if present, they would replace domains/savings/sample-data/products.json"
+    },
+    {
+      "path": "clients/eunomia/tools.json",
+      "reason": "the default installation's tool settings: if present, the app would connect record tools (reads and writes against a real system) instead of using none"
+    },
+    {
+      "path": "packages/evals/data/maintenance.json",
+      "reason": "the maintenance switch file, read from the folder the gate runs in (./data/maintenance.json): if present and switched on, the app would refuse chat turns and cases would fail"
+    }
+  ],
   "inputs": {
-    "count": 224,
-    "combinedSha256": "9cde4cb98288b7a1f490162c4669750b68f9bc410ef705a732b249b4b2bcb9a6",
-    "hashing": "SHA-256 of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
+    "count": 226,
+    "combinedSha256": "07a006e51e1e4f89ed180745813cc7f4539ab9d3cb669e14bcd234f4119eb725",
+    "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
         "path": "apps/api/package.json",
@@ -311,7 +337,7 @@
       {
         "path": "apps/api/src/platform/keys.ts",
         "kind": "code",
-        "sha256": "329aa2bc7c054b3167052e93b6f27f6c5e16b2404d4af7f0c7b6aaedfbfb4044"
+        "sha256": "778fbee9cf651a11bd982e78f9e7218aea86395ab25eb0eb37c226ad8f9c93d5"
       },
       {
         "path": "apps/api/src/platform/outbound.ts",
@@ -321,12 +347,17 @@
       {
         "path": "apps/api/src/platform/postgres-conversations.ts",
         "kind": "code",
-        "sha256": "6389ca87912b9efbde38d321b1527bfec4eceb75d602d1e4c003c2cd5e302bd6"
+        "sha256": "1bfa576414e1e09035c3ea9850d0c54cf1c33051c66c5c625ddacc809e185c87"
+      },
+      {
+        "path": "apps/api/src/platform/postgres-customer-grants.ts",
+        "kind": "code",
+        "sha256": "d6b4a18a522f30e6fc4228c1e693c10ee6a62be51a5bf51df4b1d3783b94ec4a"
       },
       {
         "path": "apps/api/src/platform/postgres-keys.ts",
         "kind": "code",
-        "sha256": "3094428212f2964e070b3ef2a76fcd8b33110f40f699a90e2478797053565495"
+        "sha256": "b42bc0a77bdc31f2e1d852852def5cfbf3a49c7234468c96b0c3f0f212660c94"
       },
       {
         "path": "apps/api/src/platform/tool-bindings.ts",
@@ -506,12 +537,12 @@
       {
         "path": "apps/api/src/routes/public-api-schemas.ts",
         "kind": "code",
-        "sha256": "4202aa6f705147e3e0ac24b1e8870bde58151a1e9d69a9ad2ecaf8ddff3ea4af"
+        "sha256": "b067601d9cbf5ba7ee3d60b8e5a1372cced6e433c60d607373038f6988403a33"
       },
       {
         "path": "apps/api/src/routes/public-api.ts",
         "kind": "code",
-        "sha256": "610dfebebb22c618729ea6110812d9abfa74503b3fcdcee384a4209209d3fafa"
+        "sha256": "f186cc81f66d4eea8c97edd290049a2ea3bc4ae700bdcb825f8ed8ed1c8cb496"
       },
       {
         "path": "apps/api/src/routes/realtime.ts",
@@ -536,7 +567,7 @@
       {
         "path": "apps/api/src/routes/writes.ts",
         "kind": "code",
-        "sha256": "ee4ab8d215930be5eff034be0b27efc02dc462ca0639068771ade7bb076896de"
+        "sha256": "44103a9d0631fbc50ed09878491d881b3f13c2236879911ec91914a195fd8d2c"
       },
       {
         "path": "apps/api/src/scoring/faq-row.ts",
@@ -571,7 +602,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "ddc13f662adf73a680a72dfd6f4d86e5af94fdf785f681f6430bc1925272a97d"
+        "sha256": "65b03ff7bc3f168299569429e2e86b2077b9f3cb211b3851fb591430a2a452b7"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -617,6 +648,11 @@
         "path": "apps/api/src/shared/node-error.ts",
         "kind": "code",
         "sha256": "95dccac89e3b6edfa36803841524ac696becd6b467d06ecff9a00886c5aad139"
+      },
+      {
+        "path": "apps/api/src/shared/postgres-api-presence.ts",
+        "kind": "code",
+        "sha256": "22e6e6dd40393b6d8db18f62a14737e5b5dc183972f5eec40ab3b4e02205bf40"
       },
       {
         "path": "apps/api/src/shared/postgres-migrate.ts",
@@ -746,17 +782,17 @@
       {
         "path": "apps/api/src/writes/postgres-write-repository.ts",
         "kind": "code",
-        "sha256": "dac793893714b012157ee3704ecc4bc88bfb56a78fcc6a478e7a0f20b3317851"
+        "sha256": "feba0e8424a15f432c6c27d7621bf327d3ca7a98cbab9683943839264cfced16"
       },
       {
         "path": "apps/api/src/writes/service.ts",
         "kind": "code",
-        "sha256": "874f24f3dcd119d5b84786aa854649ac10885ef3f777783395c69976a8852180"
+        "sha256": "31f390fbb2f2aa9fcea1c81f86c8431ee36ed6614f42689d8b6bedf268f069af"
       },
       {
         "path": "apps/api/src/writes/store.ts",
         "kind": "code",
-        "sha256": "4fcac9dfad4611a0b5f3de3be58dd3ecb72546d79e62631f8cf15a13b5698fc6"
+        "sha256": "1000fbcc137c25d1af4e1fa0df26986b0663451a83b4fce5b1d11ce8238f8667"
       },
       {
         "path": "clients/eunomia/instance.json",
@@ -768,13 +804,13 @@
         "path": "domains/savings/pack.json",
         "kind": "data",
         "sha256": "ad8e758493a43f49a7946a48348879270c4be27d7d0d6a7d3b9c9d00df787b4d",
-        "reason": "the savings domain pack: intents, tools and wording the cases are answered with"
+        "reason": "the savings domain pack: intents (the kinds of question it recognises), tools and wording the cases are answered with"
       },
       {
         "path": "domains/savings/protection-rule.json",
         "kind": "data",
         "sha256": "e87a16ff41cdf4fbed176d621bbcec4f3c26053f85a4c138b7ad15c1f1e71208",
-        "reason": "the FSCS protection rule (limit and date) the coverage replies use"
+        "reason": "the FSCS (Financial Services Compensation Scheme, the UK scheme that protects savings if a bank fails) protection rule: the limit per person per bank and the date it applies from, which the coverage replies use"
       },
       {
         "path": "domains/savings/sample-data/accounts.json",
@@ -786,7 +822,7 @@
         "path": "domains/savings/sample-data/faqs.json",
         "kind": "data",
         "sha256": "23f5674c70e07c98e5343b2ac0775129af34625b50256fcc39e7cb3aad379f64",
-        "reason": "the FAQ answers the knowledge cases read"
+        "reason": "the FAQ (frequently asked questions) answers the knowledge cases read"
       },
       {
         "path": "domains/savings/sample-data/products.json",
@@ -821,13 +857,13 @@
         "path": "packages/design-tokens/tokens.json",
         "kind": "data",
         "sha256": "6bf3a8c35304470ceebeb84851c86a997bc024d076517337c5fa2ea3471df38d",
-        "reason": "the colour tokens the app checks for contrast when it starts"
+        "reason": "the colour tokens (the named colours of the design) the app checks for readable contrast when it starts"
       },
       {
         "path": "packages/evals/data/eval-config-fingerprint.json",
         "kind": "data",
         "sha256": "41d07ea7e6aa3a2b0a8e1e9f0d634f5fd7a63cfe5cd19b0556ff76789325e87b",
-        "reason": "the accepted configuration (prompt versions, data version, classifier settings); the preflight check fails if the running configuration differs"
+        "reason": "the accepted configuration (prompt versions, data version, classifier settings: the classifier decides what kind of question a message is); the preflight check (run before any case) fails if the running configuration differs"
       },
       {
         "path": "packages/evals/package.json",
@@ -1039,7 +1075,7 @@
         "path": "packages/evals/tsconfig.json",
         "kind": "config",
         "sha256": "0e10d50769497cdf181a0e8d5318f4622771f3e6f811d91f94dfd7804cffce38",
-        "reason": "how tsx compiles the gate's TypeScript"
+        "reason": "how tsx (the tool that runs TypeScript files directly) compiles the gate's code"
       },
       {
         "path": "packages/knowledge/package.json",
@@ -1139,7 +1175,7 @@
         "path": "pnpm-lock.yaml",
         "kind": "config",
         "sha256": "8e50765c34065dac300182d656dca42f0483091f23a06d138a8788d2b2804674",
-        "reason": "the exact version of every third-party package (installed with --frozen-lockfile, so it cannot move)"
+        "reason": "the lockfile: the exact version of every third-party package (installed with --frozen-lockfile, which fails rather than change a version)"
       },
       {
         "path": "pnpm-workspace.yaml",
@@ -1443,7 +1479,7 @@
   "models": {
     "usedByTheGate": "none: every case is answered without a language model",
     "classifier": "rule (the deterministic keyword classifier; the suite forces EUNOMIA_PRIMARY_CLASSIFIER=rule for every case)",
-    "composer": "none (the gate's chat turns do not ask for a live model, so the reply is built from the tool evidence alone)",
+    "composer": "none (the composer is the step that writes the reply; the gate's chat turns do not ask for a live model, so the reply is built from the tool evidence alone)",
     "definedButNotUsedOffline": {
       "localOllamaPanel": [
         "qwen3.5",

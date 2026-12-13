@@ -15,6 +15,12 @@
  * the accepted config fingerprint) cannot be found that way, so they are
  * listed by name with a reason. Third-party packages are pinned by the
  * lockfile, which is listed too.
+ *
+ * Some files the gate looks for are optional and do not exist today (for
+ * example an installation's own tools.json). They are listed as "expected
+ * absent": if one appears, the gate would read it and could give a
+ * different result, so the manifest refuses to be written or checked until
+ * it is removed or moved into the pinned list.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -29,6 +35,14 @@ export interface NamedInput {
   reason: string;
 }
 
+/** An optional file or folder the gate looks for; today it must not exist. */
+export interface ExpectedAbsent {
+  /** Path relative to the root (`eunomia/`), with forward slashes. */
+  path: string;
+  /** What the gate would do with it if it existed, in plain English. */
+  reason: string;
+}
+
 export interface GateManifestSpec {
   /** Absolute path of the folder all paths are relative to (`eunomia/`). */
   root: string;
@@ -40,6 +54,8 @@ export interface GateManifestSpec {
   dataFiles: NamedInput[];
   /** Files that decide how the gate is installed and started, each with a reason. */
   configFiles: NamedInput[];
+  /** Optional files or folders the gate looks for that must not exist. */
+  expectedAbsent?: ExpectedAbsent[];
   /** Settings, model names and environment, already worked out by the caller. */
   details: Record<string, unknown>;
 }
@@ -57,6 +73,7 @@ export interface GateManifest {
   regenerate: string;
   check: string;
   entryPoints: string[];
+  expectedAbsent: ExpectedAbsent[];
   inputs: {
     count: number;
     /** One hash over every file's path and hash, so two manifests can be compared at a glance. */
@@ -242,15 +259,38 @@ export function buildGateManifest(spec: GateManifestSpec): GateManifest {
     regenerate: "pnpm eval:manifest",
     check: "pnpm eval:manifest --check",
     entryPoints: [...spec.entryPoints].sort(),
+    expectedAbsent: [...(spec.expectedAbsent ?? [])].sort(byPath),
     inputs: {
       count: files.length,
       combinedSha256,
       hashing:
-        "SHA-256 of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
+        "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
       files,
     },
     ...spec.details,
   };
+}
+
+/**
+ * The expected-absent entries that exist now (file or folder), in path
+ * order. Empty when none does.
+ */
+export function presentExpectedAbsent(root: string, entries: ExpectedAbsent[]): ExpectedAbsent[] {
+  return entries.filter((entry) => existsSync(join(root, entry.path))).sort(byPath);
+}
+
+/**
+ * What to tell a person when expected-absent files exist: one line per
+ * file, naming it and what the gate would do with it, then how to fix it.
+ * Empty when none exists.
+ */
+export function describePresentExpectedAbsent(present: ExpectedAbsent[]): string[] {
+  if (present.length === 0) return [];
+  return [
+    `${present.length} file(s) the gate must not find exist now; the gate would read them and its result could change:`,
+    ...present.map((entry) => `- ${entry.path}: ${entry.reason}`),
+    "To fix: delete the file(s) if they are stray. If the gate should now read one, move it from EXPECTED_ABSENT (packages/evals/src/gate-expected-absent.ts) to DATA_FILES (packages/evals/src/gate-manifest-cli.ts), then run pnpm eval:manifest and commit the manifest.",
+  ];
 }
 
 /** The manifest as written to disk: two-space JSON with a final newline, so it is byte-stable. */

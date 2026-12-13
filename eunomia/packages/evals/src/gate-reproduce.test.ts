@@ -1,10 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { withTempDir } from "./test-temp-dir.js";
 import {
   canonicalJson,
   normaliseGateReport,
   reportDifferences,
   reportSha256,
+  reproduceRefusal,
 } from "./gate-reproduce.js";
 
 const runDir = "/tmp/eunomia-gate-run-abc123";
@@ -50,4 +54,15 @@ test("key order does not count as a difference; list order does", () => {
 test("numbers and dates that are not ISO times are left alone", () => {
   const value = normaliseGateReport({ note: "limit from 1 December 2025", n: 120000 }, runDir);
   assert.deepEqual(value, { note: "limit from 1 December 2025", n: 120000 });
+});
+
+test("reproduce refuses, naming it, while a stray maintenance.json exists", async () => {
+  await withTempDir("gate-reproduce-", async (root) => {
+    assert.deepEqual(reproduceRefusal(root), []);
+    await mkdir(join(root, "packages/evals/data"), { recursive: true });
+    await writeFile(join(root, "packages/evals/data/maintenance.json"), "{}\n", "utf8");
+    const lines = reproduceRefusal(root);
+    assert.ok(lines.some((line) => line.startsWith("- packages/evals/data/maintenance.json: ")));
+    assert.match(lines.at(-1) as string, /^To fix: /);
+  });
 });

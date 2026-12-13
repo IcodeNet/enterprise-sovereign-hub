@@ -94,6 +94,18 @@ jobs:
           EUNOMIA_DATABASE_URL: postgres://eunomia:eunomia-ci@127.0.0.1:5432/eunomia
         run: pnpm test
 
+      # The gate manifest (docs/industrialisation/evidence/e07-gate-manifest.json)
+      # lists every file the offline evaluation gate reads, each with a
+      # fingerprint of its content. This step reads files only (no case runs)
+      # and fails if any of them changed without the manifest being updated,
+      # so a gate result can always be traced to exactly what produced it. It
+      # also fails if an optional file the gate must not find appears (for
+      # example clients/eunomia/tools.json). Many pull requests touch code the
+      # gate loads, so this fails often and on purpose: the message says how
+      # to fix it (run pnpm eval:manifest in eunomia/ and commit the file).
+      - name: Gate manifest is up to date
+        run: pnpm eval:manifest --check
+
       - name: Offline evaluation gate
         run: pnpm eval:gate
 

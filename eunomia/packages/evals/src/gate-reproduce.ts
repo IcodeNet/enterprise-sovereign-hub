@@ -7,6 +7,12 @@
  * value. It never edits a score: a difference in any other field is reported.
  */
 import { createHash } from "node:crypto";
+import { EXPECTED_ABSENT } from "./gate-expected-absent.js";
+import {
+  describePresentExpectedAbsent,
+  presentExpectedAbsent,
+  type ExpectedAbsent,
+} from "./gate-manifest.js";
 
 /** An ISO 8601 UTC time as the gate writes it, with ':' or '-' between hours, minutes and seconds. */
 const ISO_TIME = /\d{4}-\d{2}-\d{2}T\d{2}[:-]\d{2}[:-]\d{2}(?:\.\d{1,3})?Z/g;
@@ -62,4 +68,17 @@ export function reportDifferences(a: unknown, b: unknown, path = "", out: string
     );
   }
   return out;
+}
+
+/**
+ * Why `pnpm eval:reproduce` must not run, as lines for a person: each file
+ * the gate must not find that exists under `root` (the `eunomia/` folder),
+ * for example a stray packages/evals/data/maintenance.json, and how to fix
+ * it. Empty when the runs may go ahead.
+ */
+export function reproduceRefusal(
+  root: string,
+  entries: ExpectedAbsent[] = EXPECTED_ABSENT,
+): string[] {
+  return describePresentExpectedAbsent(presentExpectedAbsent(root, entries));
 }

@@ -6,11 +6,14 @@ import {
   buildGateManifest,
   collectImportedFiles,
   describeManifestDrift,
+  describePresentExpectedAbsent,
   hashText,
   importSpecifiers,
+  presentExpectedAbsent,
   serialiseGateManifest,
   type GateManifestSpec,
 } from "./gate-manifest.js";
+import { EXPECTED_ABSENT } from "./gate-expected-absent.js";
 import { withTempDir } from "./test-temp-dir.js";
 
 /**
@@ -209,4 +212,61 @@ test("a pinned data file that is missing is an error, not a silent gap", async (
       /pinned file not found: domains\/demo\/missing\.json/,
     );
   });
+});
+
+const ABSENT = [
+  { path: "clients/demo/tools.json", reason: "tool settings the app would load" },
+  { path: "clients/demo/corpus", reason: "a passage folder the app would read" },
+];
+
+test("expected-absent files are recorded in the manifest, and a change to the list is drift", async () => {
+  await withTempDir("gate-manifest-", async (root) => {
+    await writeFixture(root);
+    const spec = { ...fixtureSpec(root), expectedAbsent: ABSENT };
+    const committed = serialiseGateManifest(buildGateManifest(spec));
+    const manifest = JSON.parse(committed) as ReturnType<typeof buildGateManifest>;
+    assert.deepEqual(
+      manifest.expectedAbsent.map((entry) => entry.path),
+      ["clients/demo/corpus", "clients/demo/tools.json"],
+    );
+    assert.deepEqual(describeManifestDrift(committed, buildGateManifest(spec)), []);
+    const shorter = { ...spec, expectedAbsent: ABSENT.slice(1) };
+    assert.deepEqual(describeManifestDrift(committed, buildGateManifest(shorter)), [
+      "section changed: expectedAbsent",
+    ]);
+  });
+});
+
+test("an expected-absent file or folder that exists is found and named, with how to fix it", async () => {
+  await withTempDir("gate-manifest-", async (root) => {
+    await writeFixture(root);
+    assert.deepEqual(presentExpectedAbsent(root, ABSENT), []);
+    assert.deepEqual(describePresentExpectedAbsent([]), []);
+    await mkdir(join(root, "clients/demo/corpus"), { recursive: true });
+    await writeFile(join(root, "clients/demo/tools.json"), "{}\n", "utf8");
+    const present = presentExpectedAbsent(root, ABSENT);
+    assert.deepEqual(
+      present.map((entry) => entry.path),
+      ["clients/demo/corpus", "clients/demo/tools.json"],
+    );
+    const lines = describePresentExpectedAbsent(present);
+    assert.ok(lines.includes("- clients/demo/tools.json: tool settings the app would load"));
+    assert.ok(lines.includes("- clients/demo/corpus: a passage folder the app would read"));
+    assert.match(lines.at(-1) as string, /To fix: delete .* pnpm eval:manifest and commit/);
+  });
+});
+
+test("the real expected-absent list names the gate's optional inputs, each with a reason", () => {
+  const paths = EXPECTED_ABSENT.map((entry) => entry.path);
+  for (const path of [
+    "clients/eunomia/tools.json",
+    "packages/evals/data/maintenance.json",
+    "clients/eunomia/corpus",
+    "clients/eunomia/sample-data/accounts.json",
+    "clients/eunomia/sample-data/faqs.json",
+    "clients/eunomia/sample-data/products.json",
+  ]) {
+    assert.ok(paths.includes(path), `${path} is expected absent`);
+  }
+  for (const entry of EXPECTED_ABSENT) assert.ok(entry.reason.length > 20, entry.path);
 });

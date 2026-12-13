@@ -3,6 +3,8 @@
  * docs/industrialisation/evidence/e07-gate-manifest.json;
  * `pnpm eval:manifest --check` writes nothing and exits 1, naming what
  * changed, when any pinned input or setting differs from the committed copy.
+ * Both refuse, naming the file, while a file the gate must not find exists
+ * (the expected-absent list in gate-expected-absent.ts).
  * Reads files only: no case runs, no model or network call.
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -14,11 +16,14 @@ import { baselineEvalCases, CRITICAL_EVAL_CASE_IDS } from "./eval-cases.js";
 import { buildBaselineCompatibilityConfigFromEnv } from "./baseline-compatibility.js";
 import { buildExperimentMetadataConfigFromEnv } from "./experiment-metadata.js";
 import { fullGateModuleSpecs } from "./full-gate-decision.js";
+import { EXPECTED_ABSENT } from "./gate-expected-absent.js";
 import { buildGatePolicyConfigFromEnv } from "./gate-policy-config.js";
 import {
   buildGateManifest,
   collectImportedFiles,
   describeManifestDrift,
+  describePresentExpectedAbsent,
+  presentExpectedAbsent,
   serialiseGateManifest,
   type GateManifestSpec,
 } from "./gate-manifest.js";
@@ -51,7 +56,7 @@ const DATA_FILES = [
   {
     path: "packages/evals/data/eval-config-fingerprint.json",
     reason:
-      "the accepted configuration (prompt versions, data version, classifier settings); the preflight check fails if the running configuration differs",
+      "the accepted configuration (prompt versions, data version, classifier settings: the classifier decides what kind of question a message is); the preflight check (run before any case) fails if the running configuration differs",
   },
   {
     path: "clients/eunomia/instance.json",
@@ -59,11 +64,13 @@ const DATA_FILES = [
   },
   {
     path: "domains/savings/pack.json",
-    reason: "the savings domain pack: intents, tools and wording the cases are answered with",
+    reason:
+      "the savings domain pack: intents (the kinds of question it recognises), tools and wording the cases are answered with",
   },
   {
     path: "domains/savings/protection-rule.json",
-    reason: "the FSCS protection rule (limit and date) the coverage replies use",
+    reason:
+      "the FSCS (Financial Services Compensation Scheme, the UK scheme that protects savings if a bank fails) protection rule: the limit per person per bank and the date it applies from, which the coverage replies use",
   },
   {
     path: "domains/savings/sample-data/accounts.json",
@@ -75,11 +82,12 @@ const DATA_FILES = [
   },
   {
     path: "domains/savings/sample-data/faqs.json",
-    reason: "the FAQ answers the knowledge cases read",
+    reason: "the FAQ (frequently asked questions) answers the knowledge cases read",
   },
   {
     path: "packages/design-tokens/tokens.json",
-    reason: "the colour tokens the app checks for contrast when it starts",
+    reason:
+      "the colour tokens (the named colours of the design) the app checks for readable contrast when it starts",
   },
 ];
 
@@ -89,12 +97,15 @@ const CONFIG_FILES = [
     path: "packages/evals/package.json",
     reason: "defines the gate script and its preload; pins the evals package's dependencies",
   },
-  { path: "packages/evals/tsconfig.json", reason: "how tsx compiles the gate's TypeScript" },
+  {
+    path: "packages/evals/tsconfig.json",
+    reason: "how tsx (the tool that runs TypeScript files directly) compiles the gate's code",
+  },
   { path: "pnpm-workspace.yaml", reason: "which workspace packages exist" },
   {
     path: "pnpm-lock.yaml",
     reason:
-      "the exact version of every third-party package (installed with --frozen-lockfile, so it cannot move)",
+      "the lockfile: the exact version of every third-party package (installed with --frozen-lockfile, which fails rather than change a version)",
   },
   ...Object.values(WORKSPACE_PACKAGES).map((dir) => ({
     path: `${dir}/package.json`,
@@ -146,6 +157,7 @@ export function buildManifestSpec(): GateManifestSpec {
     workspacePackages: WORKSPACE_PACKAGES,
     dataFiles: DATA_FILES,
     configFiles: CONFIG_FILES,
+    expectedAbsent: EXPECTED_ABSENT,
     details: {
       cases: {
         source: "packages/evals/src/eval-cases.ts",
@@ -172,7 +184,7 @@ export function buildManifestSpec(): GateManifestSpec {
         classifier:
           "rule (the deterministic keyword classifier; the suite forces EUNOMIA_PRIMARY_CLASSIFIER=rule for every case)",
         composer:
-          "none (the gate's chat turns do not ask for a live model, so the reply is built from the tool evidence alone)",
+          "none (the composer is the step that writes the reply; the gate's chat turns do not ask for a live model, so the reply is built from the tool evidence alone)",
         definedButNotUsedOffline: {
           localOllamaPanel: DEFAULT_OLLAMA_MODELS,
           openAiDefaults: DEFAULT_OPENAI_MODELS,
@@ -197,8 +209,20 @@ export function buildManifestSpec(): GateManifestSpec {
   };
 }
 
+/** The two lines every --check failure ends with, so a pull request author knows exactly what to do. */
+const HOW_TO_FIX = [
+  "To fix: from the eunomia/ folder run pnpm eval:manifest, then commit the updated",
+  `${GATE_MANIFEST_PATH} with your change (check the differences above are ones you meant).`,
+];
+
 function main(): void {
   const check = process.argv.includes("--check");
+  const stray = describePresentExpectedAbsent(presentExpectedAbsent(ROOT, EXPECTED_ABSENT));
+  if (stray.length > 0) {
+    console.error(`gate manifest ${check ? "check failed" : "not written"}:`);
+    for (const line of stray) console.error(line);
+    process.exit(1);
+  }
   const manifest = buildGateManifest(buildManifestSpec());
   const target = resolve(ROOT, GATE_MANIFEST_PATH);
   if (!check) {
@@ -212,18 +236,15 @@ function main(): void {
   try {
     committed = readFileSync(target, "utf8");
   } catch {
-    console.error(
-      `gate manifest missing: ${GATE_MANIFEST_PATH}; create it with pnpm eval:manifest`,
-    );
+    console.error(`gate manifest missing: ${GATE_MANIFEST_PATH}`);
+    for (const line of HOW_TO_FIX) console.error(line);
     process.exit(1);
   }
   const drift = describeManifestDrift(committed, manifest);
   if (drift.length > 0) {
     console.error(`gate manifest out of date (${drift.length} difference(s)):`);
     for (const line of drift) console.error(`- ${line}`);
-    console.error(
-      "If the change is intended, regenerate it with pnpm eval:manifest and commit it.",
-    );
+    for (const line of HOW_TO_FIX) console.error(line);
     process.exit(1);
   }
   console.log(

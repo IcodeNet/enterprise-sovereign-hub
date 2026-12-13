@@ -33,8 +33,8 @@ What it does:
   - `onlineEventsHygiene` payload (strict dry-run sanitizer check)
 
 Reproducing a result:
-- `pnpm eval:manifest --check` confirms the gate's inputs (code, data, lockfile, settings) match the committed manifest; `pnpm eval:manifest` regenerates it after an intended change.
-- `pnpm eval:reproduce` runs the gate twice, each from an empty folder and with no `EUNOMIA_`/`LANGFUSE_`/`OPENAI_`/`AZURE_OPENAI_` variables, and fails if the reports differ in anything but times and paths.
+- `pnpm eval:manifest --check` confirms the gate's inputs (code, data, lockfile, settings) match the committed manifest, and that none of the optional files the gate must not find exists (for example `clients/eunomia/tools.json` or `packages/evals/data/maintenance.json`). The Eunomia pull-request checks run it as the step "Gate manifest is up to date". When it fails after an intended change, run `pnpm eval:manifest` in `eunomia/` and commit `docs/industrialisation/evidence/e07-gate-manifest.json`.
+- `pnpm eval:reproduce` runs the gate twice, each from an empty folder and with no `EUNOMIA_`/`LANGFUSE_`/`OPENAI_`/`AZURE_OPENAI_` variables, and fails if the reports differ in anything but times and paths. It refuses to start while one of those optional files exists (for example a stray `packages/evals/data/maintenance.json`, the maintenance switch).
 - A plain `pnpm eval:gate` keeps history in `data/*.jsonl`, and the online check reads it back, so repeated local runs are not independent. Details: [industrialisation/16-e07-gate-pinning.md](industrialisation/16-e07-gate-pinning.md).
 
 Decision rule:
