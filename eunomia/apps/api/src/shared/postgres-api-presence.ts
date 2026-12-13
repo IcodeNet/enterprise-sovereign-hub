@@ -28,19 +28,37 @@ export const PRESENCE_RETRY_FIRST_MS = 500;
 export const PRESENCE_RETRY_MAX_MS = 30_000;
 
 /**
+ * How often the lock connection checks that it still holds the lock. A firewall or load
+ * balancer can cut an idle connection without telling either side; PostgreSQL then frees
+ * the lock while this server believes it still has it (the operating system would notice
+ * only after hours). So the server asks, and treats no answer as a lost lock.
+ */
+export const PRESENCE_HEARTBEAT_MS = 5_000;
+/** How long a check may take before the connection is taken as cut (no answer from a cut connection ever comes). */
+export const PRESENCE_HEARTBEAT_TIMEOUT_MS = 2_000;
+
+/**
  * Holds the lock for the life of the server, and takes it again whenever the
  * connection is lost (a network blip, a database restart, an administrator
  * ending the session) or could not be made at start-up. `held()` is true only
  * while the lock really is held; the server refuses public API requests and
  * reports itself not ready while it is false, so a server that has lost its
  * lock cannot be moved under by `move-legacy` unseen: either the lock is held,
- * or the server is not serving.
+ * or the server is not serving. A silently cut connection is noticed by a
+ * check every PRESENCE_HEARTBEAT_MS that must answer within
+ * PRESENCE_HEARTBEAT_TIMEOUT_MS, so the server pauses within about 7 seconds;
+ * a request already past the gate at that moment finishes normally.
+ *
+ * The check asks PostgreSQL's lock table whether this very session still holds
+ * the shared lock, not just "select 1": it also catches a lock that was released
+ * while the connection lives (a reconnect through a pooler that reset the session).
  */
 export class ApiPresenceHolder {
   private client: pg.Client | null = null;
   private isHeld = false;
   private stopped = false;
   private timer: NodeJS.Timeout | null = null;
+  private heartbeat: NodeJS.Timeout | null = null;
   private waitMs = PRESENCE_RETRY_FIRST_MS;
 
   public constructor(
@@ -75,6 +93,7 @@ export class ApiPresenceHolder {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     this.isHeld = false;
+    if (this.heartbeat) clearTimeout(this.heartbeat);
     const client = this.client;
     this.client = null;
     await client?.end().catch(() => undefined);
@@ -91,6 +110,11 @@ export class ApiPresenceHolder {
       if (this.client !== client) return; // already handled
       this.client = null;
       this.isHeld = false;
+      if (this.heartbeat) clearTimeout(this.heartbeat);
+      // A cut connection never answers, so closing politely could wait for ever: drop the socket.
+      (
+        client as unknown as { connection?: { stream?: { destroy(): void } } }
+      ).connection?.stream?.destroy();
       void client.end().catch(() => undefined);
       this.log.warn({ err: reason }, "API server lock lost; public API paused until it is retaken");
       this.retryLater();
@@ -107,6 +131,7 @@ export class ApiPresenceHolder {
         return;
       }
       this.isHeld = true;
+      this.beat(client, lost);
       if (this.waitMs !== PRESENCE_RETRY_FIRST_MS) {
         this.log.info({}, "API server lock retaken; public API served again");
       }
@@ -122,6 +147,36 @@ export class ApiPresenceHolder {
         this.retryLater();
       }
     }
+  }
+
+  /** Checks that this session still holds the lock; no answer, an error or no lock means lost. */
+  private beat(client: pg.Client, lost: (reason: unknown) => void): void {
+    this.heartbeat = setTimeout(() => {
+      void (async () => {
+        try {
+          let giveUp: NodeJS.Timeout | undefined;
+          const silence = new Promise<never>((_resolve, reject) => {
+            giveUp = setTimeout(
+              () => reject(new Error("no answer: the lock connection looks cut")),
+              PRESENCE_HEARTBEAT_TIMEOUT_MS,
+            );
+          });
+          const answer = await Promise.race([
+            client.query(
+              `select 1 from pg_locks where locktype = 'advisory' and objid = $1
+               and mode = 'ShareLock' and granted and pid = pg_backend_pid()`,
+              [API_PRESENCE_LOCK],
+            ),
+            silence,
+          ]).finally(() => clearTimeout(giveUp));
+          if (answer.rowCount === 0) throw new Error("the lock is no longer held");
+          if (this.client === client) this.beat(client, lost);
+        } catch (error) {
+          lost(error);
+        }
+      })();
+    }, PRESENCE_HEARTBEAT_MS);
+    this.heartbeat.unref();
   }
 
   private retryLater(): void {

@@ -561,7 +561,10 @@ test(
           // The server retakes it by itself, and is served and seen again.
           await eventually(async () => (await publicStatus()) === 401, "served again");
           assert.equal((await lockHolders(pool)).length, 1);
-          assert.equal((await app.inject({ method: "GET", url: "/ready" })).statusCode, 200);
+          await eventually(
+            async () => (await app.inject({ method: "GET", url: "/ready" })).statusCode === 200,
+            "ready again",
+          );
           assert.equal((await runMoveLegacy(url)).code, 2, "refused again once retaken");
         } finally {
           await app.close();
@@ -660,5 +663,65 @@ test(
       assert.equal(result.code, 2, `${bad}: ${result.out}`);
       assert.match(result.out, /whole number of milliseconds, 1 or more/);
     }
+  },
+);
+
+test(
+  "database mode: a lock connection cut silently (as a firewall does) is noticed within seconds and retaken",
+  { skip, timeout: 90_000 },
+  async () => {
+    await withDatabase(async (pool, url) => {
+      const real = new URL(url);
+      const upstreams = new Set<ReturnType<typeof connect>>();
+      const downstreams = new Set<import("node:net").Socket>();
+      let silent = false;
+      // Forwards to the database; "cut" ends only the database side and leaves the
+      // server's side open and quiet, which no error ever reports.
+      const forwarder = createServer((client) => {
+        downstreams.add(client);
+        client.on("error", () => undefined);
+        if (silent) return; // accepted and ignored
+        const upstream = connect(Number(real.port), real.hostname);
+        upstreams.add(upstream);
+        upstream.on("error", () => undefined);
+        client.pipe(upstream);
+        upstream.on("data", (chunk) => {
+          if (!silent) client.write(chunk);
+        });
+      });
+      await new Promise<void>((resolve) => forwarder.listen(0, "127.0.0.1", resolve));
+      const proxied = new URL(url);
+      proxied.hostname = "127.0.0.1";
+      proxied.port = String((forwarder.address() as { port: number }).port);
+      const saved = process.env.EUNOMIA_DATABASE_URL;
+      process.env.EUNOMIA_DATABASE_URL = proxied.toString();
+      await withTempDir("eunomia-lock-silent-", async (dir) => {
+        const app = buildApp({ logger: false, ...noFiles, approvalStorePath: join(dir, "a.json") });
+        const status = async () =>
+          (await app.inject({ method: "GET", url: "/public/v1/conversations/x" })).statusCode;
+        try {
+          await app.ready();
+          assert.equal(await status(), 401);
+          assert.equal((await lockHolders(pool)).length, 1);
+          silent = true;
+          for (const upstream of upstreams) upstream.destroy(); // the database side goes
+          await eventually(async () => (await lockHolders(pool)).length === 0, "database freed it");
+          // Nothing was reported to the server; it must find out by itself, in seconds.
+          await eventually(async () => (await status()) === 503, "paused", 12_000);
+          assert.equal((await app.inject({ method: "GET", url: "/ready" })).statusCode, 503);
+          silent = false; // the path works again
+          for (const client of downstreams) client.destroy();
+          await eventually(async () => (await lockHolders(pool)).length === 1, "lock retaken");
+          await eventually(async () => (await status()) === 401, "served again");
+          assert.equal((await runMoveLegacy(url)).code, 2, "move-legacy sees it again");
+        } finally {
+          await app.close();
+          forwarder.close();
+          for (const socket of [...upstreams, ...downstreams]) socket.destroy();
+          if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+          else process.env.EUNOMIA_DATABASE_URL = saved;
+        }
+      });
+    });
   },
 );

@@ -108,8 +108,12 @@ fault, a database restart) or the database was unreachable at start-up, the
 server keeps trying again (after 0.5 s, then twice as long each time, up to 30 s)
 and logs each loss and regain. While it does not hold the lock, every
 `/public/v1` request answers `503 unavailable` ("Try again shortly", retryable,
-with `retry-after`) and `/ready` answers 503 with a `serverLock` reason, so a
-server that `move-legacy` cannot see is never serving. A server that starts
+with `retry-after`) and `/ready` answers 503 with a `serverLock` reason. A
+connection that a firewall or load balancer cut without telling anyone is found
+by a check every 5 seconds that must be answered within 2 seconds (the lock
+must still be held), so the server pauses within about 7 seconds of the cut, not
+at once. A request already past the check when the lock drops finishes normally,
+which is why you must still stop every server before `move-legacy`. A server that starts
 while a move is running waits the same way and serves as soon as the move ends.
 Connect the API servers and the key tool to PostgreSQL directly: a connection
 pooler in transaction mode (PgBouncer, for example) breaks session locks.
