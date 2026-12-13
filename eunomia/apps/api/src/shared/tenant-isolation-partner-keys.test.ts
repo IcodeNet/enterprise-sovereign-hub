@@ -690,12 +690,27 @@ async function startForwarder(pool: pg.Pool, url: string) {
     /** While a slipped-in query is answered: the bytes not yet hidden, else null. */
     hiding: Buffer | null;
     hidden?: () => void;
+    /**
+     * The database session (backend pid) behind this connection, read from PostgreSQL's own
+     * startup reply as it passes through, so no port as the database sees it is relied on
+     * (behind Docker's port mapping, those differ from ours).
+     */
+    pid: number | null;
+    /** Startup reply bytes not yet read, until the pid is found. */
+    startup: Buffer;
   }
   const pairs: Pair[] = [];
   // allowHalfOpen: the forwarder decides when the server's side ends (in silence: never).
   const forwarder = createServer({ allowHalfOpen: true }, (client) => {
     const upstream = connect(Number(real.port), real.hostname);
-    const pair: Pair = { client, upstream, silent: false, hiding: null };
+    const pair: Pair = {
+      client,
+      upstream,
+      silent: false,
+      hiding: null,
+      pid: null,
+      startup: Buffer.alloc(0),
+    };
     pairs.push(pair);
     client.on("error", () => undefined);
     upstream.on("error", () => undefined);
@@ -712,12 +727,22 @@ async function startForwarder(pool: pg.Pool, url: string) {
       if (!pair.silent) client.destroy();
     });
     upstream.on("data", (chunk: Buffer) => {
+      if (pair.pid === null) {
+        // Each message: a type byte, then its length (which counts itself). BackendKeyData
+        // ("K") carries the session's pid first; every message before it is typed too.
+        let rest = Buffer.concat([pair.startup, chunk]);
+        while (pair.pid === null && rest.length >= 5 && rest.length >= 1 + rest.readInt32BE(1)) {
+          if (rest[0] === "K".charCodeAt(0)) pair.pid = rest.readInt32BE(5);
+          rest = rest.subarray(1 + rest.readInt32BE(1));
+        }
+        pair.startup = pair.pid === null ? rest : Buffer.alloc(0);
+      }
       if (pair.silent) return;
       if (!pair.hiding) {
         client.write(chunk);
         return;
       }
-      // Each message: a type byte, then its length (which counts itself). Hide all up to
+      // Hide every message up to
       // and including ReadyForQuery ("Z"), which ends the answer to the slipped-in query.
       let rest = Buffer.concat([pair.hiding, chunk]);
       while (rest.length >= 5 && rest.length >= 1 + rest.readInt32BE(1)) {
@@ -737,19 +762,11 @@ async function startForwarder(pool: pg.Pool, url: string) {
   const proxied = new URL(url);
   proxied.hostname = "127.0.0.1";
   proxied.port = String((forwarder.address() as { port: number }).port);
-  /** The pair carrying the lock: its database session's client port is our upstream's own port. */
+  /** The live pair carrying the lock, matched on the session pid PostgreSQL reported to it. */
   const lockPair = async (): Promise<Pair> => {
     const [pid] = await lockHolders(pool);
-    const { rows } = await pool.query<{ client_port: number }>(
-      "select client_port from pg_stat_activity where pid = $1 and datname = current_database()",
-      [pid],
-    );
-    // Only live connections: a finished one's port may since have been reused.
     const pair = pairs.find(
-      (each) =>
-        !each.upstream.destroyed &&
-        !each.client.destroyed &&
-        each.upstream.localPort === rows[0]?.client_port,
+      (each) => !each.upstream.destroyed && !each.client.destroyed && each.pid === pid,
     );
     assert.ok(pair, "the lock connection goes through the forwarder");
     return pair;
