@@ -19,3 +19,5 @@ Baseline run and the answers on offline evaluation and route authentication: [12
 E05 verifier baseline (the reply checks frozen at a version, with known failures): [15-e05-verifier-baseline.md](15-e05-verifier-baseline.md).
 
 E07 gate pinning (every input of the offline gate fingerprinted, and the gate shown to repeat from a clean state): [16-e07-gate-pinning.md](16-e07-gate-pinning.md).
+
+E06 gateway inventory (how every tool call is authorised, checked, limited and recorded today; the gaps and the next small PRs): [17-e06-gateway-inventory.md](17-e06-gateway-inventory.md).
