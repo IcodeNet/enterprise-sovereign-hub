@@ -471,7 +471,7 @@ Personal data (email, phone, sort code, account number, postcode, NI number, and
 readable. Fields named like a credential (a secret, an API key such as `apiKey` or `x-api-key`, a
 token, a cookie, the platform's `eunomia-signature` request signature) are masked too, whatever
 their case. The API's own log (pino, through Fastify) runs the trace mask's same field-name rule over every
-logged object, at any depth and whatever the case, and keeps a pino redaction list for the
+logged object, child-logger field and `%j`/`%o` message argument, at any depth and whatever the case, and keeps a pino redaction list for the
 credential headers (`apps/api/src/trace/log-redaction.ts`), so those fields are written as
 `[redacted]`. The trace id is the turn's own id without dashes, so the id shown in the app opens the
 same trace.

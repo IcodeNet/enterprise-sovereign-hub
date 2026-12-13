@@ -102,8 +102,11 @@ Langfuse) and hand the answer back as a tool result.
   for platform tools: the host (not the path), the HTTP status and the time.
   Never the request headers (the signature) or the secret. The API's logger
   hides the same field names as the trace mask (it calls the trace mask's
-  `isMaskedKey`), at any depth and ignoring case, including inside a logged
-  error, and its pino `redact` list also covers the `authorization`,
+  `isMaskedKey`), at any depth and ignoring case, in logged objects, errors
+  (including those inside an AggregateError), class instances, fields bound
+  with `log.child` and objects passed as `%j`/`%o` message arguments (a
+  credential inside a message string itself is not caught), and its pino
+  `redact` list also covers the `authorization`,
   `cookie`, `set-cookie`, `x-api-key` and `eunomia-signature` headers
   (`trace/log-redaction.ts`).
 - The platform's reply is personal data under the platform's control; we are

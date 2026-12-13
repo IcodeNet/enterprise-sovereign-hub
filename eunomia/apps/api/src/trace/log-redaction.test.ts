@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import Fastify from "fastify";
+import Fastify, { type FastifyBaseLogger } from "fastify";
 import { buildApp } from "../server.js";
 import {
   LOG_REDACT_PATHS,
@@ -98,11 +98,14 @@ test("buildApp's logger carries the redaction list", async () => {
 
 test("withLogRedaction keeps a disabled logger off and keeps a given level", () => {
   assert.equal(withLogRedaction(false), false);
-  assert.deepEqual(withLogRedaction(true), {
-    redact: { paths: [...LOG_REDACT_PATHS], censor: REDACTED },
-    formatters: { log: redactLogObject },
-    serializers: { err: redactError },
-  });
+  const defaults = withLogRedaction(true);
+  assert.ok(typeof defaults === "object");
+  assert.deepEqual(defaults.redact, { paths: [...LOG_REDACT_PATHS], censor: REDACTED });
+  assert.equal(defaults.formatters?.log, redactLogObject);
+  assert.equal(defaults.formatters?.bindings, redactLogObject);
+  assert.equal(defaults.serializers?.err, redactError);
+  assert.equal(typeof defaults.hooks?.logMethod, "function");
+  assert.equal(typeof defaults.onChild, "function");
   const option = withLogRedaction({ level: "warn" });
   assert.ok(typeof option === "object");
   assert.equal(option.level, "warn");
@@ -112,12 +115,23 @@ test("withLogRedaction keeps a disabled logger off and keeps a given level", () 
 
 /** Logs each object through a Fastify logger with redaction and returns the parsed lines. */
 async function logged(...objects: object[]): Promise<Array<Record<string, any>>> {
+  return loggedWith((log) => {
+    for (const object of objects) log.info(object, "logged");
+  });
+}
+
+type TestLogger = FastifyBaseLogger;
+
+/** Runs `write` against a Fastify logger with redaction and returns the parsed lines whose message starts "logged". */
+async function loggedWith(write: (log: TestLogger) => void): Promise<Array<Record<string, any>>> {
   const { lines, option } = capture();
   const app = Fastify({ logger: withLogRedaction(option) });
   await app.ready();
-  for (const object of objects) app.log.info(object, "logged");
+  write(app.log);
   await app.close();
-  return lines.map((line) => JSON.parse(line)).filter((row) => row.msg === "logged");
+  return lines
+    .map((line) => JSON.parse(line))
+    .filter((row) => String(row.msg).startsWith("logged"));
 }
 
 test("the logger hides credential fields at any depth and in any case, as the trace mask does", async () => {
@@ -244,4 +258,98 @@ test("the logger and the trace mask agree on which field names are hidden", asyn
   // The list covers both outcomes, so the agreement is not trivially true.
   assert.ok(names.some((name) => isMaskedKey(name)));
   assert.ok(names.some((name) => !isMaskedKey(name)));
+});
+
+test("fields bound to a child logger are hidden too, and other bound fields kept", async () => {
+  const lines = await loggedWith((log) => {
+    const child = log.child({
+      apiKey: "child-key-secret",
+      tenant: "t-1",
+      nested: { Token: "child-token-secret" },
+    });
+    child.info("logged from child");
+    child.child({ refreshToken: "grandchild-secret", step: 2 }).info("logged from grandchild");
+  });
+  const output = lines.map((line) => JSON.stringify(line)).join("\n");
+  assert.doesNotMatch(output, /child-key-secret|child-token-secret|grandchild-secret/);
+  assert.equal(lines[0].apiKey, REDACTED);
+  assert.equal(lines[0].nested.Token, REDACTED);
+  assert.equal(lines[0].tenant, "t-1");
+  assert.equal(lines[1].refreshToken, REDACTED);
+  assert.equal(lines[1].apiKey, REDACTED);
+  assert.equal(lines[1].step, 2);
+});
+
+test("class instances are checked as JSON writes them, and toJSON objects keep working", async () => {
+  class Cfg {
+    host = "platform.example";
+    token = "class-token-secret";
+  }
+  class Shaped {
+    toJSON() {
+      return { kind: "shaped", privateKey: "tojson-secret" };
+    }
+  }
+  const when = new Date("2026-12-13T10:00:00.000Z");
+  const url = new URL("https://platform.example/v1");
+  const bytes = Buffer.from("abc");
+  const [line] = await logged({ cfg: new Cfg(), shaped: new Shaped(), when, url, bytes });
+  assert.doesNotMatch(JSON.stringify(line), /class-token-secret|tojson-secret/);
+  assert.deepEqual(line.cfg, { host: "platform.example", token: REDACTED });
+  assert.deepEqual(line.shaped, { kind: "shaped", privateKey: REDACTED });
+  assert.equal(line.when, "2026-12-13T10:00:00.000Z");
+  assert.equal(line.url, "https://platform.example/v1");
+  assert.deepEqual(line.bytes, { type: "Buffer", data: [97, 98, 99] });
+});
+
+test("errors inside an AggregateError are checked", async () => {
+  const inner = Object.assign(new Error("one failed"), { clientSecret: "aggregate-secret" });
+  const error = new AggregateError([inner], "all failed");
+  const [line] = await logged({ err: error });
+  assert.doesNotMatch(JSON.stringify(line), /aggregate-secret/);
+  assert.equal(line.err.aggregateErrors[0].clientSecret, REDACTED);
+  assert.equal(line.err.aggregateErrors[0].message, "one failed");
+});
+
+test("a field whose getter throws is written as [unable to serialize] and the call succeeds", async () => {
+  const broken = {};
+  Object.defineProperty(broken, "status", {
+    enumerable: true,
+    get() {
+      throw new Error("boom");
+    },
+  });
+  const [line] = await logged({ broken, ok: { count: 1 }, token: "t" });
+  assert.equal(line.broken, "[unable to serialize]");
+  assert.deepEqual(line.ok, { count: 1 });
+  assert.equal(line.token, REDACTED);
+});
+
+test("a circular object is written with [Circular] instead of repeating", async () => {
+  const node: Record<string, unknown> = { name: "root", secret: "circ-secret" };
+  node.self = node;
+  node.children = [{ parent: node, label: "c1" }];
+  const [line] = await logged({ node });
+  assert.doesNotMatch(JSON.stringify(line), /circ-secret/);
+  assert.equal(line.node.self, "[Circular]");
+  assert.equal(line.node.children[0].parent, "[Circular]");
+  assert.equal(line.node.children[0].label, "c1");
+  // A clean circular object needs no copy beyond the cycle itself; the original is unchanged.
+  assert.equal(node.secret, "circ-secret");
+});
+
+test("objects passed as message arguments (%j, %o) are checked too", async () => {
+  const body = { password: "fmt-secret", user: "u-1" };
+  const lines = await loggedWith((log) => {
+    log.info("logged %j", body);
+    log.info({ step: 1 }, "logged again %o", { nested: { accessToken: "fmt-secret-2" } });
+    log.info("logged plain %s", "kept");
+  });
+  const output = lines.map((line) => line.msg).join("\n");
+  assert.doesNotMatch(output, /fmt-secret/);
+  assert.match(lines[0].msg, /"user":"u-1"/);
+  assert.match(lines[0].msg, /\[redacted\]/);
+  assert.equal(lines[1].step, 1);
+  assert.equal(lines[2].msg, "logged plain kept");
+  assert.equal(body.password, "fmt-secret");
 });
