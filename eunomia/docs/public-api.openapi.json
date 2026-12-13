@@ -3,7 +3,7 @@
   "info": {
     "title": "Agent public API",
     "version": "1.0.0",
-    "description": "See docs/public-api.md. New fields may appear at any time; ignore what you do not know. Every platform key belongs to one partner, and a conversation can be reached only by keys of the partner that started it: any other partner's conversation answers 404 not_found, the same as an id never used, and starting a conversation under an id another partner already uses answers 409 already_exists. Until issue #49 an installation should serve one partner only: customer ids are shared by all partners."
+    "description": "See docs/public-api.md. New fields may appear at any time; ignore what you do not know. Every platform key belongs to one partner, and a conversation can be reached only by keys of the partner that started it: any other partner's conversation answers 404 not_found, the same as an id never used, and starting a conversation under an id another partner already uses answers 409 already_exists. A partner may also name only customers it has been allowed to act for (platform-key grant-customer; issue #49, https://github.com/IcodeNet/enterprise-sovereign-hub/issues/49): any other customer_id answers 404 not_found, the same whether the customer belongs to another partner or to nobody, and a conversation whose customer's grant was revoked reads as missing from the next request. A customer_id is compared exactly as sent and may not contain a NUL character (400). Until issue #47 (https://github.com/IcodeNet/enterprise-sovereign-hub/issues/47, partner write requests are not yet scoped to the partner's key), do not grant one customer id to more than one partner: writes are found by id and customer, not by partner."
   },
   "components": {
     "securitySchemes": {
@@ -38,7 +38,8 @@
                   "customer_id": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 128
+                    "maxLength": 128,
+                    "pattern": "^[^\\u0000]*$"
                   },
                   "channel": {
                     "type": "string",
@@ -840,7 +841,8 @@
                   "customer_id": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 128
+                    "maxLength": 128,
+                    "pattern": "^[^\\u0000]*$"
                   },
                   "account_id": {
                     "type": "string",
@@ -985,7 +987,8 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128
+              "maxLength": 128,
+              "pattern": "^[^\\u0000]*$"
             }
           }
         ],

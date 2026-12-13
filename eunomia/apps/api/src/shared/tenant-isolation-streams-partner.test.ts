@@ -25,6 +25,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MemoryPlatformKeyStore, newPlatformKey } from "../platform/keys.js";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
+import { MemoryCustomerGrantStore } from "../platform/customer-grants.js";
 import type { RealtimeEvent } from "../realtime/event-bus.js";
 import { withHarness, type Harness } from "../writes/test-savings-platform.js";
 
@@ -194,7 +195,17 @@ async function withPartner(
         });
       await run({ h, call });
     },
-    { app: { publicApi: { keys, publicConversations: new MemoryPublicConversationStore() } } },
+    {
+      app: {
+        publicApi: {
+          keys,
+          publicConversations: new MemoryPublicConversationStore(),
+          customerGrants: new MemoryCustomerGrantStore({
+            "test-partner": ["customer-001", "customer-002"],
+          }),
+        },
+      },
+    },
   );
 }
 

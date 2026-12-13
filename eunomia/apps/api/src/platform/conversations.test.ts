@@ -9,6 +9,7 @@ import {
   type ReceiptInput,
 } from "./conversations.js";
 import { PostgresPublicConversationStore } from "./postgres-conversations.js";
+import { PostgresCustomerGrantStore } from "./postgres-customer-grants.js";
 import { eraseCustomer } from "../privacy/erase-customer.js";
 
 /** The partner every conversation in these tests belongs to. */
@@ -140,12 +141,18 @@ test(
       await store.create(conversation(kept, kept));
       await store.beginReceipt(receipt(gone, { customerId: gone }));
       await store.beginReceipt(receipt(kept, { customerId: kept }));
+      const grants = new PostgresCustomerGrantStore(pool);
+      await grants.grant(PARTNER, gone, new Date().toISOString());
+      await grants.grant(PARTNER, kept, new Date().toISOString());
       const dry = await eraseCustomer(pool, gone, { dryRun: true });
       assert.equal(dry.rows.public_message_receipts, 1);
       assert.ok(await store.get(PARTNER, gone), "a dry run deletes nothing");
       const report = await eraseCustomer(pool, gone, { dryRun: false });
       assert.equal(report.rows.public_conversations, 1);
       assert.equal(report.rows.public_message_receipts, 1);
+      assert.equal(report.rows.partner_customers, 1);
+      assert.equal(await grants.allows(PARTNER, gone), false, "the grant went with the customer");
+      assert.equal(await grants.allows(PARTNER, kept), true);
       assert.equal(await store.get(PARTNER, gone), null);
       assert.ok(await store.get(PARTNER, kept));
       assert.deepEqual(await store.beginReceipt(receipt(gone, { customerId: gone })), {
@@ -156,6 +163,7 @@ test(
       await pool.query("delete from public_message_receipts where conversation_id like $1", [
         `%${unique}`,
       ]);
+      await pool.query("delete from partner_customers where customer_id like $1", [`%${unique}`]);
       await pool.end();
     }
   },

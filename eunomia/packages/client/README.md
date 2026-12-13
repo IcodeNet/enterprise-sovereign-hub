@@ -23,6 +23,15 @@ Then run `pnpm install` and build it with `pnpm --filter @eunomia/client build`
 
 ## Use
 
+The key's partner must first be allowed to act for each customer you name;
+any other `customer_id` answers `404 not_found` (docs/public-api.md, "Customers
+a partner may act for"). The operator of the installation runs, once per
+customer:
+
+```bash
+pnpm --filter @eunomia/api platform-key grant-customer --partner=<your partner id> --customer=customer-001
+```
+
 ```ts
 import { createEunomiaClient, EunomiaApiError } from "@eunomia/client";
 

@@ -1,0 +1,116 @@
+/**
+ * Which customers each partner may act for on the public API (issue #49,
+ * docs/public-api.md, "Customers a partner may act for").
+ *
+ * Customer ids are the platform's own names for its customers, and two
+ * partners on one installation could use the same ones. Without this list any
+ * partner's key could start a conversation naming another partner's customer,
+ * and every turn would then run as that customer (their goal, records, rate
+ * limit and write cards). So a partner may only name a customer it has been
+ * explicitly allowed to act for: deny by default. The operator grants and
+ * revokes with `platform-key grant-customer` / `revoke-customer`.
+ *
+ * Revoking takes effect at once, also for that customer's conversations
+ * already started: they then read as missing to the partner.
+ *
+ * Upgrades: every partner, "legacy" included, starts allowed every customer it
+ * already has a conversation with (postgres-customer-grants.ts), and
+ * `platform-key move-legacy` hands the legacy partner's grants to the partner
+ * it names, so no working partner is locked out.
+ *
+ * Revoking takes effect from the next request: one already past the check
+ * finishes.
+ */
+export interface CustomerGrant {
+  partnerId: string;
+  customerId: string;
+  grantedAt: string;
+}
+
+export interface CustomerGrantStore {
+  /** True only when this partner has been allowed to act for this customer. */
+  allows(partnerId: string, customerId: string): Promise<boolean>;
+  /** Allows it; true when it is new, false when it was already allowed. */
+  grant(partnerId: string, customerId: string, at: string): Promise<boolean>;
+  /** False when there was no such grant. */
+  revoke(partnerId: string, customerId: string): Promise<boolean>;
+  /** The partner's grants, by customer id (byte order, the same in every store). */
+  list(partnerId: string): Promise<CustomerGrant[]>;
+  /** Every partner allowed this customer, in the same order. */
+  partnersOf(customerId: string): Promise<string[]>;
+}
+
+/**
+ * A customer id as typed on the command line, under the public API's own rule
+ * for `customer_id` (CUSTOMER_ID_RULE): 1 to 128 characters, no NUL character.
+ * Used exactly as given, never trimmed or lower-cased: the API compares the
+ * id exactly as the partner's server sends it, so a grant for a tidied id
+ * would not match. Quote an id with spaces in the shell.
+ */
+export function parseCustomerId(
+  raw: string,
+): { ok: true; customerId: string } | { ok: false; reason: string } {
+  if (raw.length < 1 || raw.length > 128 || raw.includes("\u0000")) {
+    return {
+      ok: false,
+      reason:
+        "The customer id must be 1 to 128 characters with no NUL character, exactly as your server sends it in customer_id.",
+    };
+  }
+  return { ok: true, customerId: raw };
+}
+
+/** Byte order of the UTF-8 id: what PostgreSQL's `collate "C"` gives, so both stores agree. */
+export const byIdBytes = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+
+/** Tests, and nowhere else: a grant must survive a restart. */
+export class MemoryCustomerGrantStore implements CustomerGrantStore {
+  private readonly grants = new Map<string, CustomerGrant>();
+
+  /** Optionally starts with these grants: `{ partnerId: [customer ids] }`. */
+  public constructor(initial: Record<string, string[]> = {}) {
+    const at = new Date().toISOString();
+    for (const [partnerId, customerIds] of Object.entries(initial)) {
+      for (const customerId of customerIds) {
+        this.grants.set(MemoryCustomerGrantStore.key(partnerId, customerId), {
+          partnerId,
+          customerId,
+          grantedAt: at,
+        });
+      }
+    }
+  }
+
+  private static key(partnerId: string, customerId: string) {
+    return `${partnerId}\u0000${customerId}`;
+  }
+
+  public async allows(partnerId: string, customerId: string): Promise<boolean> {
+    return this.grants.has(MemoryCustomerGrantStore.key(partnerId, customerId));
+  }
+
+  public async grant(partnerId: string, customerId: string, at: string): Promise<boolean> {
+    const key = MemoryCustomerGrantStore.key(partnerId, customerId);
+    if (this.grants.has(key)) return false;
+    this.grants.set(key, { partnerId, customerId, grantedAt: at });
+    return true;
+  }
+
+  public async revoke(partnerId: string, customerId: string): Promise<boolean> {
+    return this.grants.delete(MemoryCustomerGrantStore.key(partnerId, customerId));
+  }
+
+  public async list(partnerId: string): Promise<CustomerGrant[]> {
+    return [...this.grants.values()]
+      .filter((grant) => grant.partnerId === partnerId)
+      .sort((a, b) => byIdBytes(a.customerId, b.customerId))
+      .map((grant) => ({ ...grant }));
+  }
+
+  public async partnersOf(customerId: string): Promise<string[]> {
+    return [...this.grants.values()]
+      .filter((grant) => grant.customerId === customerId)
+      .map((grant) => grant.partnerId)
+      .sort(byIdBytes);
+  }
+}

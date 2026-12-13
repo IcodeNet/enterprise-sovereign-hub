@@ -27,6 +27,10 @@ so a retry is safe and nothing has to be mapped on its side.
 | `POST /public/v1/writes/{id}/confirm` | runtime | The customer pressed Confirm on a write's card: `customer_id`, `account_id`, optional `amount_minor_units` |
 | `GET /public/v1/writes/{id}?customer_id=` | runtime | A write's state |
 
+Every route above that takes a `customer_id`, or acts on a conversation (and so
+on its customer), answers only for customers the key's partner has been allowed
+to act for: see "Customers a partner may act for" below.
+
 The routes exist only where the database does: without one there is no public
 API (404), because keys and receipts must survive a restart. Turns use the
 reply built from the evidence, as the inbound channel does; a live composer is
@@ -69,35 +73,99 @@ before, and keys made for any other partner cannot reach them. The database
 migration (`alter table ... add column if not exists partner_id ... default
 'legacy'`) does this on start-up, so nothing needs backfilling.
 
-**Limits until two follow-up issues are done. Serve one partner per
-installation until then.**
+### Customers a partner may act for
 
-- Issue #49 (customer ids are one namespace shared by all partners): partner B
-  can start its own conversation naming partner A's `customer_id` and send
-  messages, and the turn runs as A's customer (A's goal, records and rate
-  limit). Conversation ids are isolated; customer ids are not.
-- Issue #47, "Scope partner write requests to the partner's key": a write
-  (`/writes/:id`) is found by its id and the `customer_id` the partner names, not
-  by partner. Its id is a random UUID, but a partner naming another partner's
-  customer id and write id would reach it.
+A `customer_id` is the platform's own name for its customer, so two partners on
+one installation could use the same ids. Without a check, partner B could start
+a conversation naming partner A's customer, and every turn would run as A's
+customer: A's customer's goal, records, rate limit, hand-offs and write cards
+([issue #49](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/49), "partners share one customer namespace"). So **a partner may only name customers it has been explicitly
+allowed to act for. Deny by default:** a new partner can act for nobody until
+customers are granted to it.
+
+```bash
+pnpm --filter @eunomia/api platform-key grant-customer  --partner=<partner id> --customer=<customer id>
+pnpm --filter @eunomia/api platform-key grant-customer  --partner=<partner id> --from-conversations
+pnpm --filter @eunomia/api platform-key revoke-customer --partner=<partner id> --customer=<customer id>
+pnpm --filter @eunomia/api platform-key list-customers  --partner=<partner id>
+```
+
+`--customer` is the id exactly as the partner's server sends it in
+`customer_id`: used as given (never trimmed; case kept), 1 to 128 characters,
+no NUL character, the same rule the API applies to `customer_id` (a NUL is
+refused with `400 invalid_argument`; spaces at the ends are allowed and are
+part of the id, so quote such an id in the shell). `--from-conversations`
+instead of `--customer` grants every customer of the partner's own existing
+conversations in one go (it also gives back any of those revoked earlier). All
+three require `--partner`, and accept `legacy` for an installation that has
+not named its partner yet. `list-customers` lists by the bytes of the id. A grant belongs to the partner, so every key of that partner
+(rotations included) uses it. The grants are stored in the `partner_customers`
+table (one row per partner and customer).
+
+**The refusal.** A customer not granted to the key's partner answers
+`404 not_found` with the same body whether that customer belongs to another
+partner or to nobody, so the refusal reveals neither:
+
+- `POST /conversations` naming such a customer: `404`, "No customer with that
+  id." Nothing is stored, and the conversation id is not looked at.
+- `GET /conversations/:id`, `PUT .../assignee`, `PUT .../finish`,
+  `POST .../messages` on a conversation whose customer is no longer granted
+  (the grant was revoked after it started): `404`, "No conversation with that
+  id.", the same as an id never used. A revocation takes effect from the next
+  request (a request already past the check finishes) and stops existing
+  conversations too; granting again restores them.
+- `GET /writes/:id` and `POST /writes/:id/confirm` naming such a customer:
+  `404`, "No write with that id for that customer.", the same as a write that
+  does not exist.
+
+It is `404` rather than `403` because every "this is not yours" on this API is
+already a `404` (another partner's conversation, another customer's write);
+`403 permission_denied` here only ever means the key has the wrong scope.
+Starting a conversation for a customer the partner _is_ allowed, under an id
+another partner already uses, still answers `409 already_exists`.
+
+**Upgrading.** The table is made the first time a server (or the key tool)
+starts with this version. Only then, every partner is allowed every customer
+it already has a conversation with: `legacy`, and any partner already named
+(by `move-legacy`, or by keys made with `--partner`). So a partner that was
+working keeps working for those customers; a grant revoked later is not given
+back on a restart. Customers that are new after the upgrade need
+`grant-customer`, also on a `legacy` installation. `move-legacy` (below) hands
+the `legacy` partner's grants to the partner it names.
+
+**Remaining limit, [issue #47](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/47) ("scope partner write requests to the
+partner's key").** A write (`/writes/:id`) does not record which
+partner it was made through: it is found by its id and the `customer_id`.
+With grants, only a partner allowed that customer can reach it. But if one
+customer id is granted to two partners, either can see and confirm a write
+made through the other's conversations (or the customer's own web chat), given
+its id (a random UUID). Until #47 is done, do not grant one customer id to more
+than one partner; `grant-customer` still grants it but prints a warning naming
+the other partners. With that rule an installation can serve several partners.
 
 **Moving existing data off `legacy`.** When the first real partner is named, run
 once `pnpm --filter @eunomia/api platform-key move-legacy --partner=<partner id>`.
 It gives every key and conversation made before partners existed to that partner
-in one transaction. **Stop every API server first.** Each API server keeps one
+in one transaction, and with them the customers the `legacy` partner is
+granted, so the partner keeps the customers it was serving. Those are the
+grants alone: since the upgrade the grants started with every customer of the
+legacy conversations, and one revoked since stays revoked (granting from the
+conversations again would bring it back). **Stop every API server first.** Each API server keeps one
 database connection open for as long as it runs and holds a lock on it (a
 PostgreSQL advisory lock, number 4242008, shared by all servers). The command
 asks for that lock exclusively before it does anything else; if any server holds
 it, even one that has served nothing for hours, it changes nothing, says "Stop
 every Eunomia API server first" and exits with code 2. It does not see a server
 running a version from before this check, because that one holds no lock: stop
-those by hand. It then locks both tables, waiting at most 15 seconds per lock
+those by hand. It then locks the three tables (keys, conversations and customer grants), waiting at most 15 seconds per lock
 (`EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS` changes this: a whole number of milliseconds, 1 or more); if another program keeps
 them busy it says so, changes nothing and exits with code 2. After the move it
-checks that no `legacy` row is left and prints the counts. Start the servers
+checks that no `legacy` row is left in any of them and prints the counts (keys,
+conversations, customers granted). Start the servers
 again afterwards. `EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS` must be a whole number of milliseconds, 1 or more (anything else is refused with exit code 2; 0 would mean waiting for ever). The SQL it runs is
 `update platform_keys set partner_id = '<id>' where partner_id = 'legacy'` and
-the same for `public_conversations`. New keys are made with
+the same for `public_conversations`, after `insert into partner_customers` of
+every legacy grant for the new partner and `delete` of the legacy grants. New keys are made with
 `platform-key create --name=<who> --partner=<id>` (`--partner <id>` also works);
 the id is trimmed, lower-cased, 1 to 64 letters, digits or hyphens. `legacy` is
 refused unless `--join-legacy` is added, to make a key that joins the old data
@@ -122,9 +190,10 @@ pooler in transaction mode (PgBouncer, for example) breaks session locks.
 A server still on the old version ignores the partner column and would let one
 partner's key reach another's conversation until it is replaced.
 
-The platform vouches for `customer_id`. That is the trade-off of this shape: a
-leaked key can act as any of that platform's customers, which is why keys
-expire, rotate and have their own request limit.
+The platform vouches for `customer_id`, within the customers granted to its
+partner. That is the trade-off of this shape: a leaked key can act as any
+customer granted to that partner, which is why keys expire, rotate and have
+their own request limit.
 
 ## Retries
 
@@ -216,8 +285,8 @@ platform server: POST /writes/{write_id}/confirm { customer_id, account_id, amou
   key, for the same account and amount only (409 otherwise). `sending`
   means another relay of the same press is waiting for its answer: read
   it with `GET /writes/{id}`.
-- **Refused here, in the error shape:** another customer's write
-  (404, as if missing), an account the card did not offer or an amount
+- **Refused here, in the error shape:** another customer's write, or a
+  customer not granted to the key's partner (404, as if missing), an account the card did not offer or an amount
   outside the bank's limits (400, with `details.part`), a malformed id or
   body (400). Maintenance pauses confirmations with messages (503).
 
@@ -238,11 +307,11 @@ updated as each lands.
 | # | Piece | State |
 | --- | --- | --- |
 | 1 | One shared way to run a customer turn | Done: `routes/turn-runner.ts`; the inbound channel gained the out-of-area rule and the installation's own FAQ |
-| 2 | Platform keys | Done: `src/platform/`; `pnpm --filter @eunomia/api platform-key create\|list\|rotate\|revoke\|move-legacy` |
+| 2 | Platform keys | Done: `src/platform/`; `pnpm --filter @eunomia/api platform-key create\|list\|rotate\|revoke\|move-legacy\|grant-customer\|revoke-customer\|list-customers`; 2026-12-13: a partner acts only for customers granted to it (issue #49) |
 | 3 | Conversations | Done: `routes/public-api.ts`, memory and Postgres stores |
 | 4 | Messages and receipts | Done: exactly one of eight concurrent copies starts (real Postgres) |
 | 5 | Passing to a person | Done: the platform's own team is the destination; the reply carries the hand-off |
-| 6 | Per-key limits and erasure | Done: one configured limit per key (`EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE`, default 600); erasure covers both new tables |
+| 6 | Per-key limits and erasure | Done: one configured limit per key (`EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE`, default 600); erasure covers both new tables, and the partners' customer grants |
 | 7 | Web app no longer carries a token | Waiting on the owner: how a customer of the hosted web app signs in (a platform embedding the agent calls this API from its own server and does not need it) |
 | 8 | Generated specification | Done: `docs/public-api.openapi.json`, `pnpm --filter @eunomia/api public-openapi` |
 | 9 | Writes (giving notice; a council's missed bin) | Done 2026-11-27: the card in the message reply, `POST /writes/{id}/confirm`, `GET /writes/{id}`; `src/writes/public-writes.test.ts` against the fictional savings platform. 2026-11-28: the card's `legend`; a missed bin runs the same routes (`src/writes/missed-bin.test.ts`) |
