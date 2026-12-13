@@ -169,6 +169,7 @@ export function buildManifestSpec(): GateManifestSpec {
         composePrompt: versions.composePrompt,
         classifyPrompt: versions.classifyPrompt,
         data: versions.data,
+        verifierSet: versions.verifierSet,
         configFingerprint: configFingerprint(empty),
       },
       settings: {

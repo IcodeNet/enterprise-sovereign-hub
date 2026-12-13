@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 226,
-    "combinedSha256": "07a006e51e1e4f89ed180745813cc7f4539ab9d3cb669e14bcd234f4119eb725",
+    "count": 227,
+    "combinedSha256": "6a5de8d16026c112d8784abc2fff4a95c81ff38866aefd83bbd2a1221bbfb141",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -217,7 +217,7 @@
       {
         "path": "apps/api/src/dev/experiments.ts",
         "kind": "code",
-        "sha256": "ae4ca4fc1da2ac67dfa1523ae00f734bc20674f24b1261dcedbfc84fd3ecb67d"
+        "sha256": "83f3c128e5e5ac63d7aa7dfb19d52ada66ea7ad800bf710d27bfcf0e66ceb0ee"
       },
       {
         "path": "apps/api/src/dev/failure-kinds.ts",
@@ -717,7 +717,7 @@
       {
         "path": "apps/api/src/trace/langfuse-telemetry.ts",
         "kind": "code",
-        "sha256": "a3b084ac6fd11e8c78a39cf9bb56e1523e503f14d79b54ad55c2e49e14b06894"
+        "sha256": "a9a97cc124c8a3cec993a0a84cbeaadaa2c0a806d4bea550dbfa4aac478929d1"
       },
       {
         "path": "apps/api/src/trace/postgres-trace-repository.ts",
@@ -732,7 +732,7 @@
       {
         "path": "apps/api/src/trace/run-context.ts",
         "kind": "code",
-        "sha256": "b1f3bf06c158315aa3c651bfc4c0cb7cc9c3dc4fe59f0acf162ebd5bb3a65375"
+        "sha256": "0b4de565baba8c9300abfd26c5a6e44607c2c0d20a5bc98e89907e2cced471be"
       },
       {
         "path": "apps/api/src/trace/service.ts",
@@ -757,7 +757,7 @@
       {
         "path": "apps/api/src/trace/versions.ts",
         "kind": "code",
-        "sha256": "c65761d20b431a7c807d198b015f590fcb6db9e86d6fe97719fe5c596a3563ae"
+        "sha256": "79178ce71ea94a1c547f1acb213945817a718025b33540426fd4dbe2b752017a"
       },
       {
         "path": "apps/api/src/verify/answer-completeness.ts",
@@ -773,6 +773,11 @@
         "path": "apps/api/src/verify/live-grounding.ts",
         "kind": "code",
         "sha256": "d89b87c5b8795eb7571a171e49efa40e66027c00e2696339358ef317a268a879"
+      },
+      {
+        "path": "apps/api/src/verify/verifier-set.ts",
+        "kind": "code",
+        "sha256": "aada8f89dfbd6ce8fd80e650d3c50743a6a6693db1ac037e1bdee8ed4afb2a50"
       },
       {
         "path": "apps/api/src/writes/kinds.ts",
@@ -862,7 +867,7 @@
       {
         "path": "packages/evals/data/eval-config-fingerprint.json",
         "kind": "data",
-        "sha256": "41d07ea7e6aa3a2b0a8e1e9f0d634f5fd7a63cfe5cd19b0556ff76789325e87b",
+        "sha256": "72be26635e81d4410c98ec09e99da75758947a74900f0398f4d856a99a8ee4d4",
         "reason": "the accepted configuration (prompt versions, data version, classifier settings: the classifier decides what kind of question a message is); the preflight check (run before any case) fails if the running configuration differs"
       },
       {
@@ -1014,7 +1019,7 @@
       {
         "path": "packages/evals/src/preflight-environment.ts",
         "kind": "code",
-        "sha256": "0af25fedcd1c98450265c27486de48a0b77415a0206fab7fd97432b661111a52"
+        "sha256": "db6e073ddc1f930106fd16f6a104d6f3b67abcf3e37a29cb8e93f8dfdce76353"
       },
       {
         "path": "packages/evals/src/preflight-probe.ts",
@@ -1218,10 +1223,12 @@
     "composePrompt": "3769ff86",
     "classifyPrompt": "2c84d0b5",
     "data": "mock-data-2026-11-27.1",
+    "verifierSet": "1",
     "configFingerprint": {
       "composePrompt": "3769ff86",
       "classifyPrompt": "2c84d0b5",
       "data": "mock-data-2026-11-27.1",
+      "verifierSet": "1",
       "primaryClassifier": "(default)",
       "classifierMinConfidence": "(default)",
       "ollamaModels": "(default)"

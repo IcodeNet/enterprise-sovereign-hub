@@ -131,10 +131,12 @@ export function createLangfuseTelemetry(
             metadata: {
               channel: start.channel,
               agentName: config.identity.agentName,
-              // What produced this turn (roadmap 11): prompt fingerprints, data version, release.
+              // What produced this turn (roadmap 11): prompt fingerprints, data version,
+              // reply-check version (E05), release.
               composePromptVersion: versions.composePrompt,
               classifyPromptVersion: versions.classifyPrompt,
               dataVersion: versions.data,
+              verifierSetVersion: versions.verifierSet,
               release: versions.release,
               // Which goal was in force, so an audit can tell what the answer was given against.
               goalId: start.goal?.goalId ?? "none",

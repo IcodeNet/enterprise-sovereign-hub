@@ -40,7 +40,13 @@ const run = (runId: string, guard?: "regression"): Run => ({
   runId,
   experimentId: experiment.id,
   startedAt: "2026-11-23T10:01:00.000Z",
-  versions: { composePrompt: "c", classifyPrompt: "k", data: "d", release: "dev" },
+  versions: {
+    composePrompt: "c",
+    classifyPrompt: "k",
+    data: "d",
+    verifierSet: "1",
+    release: "dev",
+  },
   code: { commit: "abc", uncommitted: false },
   turns: [
     {
