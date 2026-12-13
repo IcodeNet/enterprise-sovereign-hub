@@ -18,7 +18,7 @@ import {
   type TypedStep,
   type VerifierVerdict,
 } from "@eunomia/pipeline";
-import { ToolContractError } from "@eunomia/tools";
+import { ToolContractError } from "@eunomia/tools/kit";
 import type { AlertGuard } from "../alerts/alert-guard.js";
 import { answerCompleteness } from "../verify/answer-completeness.js";
 import { LIVE_REPLY_VERIFIERS } from "../verify/live-grounding.js";
@@ -34,7 +34,7 @@ import {
 } from "../agent/online-composer.js";
 import type { BreakerRegistry } from "../shared/circuit-breaker.js";
 import type { LlmCall, TokenUsage } from "../agent/llm-call.js";
-import type { FaqSearch } from "@eunomia/tools";
+import type { FaqSearch } from "@eunomia/tools/kit";
 import { MODEL_CATALOGUE } from "../agent/model-catalogue.js";
 import { intentInDomain, type DomainPack } from "../domain/domain-pack.js";
 import type { InstallationLocale } from "../domain/locale.js";

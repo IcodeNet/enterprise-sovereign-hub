@@ -13,7 +13,7 @@
  * shown. A field the pack does not name is dropped before anything sees it.
  */
 import { z } from "zod";
-import { aroundToolCall, issuesOf, ToolContractError } from "@eunomia/tools";
+import { aroundToolCall, issuesOf, ToolContractError } from "@eunomia/tools/kit";
 import type { AgentRunResult } from "../agent/eunomia-agent.js";
 import type { DomainPack } from "./domain-pack.js";
 import { CORE_LOCALE, formatDay, formatMoney, type InstallationLocale } from "./locale.js";

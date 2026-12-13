@@ -10,7 +10,9 @@
  * day someone logs more. Pino matches paths exactly, with `*` standing for
  * one level, so header names are written in the lower case Node gives them
  * and body fields in each spelling the code base uses. The trace mask
- * (trace-mask.ts) covers the same names for traces, ignoring case.
+ * (trace-mask.ts) is broader: it matches any field name ending in a
+ * credential word, at any depth and ignoring case. Pino cannot do that, so
+ * this list names the headers and fields the code base actually uses.
  */
 
 import type { FastifyServerOptions } from "fastify";
@@ -25,6 +27,9 @@ const CREDENTIAL_HEADERS = [
   "x-api-key",
   // The platform's request signature (platform/outbound.ts, signBody).
   "eunomia-signature",
+  // Signatures on inbound webhooks: a chat channel's (channel-signature) and Langfuse's.
+  "channel-signature",
+  "x-langfuse-signature",
 ] as const;
 
 /** Body and object fields that carry a credential, in each spelling used. */

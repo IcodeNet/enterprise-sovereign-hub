@@ -29,6 +29,11 @@ eunomia/
   and the protection limit are read from the mock store, never supplied by
   whatever is calling the tool. This mirrors the real security fix the book's
   proofreading pass required.
+  The plumbing every domain's tools share, with nothing savings-specific in
+  it (`ToolContractError`, the tool-call observer that feeds the traces,
+  `issuesOf`, `FaqSearch` and a base `ToolContext`), is the tool kit
+  `src/kit.ts`, imported by the core as `@eunomia/tools/kit` (see
+  `docs/industrialisation/13-e01-extraction-plan.md`, PR 5).
 - `apps/api` — a Fastify server with `POST /v1/chat` plus durable approval
   routes (`POST /v1/approvals/request`, `POST /v1/approvals/:approvalId/decision`,
   `GET /v1/approvals/:approvalId`) and a trace read route (`GET /v1/traces/:traceId`). Every reply
