@@ -524,8 +524,9 @@ calibration workflow depth, and direct deploy rollback actuation are not present
   core-into-domain imports still to remove) may only shrink. The pull-request
   checks (`.github/workflows/eunomia-pr.yml`) run it as "Layer boundary
   check"; its own test (`scripts/check-boundaries.test.mjs`) runs in `pnpm test`.
-  Exit codes: 0 clean, 1 a boundary rule broken, 2 a usage error (for example
-  `--root` with no folder, or a folder that does not exist).
+  Exit codes: 0 clean, 1 a boundary rule broken, 2 a usage error (an unknown
+  argument, or `--root <folder>` / `--root=<folder>` with no folder, a path
+  that does not exist, or a file instead of a folder).
   See `docs/industrialisation/13-e01-extraction-plan.md`.
 - Real server + real browser round trip tested for all 5 intents (balance,
   coverage, products, FAQ, and a blocked prompt-injection attempt), plus
