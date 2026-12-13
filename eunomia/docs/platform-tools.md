@@ -101,8 +101,10 @@ Langfuse) and hand the answer back as a tool result.
   platform sent but the schema does not name never reaches a trace. Added
   for platform tools: the host (not the path), the HTTP status and the time.
   Never the request headers (the signature) or the secret. The API's logger
-  redacts the `authorization`, `cookie`, `set-cookie`, `x-api-key` and
-  `eunomia-signature` headers and credential body fields
+  hides the same field names as the trace mask (it calls the trace mask's
+  `isMaskedKey`), at any depth and ignoring case, including inside a logged
+  error, and its pino `redact` list also covers the `authorization`,
+  `cookie`, `set-cookie`, `x-api-key` and `eunomia-signature` headers
   (`trace/log-redaction.ts`).
 - The platform's reply is personal data under the platform's control; we are
   its processor. Erasure already removes our copies; nothing new is kept.

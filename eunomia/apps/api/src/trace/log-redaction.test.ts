@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Fastify from "fastify";
 import { buildApp } from "../server.js";
-import { LOG_REDACT_PATHS, REDACTED, withLogRedaction } from "./log-redaction.js";
+import {
+  LOG_REDACT_PATHS,
+  REDACTED,
+  redactError,
+  redactLogObject,
+  withLogRedaction,
+} from "./log-redaction.js";
+import { isMaskedKey } from "./trace-mask.js";
 
 /** A logger option that writes each line into an array, so a test can read what was logged. */
 function capture() {
@@ -93,10 +100,148 @@ test("withLogRedaction keeps a disabled logger off and keeps a given level", () 
   assert.equal(withLogRedaction(false), false);
   assert.deepEqual(withLogRedaction(true), {
     redact: { paths: [...LOG_REDACT_PATHS], censor: REDACTED },
+    formatters: { log: redactLogObject },
+    serializers: { err: redactError },
   });
   const option = withLogRedaction({ level: "warn" });
   assert.ok(typeof option === "object");
   assert.equal(option.level, "warn");
   assert.ok(LOG_REDACT_PATHS.includes('req.headers["eunomia-signature"]'));
   assert.ok(LOG_REDACT_PATHS.includes('req.headers["x-api-key"]'));
+});
+
+/** Logs each object through a Fastify logger with redaction and returns the parsed lines. */
+async function logged(...objects: object[]): Promise<Array<Record<string, any>>> {
+  const { lines, option } = capture();
+  const app = Fastify({ logger: withLogRedaction(option) });
+  await app.ready();
+  for (const object of objects) app.log.info(object, "logged");
+  await app.close();
+  return lines.map((line) => JSON.parse(line)).filter((row) => row.msg === "logged");
+}
+
+test("the logger hides credential fields at any depth and in any case, as the trace mask does", async () => {
+  const [line] = await logged({
+    outbound: {
+      // A hand-built header object keeps the capital A.
+      headers: { Authorization: "Bearer cap-a-secret-1" },
+      channel: { channelSecret: "channel-secret-2" },
+    },
+    keys: { privateKey: "private-key-secret-3", passphrase: "passphrase-secret-4" },
+    a: { b: { c: { token: "deep-token-secret-5" } } },
+    list: [{ nested: [{ API_KEY: "list-key-secret-6" }] }],
+  });
+  const output = JSON.stringify(line);
+  for (const secret of [
+    "cap-a",
+    "channel-secret",
+    "private-key",
+    "passphrase-secret",
+    "deep-token",
+    "list-key",
+  ]) {
+    assert.doesNotMatch(output, new RegExp(secret));
+  }
+  assert.equal(line.outbound.headers.Authorization, REDACTED);
+  assert.equal(line.outbound.channel.channelSecret, REDACTED);
+  assert.equal(line.keys.privateKey, REDACTED);
+  assert.equal(line.keys.passphrase, REDACTED);
+  assert.equal(line.a.b.c.token, REDACTED);
+  assert.equal(line.list[0].nested[0].API_KEY, REDACTED);
+});
+
+test("fields the trace mask leaves readable stay readable in the log", async () => {
+  const usage = {
+    totalTokens: 1234,
+    idempotencyKey: "idem-1",
+    keyId: "key-7",
+    publicKey: "pk-abc",
+  };
+  const [line] = await logged({ run: { usage, customerRef: "cust-001" } });
+  assert.deepEqual(line.run.usage, usage);
+  assert.equal(line.run.customerRef, "cust-001");
+});
+
+test("an object with nothing to hide is passed on as the same object, not a copy", () => {
+  const object = { run: { usage: { totalTokens: 3 }, steps: [{ name: "lookup" }] } };
+  assert.equal(redactLogObject(object), object);
+  const withSecret = { run: { usage: { totalTokens: 3 }, auth: { token: "t-1" } } };
+  const redacted = redactLogObject(withSecret) as typeof withSecret;
+  assert.notEqual(redacted, withSecret);
+  assert.equal(redacted.run.auth.token, REDACTED);
+  // The caller's object is not changed, and the untouched branch is shared, not copied.
+  assert.equal(withSecret.run.auth.token, "t-1");
+  assert.equal(redacted.run.usage, withSecret.run.usage);
+});
+
+test("an error's own fields are hidden too, and its type and message are kept", async () => {
+  const error = Object.assign(new Error("platform call failed"), {
+    config: { headers: { Authorization: "Bearer err-secret-1" } },
+    clientSecret: "err-secret-2",
+  });
+  const [line] = await logged({ err: error });
+  assert.doesNotMatch(JSON.stringify(line), /err-secret/);
+  assert.equal(line.err.type, "Error");
+  assert.equal(line.err.message, "platform call failed");
+  assert.equal(line.err.config.headers.Authorization, REDACTED);
+  assert.equal(line.err.clientSecret, REDACTED);
+  // An error inside another logged field is written as its own fields; those are checked too.
+  const nested = Object.assign(new Error("retry failed"), {
+    token: "nested-err-secret",
+    attempt: 2,
+  });
+  const [nestedLine] = await logged({ retry: { lastError: nested } });
+  assert.doesNotMatch(JSON.stringify(nestedLine), /nested-err-secret/);
+  assert.equal(nestedLine.retry.lastError.token, REDACTED);
+  assert.equal(nestedLine.retry.lastError.attempt, 2);
+  // A plain object logged as `err` is not an error; pino passes it on, and its fields are checked.
+  const plain = { code: "E_PLATFORM", token: "plain-err-secret" };
+  const [plainLine] = await logged({ err: plain });
+  assert.equal(plainLine.err.token, REDACTED);
+  assert.equal(plainLine.err.code, "E_PLATFORM");
+  assert.equal(plain.token, "plain-err-secret");
+});
+
+test("the logger and the trace mask agree on which field names are hidden", async () => {
+  const names = [
+    "authorization",
+    "Authorization",
+    "token",
+    "access_token",
+    "refreshToken",
+    "secret",
+    "client_secret",
+    "channelSecret",
+    "password",
+    "passphrase",
+    "apiKey",
+    "x-api-key",
+    "privateKey",
+    "secretKey",
+    "accessKey",
+    "signature",
+    "eunomia-signature",
+    "cookie",
+    "set-cookie",
+    "credentials",
+    "email",
+    "phone",
+    "totalTokens",
+    "idempotencyKey",
+    "keyId",
+    "publicKey",
+    "key",
+    "customerRef",
+    "amount",
+  ];
+  const [line] = await logged({
+    nested: { deeper: Object.fromEntries(names.map((name) => [name, "v"])) },
+  });
+  for (const name of names) {
+    const hidden = line.nested.deeper[name] === REDACTED;
+    assert.equal(hidden, isMaskedKey(name), `log and trace mask disagree on ${name}`);
+  }
+  // The list covers both outcomes, so the agreement is not trivially true.
+  assert.ok(names.some((name) => isMaskedKey(name)));
+  assert.ok(names.some((name) => !isMaskedKey(name)));
 });
