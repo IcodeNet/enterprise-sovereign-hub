@@ -12,6 +12,11 @@
  *   from the environment, so the pinned settings in the gate manifest apply
  *   and no model or network service is reachable.
  *
+ * Before running, it refuses (exit 1, naming the file) while a file the gate
+ * must not find exists, for example a stray packages/evals/data/maintenance.json
+ * (the expected-absent list in gate-expected-absent.ts): the gate would read
+ * it, so the two runs would not be from the pinned inputs.
+ *
  * `--write` also records the result in
  * docs/industrialisation/evidence/e07-gate-reproducibility.json.
  * Exits 1 if the runs differ or a run fails.
@@ -20,7 +25,12 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { normaliseGateReport, reportDifferences, reportSha256 } from "./gate-reproduce.js";
+import {
+  normaliseGateReport,
+  reportDifferences,
+  reportSha256,
+  reproduceRefusal,
+} from "./gate-reproduce.js";
 
 const PACKAGE_DIR = resolve(import.meta.dirname, "..");
 const EVIDENCE_PATH = "docs/industrialisation/evidence/e07-gate-reproducibility.json";
@@ -70,6 +80,13 @@ function runGateOnce(): { exitCode: number; normalised: unknown } {
   } finally {
     rmSync(runDir, { recursive: true, force: true });
   }
+}
+
+const stray = reproduceRefusal(resolve(PACKAGE_DIR, "../.."));
+if (stray.length > 0) {
+  console.error("gate reproduce refused: the runs would not be from the pinned inputs.");
+  for (const line of stray) console.error(line);
+  process.exit(1);
 }
 
 const runs = Array.from({ length: RUNS }, () => runGateOnce());
