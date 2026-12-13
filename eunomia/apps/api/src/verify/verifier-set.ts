@@ -11,6 +11,11 @@
  * verifier:baseline`) so the committed report shows the new version and every
  * verdict that moved. A change to comments or tests alone does not need a bump.
  *
+ * The version is recorded on every trace and experiment run (trace/versions.ts,
+ * as verifierSet) and in the eval config fingerprint, so a bump also means
+ * accepting the new fingerprint (EUNOMIA_ACCEPT_CONFIG_DRIFT=1 pnpm
+ * eval:preflight) and regenerating the gate manifest (pnpm eval:manifest).
+ *
  * History: "1" (13 December 2026) is the set as it stood when the E05
  * baseline was first taken (docs/industrialisation/15-e05-verifier-baseline.md).
  */

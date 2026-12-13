@@ -76,19 +76,27 @@ Each case below asserts today's wrong verdict, so that a fix shows up as a chang
 - **KF-8 Values in words or month-first dates are not seen as answers** (false refusal; `answer-completeness`). "ninety days' notice" (AC-08) and "December 1, 2025" (AC-09) are recorded as `value_missing`, though each answers the question. The grounding grader reads month-first dates; this check does not.
 - **KF-9 "now" and "today" count as a date** (false pass; `answer-completeness`). "When will my fixed saver mature?" answered "You can check that now in the app." is recorded as answered (AC-10).
 
-## 6. Where the version should be recorded
+## 6. Where the version is recorded
 
-The version is in the baseline report today. It is not yet on traces or eval runs, because the places that record versions are not behaviour-neutral to change:
+Since 13 December 2026 (item 1 in section 7) the version is recorded everywhere the project already records what produced a result, beside the prompt, data and release versions. No check decides differently: only the record of which checks ran is new.
 
-- `TurnVersions` in [`trace/versions.ts`](../../apps/api/src/trace/versions.ts) is the record of what produced a turn. Adding a field changes `versionDifferences` in [`dev/experiments.ts`](../../apps/api/src/dev/experiments.ts), so every saved experiment run would show a difference against new runs, and test fixtures that build `TurnVersions` by hand would need the new field.
-- `configFingerprint` in [`packages/evals/src/preflight-environment.ts`](../../packages/evals/src/preflight-environment.ts) decides when eval results stop being comparable; adding a field there makes the accepted fingerprint file ([`data/eval-config-fingerprint.json`](../../packages/evals/data/eval-config-fingerprint.json)) report drift until it is accepted again.
-- The Langfuse trace metadata in [`trace/langfuse-telemetry.ts`](../../apps/api/src/trace/langfuse-telemetry.ts) (Langfuse is the tracing tool the project uses) reads `turnVersions()`, so it would follow the first change.
+- **On every turn and trace.** `TurnVersions` in [`trace/versions.ts`](../../apps/api/src/trace/versions.ts) has a `verifierSet` field, filled from `VERIFIER_SET_VERSION`. It goes into each stored turn's context (`context.versions`, [`trace/run-context.ts`](../../apps/api/src/trace/run-context.ts)), into each experiment run (`versions`, [`dev/experiments.ts`](../../apps/api/src/dev/experiments.ts)) and into the Langfuse trace metadata as `verifierSetVersion` ([`trace/langfuse-telemetry.ts`](../../apps/api/src/trace/langfuse-telemetry.ts); Langfuse is the tracing tool the project uses).
+- **In the eval config fingerprint.** `configFingerprint` in [`packages/evals/src/preflight-environment.ts`](../../packages/evals/src/preflight-environment.ts) (the short list of settings that decide whether two eval results can be compared) has `verifierSet`. The FSCS grounding runner keeps that fingerprint on every run record (`instanceConfig`), and the gate manifest ([`evidence/e07-gate-manifest.json`](evidence/e07-gate-manifest.json), the list of every file and setting the offline gate depends on) lists it under `versions`.
+- **The accepted fingerprint was updated the documented way.** Adding the field made the preflight report drift ("verifierSet (none) -> 1"). It was accepted on purpose by running `EUNOMIA_ACCEPT_CONFIG_DRIFT=1 pnpm eval:preflight`, which rewrote [`data/eval-config-fingerprint.json`](../../packages/evals/data/eval-config-fingerprint.json); the gate manifest was then regenerated with `pnpm eval:manifest`, as [16-e07-gate-pinning.md](16-e07-gate-pinning.md) requires after accepting drift.
 
-That is a small change of its own, proposed below.
+**Older saved runs.** Runs and records saved before this change have no `verifierSet`. A missing value means "not recorded" (unknown), never a difference, so an old run still compares with a new one:
+
+- Experiment comparisons (`compareRuns`): `versionDifferences` leaves out a version listed in `VERSIONS_ADDED_LATER` ([`trace/versions.ts`](../../apps/api/src/trace/versions.ts)) when either run lacks it, so the two runs stay comparable if nothing else changed. The new `unknownVersions` names it instead (for example "verifierSet: not recorded on the earlier run"), the comparison returns that list as `unknown`, and the Scenario Player's summary line shows it ("Same versions where both runs record them; unknown: ..."). When both runs record it and the values differ ("verifierSet: 1 -> 2"), that is a difference like any other.
+- Eval run records (`runDifferences` in [`run-comparability.ts`](../../packages/evals/src/run-comparability.ts)): the same rule inside the instance config. `unknownSettings` names the setting that one record lacks. Every other setting is compared exactly as before.
+- Stored turns: `context.versions` is typed so that `verifierSet` may be absent on a turn stored before this date; nothing fills it in with a guess.
+
+The accepted fingerprint file is the one place this rule does not apply: it describes the current configuration, not an old run, so it was updated as described above.
+
+**When the version is bumped** (a check changed, section 7 item 5), the same steps follow: the preflight reports drift until it is accepted with `EUNOMIA_ACCEPT_CONFIG_DRIFT=1 pnpm eval:preflight`, and `pnpm eval:manifest` is run again; experiment runs on either side of the bump show "verifierSet: 1 -> 2" and are not compared as like for like.
 
 ## 7. Proposed next routine PRs
 
-1. Record `VERIFIER_SET_VERSION` in `TurnVersions` (as `verifierSet`) and in the eval config fingerprint, with the fixtures, the fingerprint file and the experiment comparison updated in the same PR.
+1. **Done 13 December 2026:** record `VERIFIER_SET_VERSION` in `TurnVersions` (as `verifierSet`) and in the eval config fingerprint, with the fixtures, the fingerprint file and the experiment comparison updated in the same PR (section 6).
 2. Add the verdict each case should have to the case table beside today's verdict, so the report also counts how many cases each check gets right. That is a measurement of today's checks, not a new check.
 3. Grow the case table from replies already on record (the 4 and 5 November 2026 runs named in the existing tests), keeping customer data out.
 4. Add `pnpm --filter @eunomia/api verifier:baseline --check` to the Eunomia pull-request checks as its own named step, so a changed verdict is visible in CI (continuous integration: the automatic checks on each pull request) (it already runs as part of the API tests).

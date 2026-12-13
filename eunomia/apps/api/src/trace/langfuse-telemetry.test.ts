@@ -4,6 +4,7 @@ import { InMemorySpanExporter, type ReadableSpan } from "@opentelemetry/sdk-trac
 import { getAccountDetails } from "@eunomia/tools";
 import { createLangfuseTelemetry, turnTags } from "./langfuse-telemetry.js";
 import { DEFAULT_TRACE_IDENTITY } from "./langfuse-sink.js";
+import { VERIFIER_SET_VERSION } from "../verify/verifier-set.js";
 
 /**
  * Runs the real Langfuse SDK with an in-memory exporter in place of the
@@ -109,6 +110,10 @@ test("the SDK exports one turn as a session-tagged root, numbered steps and nest
     /^"[0-9a-f]{8}"$/,
   );
   assert.match(String(root.attributes["langfuse.trace.metadata.dataVersion"]), /^"mock-data-/);
+  assert.equal(
+    root.attributes["langfuse.trace.metadata.verifierSetVersion"],
+    JSON.stringify(VERIFIER_SET_VERSION),
+  );
   assert.equal(root.attributes["langfuse.release"], "dev");
   // The turn's place in the conversation, as a tag Langfuse lists sort by.
   assert.deepEqual(root.attributes["langfuse.trace.tags"], ["chat", "turn-03"]);

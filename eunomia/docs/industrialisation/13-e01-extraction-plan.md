@@ -83,6 +83,14 @@ Each PR is reviewable alone and carries its own check. Typecheck below means run
 | 9 | Dev servers and evals: `records-server`, `test-savings-platform` and the five eval files choose a domain's sample platform by name, not by import. | M | `pnpm test`, `eval:run`, `eval:gate` unchanged. | Low to medium |
 | 10 | Remove the last allow-list entries and make the check strict (no list). Update [`docs/installation-extraction.md`](../installation-extraction.md) and the wiki pages. | S | Check passes with an empty list. | Low |
 
+**PR 1 done (13 December 2026, branch `e01/boundary-check-ci`).** The "Eunomia checks" workflow (`.github/workflows/eunomia-pr.yml`) now runs `node scripts/check-boundaries.mjs --check` from `eunomia/` as the step "Layer boundary check", with the other offline checks before the build. It reads import lines only and runs no product code. It fails in three cases, and each failure message says what to do and points here:
+
+- a new core-into-domain import: remove it (move what the core needs into core code, or let the domain register itself); do not add it to `scripts/boundary-allowlist.json`, per section 4; if it cannot be avoided yet, split the PR or ask the owner in it;
+- an allow-list entry whose import is gone: delete that entry in the same PR, so the list only shrinks;
+- one domain importing another domain's code (savings and councils): move the shared part into core; there is no allow-list for this.
+
+On the base at the time (commit `e3e6790`, with every PR merged since #52) the check passed with the same 48 pairs: no new couplings and no stale entries, so the allow-list is unchanged. The script gained a `--root <folder>` option so its test (`scripts/check-boundaries.test.mjs`, run by `pnpm test`) can check small fake trees: no cross-layer imports passes; a new core-into-domain import fails; an allow-listed one passes; a stale entry fails; domain-into-core passes; domain-into-domain fails. Each of the script's three failure rules, and the "do not add it" message, was broken in turn on a copy and the test failed each time.
+
 After each PR, run the check from PR 1 and `pnpm test`; the allow-list file must be smaller than before or the PR must say why not.
 
 ### Areas that need an owner review first
