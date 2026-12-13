@@ -1,4 +1,4 @@
-import { goalsFeature, type GoalReader } from "../domain/goals-feature.js";
+import { goalsFeatureFor, type GoalReader } from "../domain/goals-feature.js";
 import { noAlerts, type AlertGuard } from "../alerts/alert-guard.js";
 import { memoryHandoffChannel, type HandoffChannel } from "../care/handoff.js";
 import { idempotencyHooks, IdempotentReplies } from "../shared/idempotent-replies.js";
@@ -455,10 +455,12 @@ export function registerChatRoutes(
          * offered on an answered turn when the customer has no goal or a
          * different one, never alongside a consent card.
          */
-        // Only where the domain has goals (docs/installation-extraction.md, fix 1).
-        const cue = domainPack(installationSettings().domain).features.goals
-          ? (goalsFeature()?.detectCue(message) ?? null)
-          : null;
+        // Only where the domain has goals (docs/installation-extraction.md, fix 1);
+        // goals on with no feature registered throws rather than dropping the cue.
+        const cue =
+          goalsFeatureFor(domainPack(installationSettings().domain).features.goals)?.detectCue(
+            message,
+          ) ?? null;
         const suggest =
           cue !== null &&
           turnReply.outcome.outcome === "reply_served" &&

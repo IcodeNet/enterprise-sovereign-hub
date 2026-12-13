@@ -10,6 +10,8 @@ import { BreakerRegistry } from "../shared/circuit-breaker.js";
 import { mockStore } from "@eunomia/tools";
 import { evidenceFor, runAgent } from "../agent/eunomia-agent.js";
 import type { TurnError } from "../errors/catalogue.js";
+import { domainPack } from "../domain/domain-pack.js";
+import { goalsFeature, registerGoalsFeature, type GoalsFeature } from "../domain/goals-feature.js";
 import type { IntentPolicyDecision } from "../agent/action-policy.js";
 import type { IntentClassification } from "../agent/intent-classifier.js";
 import {
@@ -609,4 +611,53 @@ test("buildTurnReply fills the shared outcome and response fields from the class
   assert.equal(built.response.classifier, "fake");
   assert.equal(built.response.toolCalled, null);
   assert.equal(built.response.toolResult, null);
+});
+
+/**
+ * Issue #85: a pack that turns goals on with no goals feature registered is
+ * a broken installation. The turn steps stop loudly instead of quietly
+ * dropping the goal command or the goal's facts. (The hook has no
+ * "unregister", so the test clears it by registering null and puts the
+ * savings goal back after.)
+ */
+test("with goals on and no goals feature registered, the goal command and the goal facts fail loudly", async () => {
+  const savingsGoals = goalsFeature();
+  assert.ok(savingsGoals, "the savings goal is registered before the test clears it");
+  registerGoalsFeature(null as unknown as GoalsFeature);
+  try {
+    const savings = fakeDeps({ domainPack: domainPack("savings") });
+    await assert.rejects(
+      run([screenInput], "My goal has changed", savings),
+      /no goals feature is registered/,
+    );
+    const ctx = {
+      ...withClassification(freshContext("what is my balance?"), "balance"),
+      goal: { goalId: "goal-1", version: 1, purpose: "house_deposit" },
+      result: {
+        intent: "balance" as const,
+        reply: "offline reply",
+        toolCalled: "getAccountDetails",
+        classifier: "fake",
+        toolResult: { title: "Accounts", rows: [], evidence: evidenceFor("getAccountDetails") },
+        hints: [],
+      },
+    };
+    await assert.rejects(
+      runPipeline([composeReply], ctx, savings, {
+        onFailure: (_s, e) => {
+          throw e;
+        },
+      }),
+      /no goals feature is registered/,
+    );
+    // Goals off (a council): nothing to insist on, the turn goes on as before.
+    const council = await run(
+      [screenInput],
+      "My goal has changed",
+      fakeDeps({ domainPack: domainPack("councils") }),
+    );
+    assert.equal(council.kind, "completed");
+  } finally {
+    registerGoalsFeature(savingsGoals);
+  }
 });
