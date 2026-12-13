@@ -21,7 +21,8 @@ import { domainPack } from "../domain/domain-pack.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 import { maskTraceData } from "../trace/trace-mask.js";
 import { OutboundError } from "./outbound.js";
-import { loadToolBindings, platformRecordSource } from "./tool-bindings.js";
+import { agentToolContext } from "../routes/turn-runner.js";
+import { loadToolBindings, platformRecordSource, platformSavingsSource } from "./tool-bindings.js";
 
 const councils = domainPack("councils");
 const SECRET = "q".repeat(40);
@@ -167,5 +168,76 @@ test("GAP (inventory PR 4): the trace mask hides token, password and authorizati
     secret: "s-value",
     apiKey: "k-value",
     "eunomia-signature": "v1=abc",
+  });
+});
+
+test("inventory PR 3 (fixed): the turn's deadline reaches the savings data reads, so a turn out of time stops waiting on them", async () => {
+  /**
+   * Before PR 3 the turn runner built the savings source without the turn's
+   * signal, so a platform that never answered was given up only by each
+   * request's own 5-second limit. Now the tools' context carries the signal:
+   * aborting it ends the read at once, well inside that limit.
+   */
+  const savingsHost = "data.testsavings.example";
+  const savingsSecret = "s".repeat(40);
+  let requests = 0;
+  const server = createServer((req) => {
+    requests += 1;
+    req.resume(); // never answers
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  const settings: NodeJS.ProcessEnv = {
+    EUNOMIA_INSTALLATION: "testsavings",
+    TEST_SAVINGS_TOOLS_KEY: savingsSecret,
+    EUNOMIA_TOOLS_LOCAL_HOSTS: `${savingsHost}=127.0.0.1:${port}`,
+  };
+  try {
+    await withTempDir("eunomia-gateway-savings-", async (dir) => {
+      mkdirSync(join(dir, "testsavings"), { recursive: true });
+      writeFileSync(
+        join(dir, "testsavings", "tools.json"),
+        JSON.stringify({
+          version: 1,
+          secret: "TEST_SAVINGS_TOOLS_KEY",
+          hosts: [savingsHost],
+          tools: {
+            listAccounts: { url: `https://${savingsHost}/v1/accounts` },
+            listProducts: { url: `https://${savingsHost}/v1/products` },
+          },
+        }),
+      );
+      const savings = platformSavingsSource(
+        loadToolBindings(domainPack("savings"), settings, dir),
+        settings,
+      );
+      assert.ok(savings);
+      const deadline = new AbortController();
+      const toolCtx = agentToolContext(
+        { customerId: "customer-001", signal: deadline.signal },
+        savings,
+      );
+      assert.ok(toolCtx.savings);
+      const startedAt = Date.now();
+      const read = toolCtx.savings();
+      setTimeout(() => deadline.abort(new Error("turn deadline")), 50);
+      await assert.rejects(read, (error) => {
+        // The same error a platform timeout gives, so the turn fails the usual way.
+        assert.ok(error instanceof OutboundError);
+        assert.equal(error.reason, "timeout");
+        return true;
+      });
+      assert.ok(Date.now() - startedAt < 2_000, "stopped by the turn's signal, not the 5 s limit");
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+  assert.ok(requests >= 1);
+});
+
+test("without a turn signal the tools' context is as before: customer and FAQ search only, and no savings source unless bound", () => {
+  assert.deepEqual(agentToolContext({ customerId: "customer-001" }, null), {
+    customerId: "customer-001",
   });
 });

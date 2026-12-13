@@ -390,6 +390,8 @@ export interface ChatTurnDeps {
       previousIntent?: string;
       previousMessage?: string;
       faqSearch?: FaqSearch;
+      /** The turn's deadline, so the tools' platform data reads stop waiting when it passes. */
+      signal?: AbortSignal;
     },
     classification: IntentClassification,
   ): Promise<AgentRunResult>;
@@ -1169,6 +1171,7 @@ export const runTool: ChatTurnStep<Consented, Tooled> = {
               ...(ctx.previousIntent ? { previousIntent: ctx.previousIntent } : {}),
               ...(ctx.previousMessage ? { previousMessage: ctx.previousMessage } : {}),
               ...(ctx.faqSearch ? { faqSearch: ctx.faqSearch } : {}),
+              ...(ctx.signal ? { signal: ctx.signal } : {}),
             },
             classification,
           );
