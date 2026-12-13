@@ -1,0 +1,727 @@
+/**
+ * E03 (issue #34): one partner's platform key must not reach another
+ * partner's conversations. A platform key is the secret a partner's server
+ * uses on the public API (/public/v1); a "partner" is one organisation that
+ * has its own keys. Conversation ids are chosen by the partner and the routes
+ * take only that id, so without a check any key could name another partner's
+ * conversation.
+ *
+ * Partner A starts a conversation and sends one message. Partner B, with its
+ * own key, then tries every route that addresses it by id: read, hand over,
+ * finish and send a message. Each must answer 404 ("no such conversation", the
+ * same as for an id that was never used, so B learns nothing), change nothing,
+ * and leave A able to carry on. A second key of the same partner (as during a
+ * key rotation) must still reach it. Runs on memory always (partner conversations have no file store), and on
+ * PostgreSQL only when EUNOMIA_DATABASE_URL is set, in a throwaway schema.
+ *
+ * Offline: the rule-based classifier answers, no paid model is called.
+ */
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { createServer, connect, type Server } from "node:net";
+import { promisify } from "node:util";
+import pg from "pg";
+import { MemoryPublicConversationStore } from "../platform/conversations.js";
+import {
+  LEGACY_PARTNER_ID,
+  MemoryPlatformKeyStore,
+  newPlatformKey,
+  parsePartnerId,
+  rotateKey,
+  type PlatformKeyStore,
+} from "../platform/keys.js";
+import { PostgresPlatformKeyStore } from "../platform/postgres-keys.js";
+import { PostgresPublicConversationStore } from "../platform/postgres-conversations.js";
+import { withoutEnv } from "./test-env.js";
+import { withTempDir } from "./test-temp-dir.js";
+
+process.env.EUNOMIA_PRIMARY_CLASSIFIER = "rule"; // offline rules, no paid model
+process.env.EUNOMIA_INSTALLATION = "brookfield";
+const { buildApp } = await import("../server.js");
+
+const databaseUrl = process.env.EUNOMIA_DATABASE_URL;
+const PARTNER_A = "partner-a";
+const PARTNER_B = "partner-b";
+/** The id partner A gives its conversation; partner B names the very same id. */
+const CONVERSATION = "shared-looking-id-1";
+/** A customer of partner A (a Brookfield resident in the sample data). */
+const CUSTOMER_A = "customer-001";
+const QUESTION = "When is my bin collected?";
+
+interface Stores {
+  keys: PlatformKeyStore;
+  publicConversations: MemoryPublicConversationStore | PostgresPublicConversationStore;
+}
+
+async function checkPartnerIsolation(stores: Stores, appOptions: object): Promise<void> {
+  const now = new Date().toISOString();
+  const a = newPlatformKey({ name: "a", scope: "runtime", now, partnerId: PARTNER_A });
+  const a2 = newPlatformKey({ name: "a-new", scope: "runtime", now, partnerId: PARTNER_A });
+  const b = newPlatformKey({ name: "b", scope: "runtime", now, partnerId: PARTNER_B });
+  for (const made of [a, a2, b]) await stores.keys.insert(made.key);
+  const app = buildApp({ logger: false, publicApi: stores, ...appOptions });
+  const as = (secret: string, method: "GET" | "POST" | "PUT", url: string, payload?: object) =>
+    app.inject({
+      method,
+      url: `/public/v1${url}`,
+      headers: { authorization: `Bearer ${secret}` },
+      ...(payload ? { payload } : {}),
+    });
+  try {
+    // --- A creates a conversation and has one answered turn ---------------
+    const started = await as(a.secret, "POST", "/conversations", {
+      id: CONVERSATION,
+      customer_id: CUSTOMER_A,
+      channel: "web",
+    });
+    assert.equal(started.statusCode, 201, started.body);
+    const sent = await as(a.secret, "POST", `/conversations/${CONVERSATION}/messages`, {
+      id: "m-1",
+      body: QUESTION,
+    });
+    assert.equal(sent.statusCode, 200, sent.body);
+
+    // --- B tries every route that takes the conversation id ----------------
+    const asB = (method: "GET" | "POST" | "PUT", url: string, payload?: object) =>
+      as(b.secret, method, url, payload);
+    const attempts = [
+      await asB("GET", `/conversations/${CONVERSATION}`),
+      await asB("PUT", `/conversations/${CONVERSATION}/assignee`, {
+        assignee_type: "person",
+        assignee_id: "agent-smith",
+      }),
+      await asB("PUT", `/conversations/${CONVERSATION}/finish`),
+      await asB("POST", `/conversations/${CONVERSATION}/messages`, {
+        id: "m-b",
+        body: "What did the last person ask?",
+      }),
+    ];
+    for (const response of attempts) {
+      assert.equal(response.statusCode, 404, response.body);
+      assert.ok(!response.body.includes(CUSTOMER_A), "A's customer id is not in the refusal");
+      assert.ok(!response.body.includes("collect"), "none of A's turns is in the refusal");
+    }
+    // The refusal is the same as for an id nobody used (B cannot tell the two apart).
+    const unused = await asB("GET", "/conversations/never-used");
+    assert.deepEqual(attempts[0]!.json(), unused.json());
+    // Starting a conversation under A's id must not return or take over A's record.
+    const takeover = await asB("POST", "/conversations", {
+      id: CONVERSATION,
+      customer_id: CUSTOMER_A,
+      channel: "web",
+    });
+    assert.equal(takeover.statusCode, 409, takeover.body);
+    assert.ok(!takeover.body.includes("brookfield"), takeover.body);
+
+    // --- ...none of it disturbed A: same state, same single turn ----------
+    for (const secret of [a.secret, a2.secret]) {
+      const mine = await as(secret, "GET", `/conversations/${CONVERSATION}`);
+      assert.equal(mine.statusCode, 200, mine.body);
+      const body = mine.json() as {
+        status: string;
+        assignee_type: string;
+        customer_id: string;
+        turns: unknown[];
+      };
+      assert.deepEqual(
+        [body.status, body.assignee_type, body.customer_id, body.turns.length],
+        ["open", "agent", CUSTOMER_A, 1],
+      );
+    }
+    // A (through its other key) can still use every route.
+    const next = await as(a2.secret, "POST", `/conversations/${CONVERSATION}/messages`, {
+      id: "m-2",
+      body: QUESTION,
+    });
+    assert.equal(next.statusCode, 200, next.body);
+    assert.equal(
+      (
+        await as(a.secret, "PUT", `/conversations/${CONVERSATION}/assignee`, {
+          assignee_type: "person",
+          assignee_id: "agent-jones",
+        })
+      ).statusCode,
+      200,
+    );
+    assert.equal(
+      (await as(a.secret, "PUT", `/conversations/${CONVERSATION}/finish`)).statusCode,
+      200,
+    );
+  } finally {
+    await app.close();
+  }
+}
+
+test("file and memory mode: one partner's key cannot reach another partner's conversation", async () => {
+  await withoutEnv(["EUNOMIA_DATABASE_URL"], () =>
+    withTempDir("eunomia-partner-keys-", async (dir) => {
+      await checkPartnerIsolation(
+        {
+          keys: new MemoryPlatformKeyStore(),
+          publicConversations: new MemoryPublicConversationStore(),
+        },
+        {
+          approvalStorePath: join(dir, "approvals.json"),
+          challengeStorePath: join(dir, "challenges.json"),
+          traceStorePath: join(dir, "traces.json"),
+          policyAuditPath: join(dir, "policy-audit.jsonl"),
+          conversationStorePath: join(dir, "conversations.json"),
+        },
+      );
+    }),
+  );
+});
+
+test("rotating a key keeps its partner and its access, and never reaches legacy data", async () => {
+  await withoutEnv(["EUNOMIA_DATABASE_URL"], () =>
+    withTempDir("eunomia-partner-rotate-", async (dir) => {
+      const keys = new MemoryPlatformKeyStore();
+      const publicConversations = new MemoryPublicConversationStore();
+      const now = new Date();
+      const old = newPlatformKey({
+        name: "a",
+        scope: "runtime",
+        now: now.toISOString(),
+        partnerId: PARTNER_A,
+      });
+      await keys.insert(old.key);
+      const rotated = await rotateKey(keys, old.key.keyId, { now, overlapHours: 24 });
+      assert.ok(rotated);
+      assert.equal(rotated.key.partnerId, PARTNER_A, "the new key acts for the same partner");
+      // A conversation that predates partners: the "legacy" partner's.
+      const at = now.toISOString();
+      await publicConversations.create({
+        id: "legacy-1",
+        conversationId: randomUUID(),
+        partnerId: LEGACY_PARTNER_ID,
+        customerId: CUSTOMER_A,
+        channel: "web",
+        status: "open",
+        assigneeType: "agent",
+        assigneeId: null,
+        metadata: null,
+        createdAt: at,
+        updatedAt: at,
+      });
+      const app = buildApp({
+        logger: false,
+        publicApi: { keys, publicConversations },
+        approvalStorePath: join(dir, "approvals.json"),
+        challengeStorePath: join(dir, "challenges.json"),
+        traceStorePath: join(dir, "traces.json"),
+        policyAuditPath: join(dir, "policy-audit.jsonl"),
+        conversationStorePath: join(dir, "conversations.json"),
+      });
+      const get = (secret: string, id: string) =>
+        app.inject({
+          method: "GET",
+          url: `/public/v1/conversations/${id}`,
+          headers: { authorization: `Bearer ${secret}` },
+        });
+      try {
+        const made = await app.inject({
+          method: "POST",
+          url: "/public/v1/conversations",
+          headers: { authorization: `Bearer ${old.secret}` },
+          payload: { id: "a-1", customer_id: CUSTOMER_A, channel: "web" },
+        });
+        assert.equal(made.statusCode, 201, made.body);
+        // Both the old key (during the overlap) and the new one reach A's conversation...
+        assert.equal((await get(old.secret, "a-1")).statusCode, 200);
+        assert.equal((await get(rotated.secret, "a-1")).statusCode, 200);
+        // ...and neither reaches the legacy partner's.
+        assert.equal((await get(old.secret, "legacy-1")).statusCode, 404);
+        assert.equal((await get(rotated.secret, "legacy-1")).statusCode, 404);
+      } finally {
+        await app.close();
+      }
+    }),
+  );
+});
+
+test("partner ids: tidied, checked, and 'legacy' only on purpose", () => {
+  assert.deepEqual(parsePartnerId("  Brookfield-Council "), {
+    ok: true,
+    partnerId: "brookfield-council",
+  });
+  for (const bad of ["", "   ", "a b", "a_b", "x".repeat(65), "caf\u00e9"]) {
+    assert.equal(parsePartnerId(bad).ok, false, JSON.stringify(bad));
+  }
+  assert.equal(parsePartnerId("legacy").ok, false);
+  assert.deepEqual(parsePartnerId("LEGACY", { allowLegacy: true }), {
+    ok: true,
+    partnerId: "legacy",
+  });
+});
+
+/** A schema of its own, so the real tables are never touched. */
+async function withSchema(run: (pool: pg.Pool, url: string) => Promise<void>): Promise<void> {
+  const schema = `partner_keys_test_${randomUUID().replaceAll("-", "")}`;
+  const admin = new pg.Pool({ connectionString: databaseUrl });
+  const url = new URL(databaseUrl ?? "");
+  url.searchParams.set("options", `-c search_path=${schema}`);
+  const pool = new pg.Pool({ connectionString: url.toString() });
+  const saved = process.env.EUNOMIA_DATABASE_URL;
+  try {
+    await admin.query(`create schema ${schema}`);
+    process.env.EUNOMIA_DATABASE_URL = url.toString();
+    await run(pool, url.toString());
+  } finally {
+    if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+    else process.env.EUNOMIA_DATABASE_URL = saved;
+    await pool.end();
+    await admin.query(`drop schema if exists ${schema} cascade`);
+    await admin.end();
+  }
+}
+
+const skip = databaseUrl ? false : "EUNOMIA_DATABASE_URL not set (pnpm db:up, then set it)";
+const noFiles = {
+  approvalStorePath: undefined,
+  challengeStorePath: undefined,
+  traceStorePath: undefined,
+  policyAuditPath: undefined,
+  conversationStorePath: undefined,
+  writeStorePath: undefined,
+};
+
+test(
+  "database mode: one partner's key cannot reach another partner's conversation",
+  { skip },
+  async () => {
+    await withSchema(async (pool) => {
+      await checkPartnerIsolation(
+        {
+          keys: new PostgresPlatformKeyStore(pool),
+          publicConversations: new PostgresPublicConversationStore(pool),
+        },
+        noFiles,
+      );
+    });
+  },
+);
+
+test(
+  "database mode: rows and keys from before partners existed all belong to the one 'legacy' partner",
+  { skip },
+  async () => {
+    await withSchema(async (pool) => {
+      // The tables as they were before partner ids: no partner column.
+      await pool.query(`
+        create table platform_keys (key_id uuid primary key, name text not null,
+          scope text not null, secret_hash text not null unique, created_at timestamptz not null,
+          expires_at timestamptz, revoked_at timestamptz, last_used_at timestamptz);
+        create table public_conversations (id text primary key, conversation_id uuid not null unique,
+          customer_id text not null, channel text not null, status text not null,
+          assignee_type text not null, assignee_id text, metadata jsonb,
+          created_at timestamptz not null, updated_at timestamptz not null);
+        insert into platform_keys values ('11111111-1111-4111-8111-111111111111', 'old-key',
+          'runtime', 'old-hash', now(), null, null, null);
+        insert into public_conversations values ('old-1', gen_random_uuid(), 'customer-001', 'web',
+          'open', 'agent', null, null, now(), now());`);
+      const keys = new PostgresPlatformKeyStore(pool);
+      const conversations = new PostgresPublicConversationStore(pool);
+      const now = new Date().toISOString();
+      // The key row made before the upgrade reads as legacy and reaches the old conversation.
+      const stored = await keys.find("11111111-1111-4111-8111-111111111111");
+      assert.equal(stored?.partnerId, LEGACY_PARTNER_ID);
+      assert.equal((await keys.findByHash("old-hash"))?.partnerId, LEGACY_PARTNER_ID);
+      // A key made after the upgrade names its partner and does not join the legacy data.
+      const fresh = newPlatformKey({ name: "new", scope: "runtime", now, partnerId: PARTNER_B });
+      await keys.insert(fresh.key);
+      assert.equal((await keys.find(fresh.key.keyId))?.partnerId, PARTNER_B);
+      assert.ok(await conversations.get(stored!.partnerId, "old-1"), "legacy key reads old row");
+      assert.equal(await conversations.get(PARTNER_B, "old-1"), null, "a new partner does not");
+    });
+  },
+);
+
+test(
+  "database mode: move-legacy migrates ownership without exhausting its single connection",
+  { skip, timeout: 30_000 },
+  async () => {
+    await withSchema(async (pool, url) => {
+      const keys = new PostgresPlatformKeyStore(pool);
+      const conversations = new PostgresPublicConversationStore(pool);
+      const now = new Date().toISOString();
+      const legacy = newPlatformKey({
+        name: "legacy",
+        scope: "runtime",
+        now,
+        partnerId: LEGACY_PARTNER_ID,
+      });
+      const other = newPlatformKey({
+        name: "other",
+        scope: "runtime",
+        now,
+        partnerId: PARTNER_B,
+      });
+      await keys.insert(legacy.key);
+      await keys.insert(other.key);
+      await conversations.create({
+        id: "legacy-move",
+        conversationId: randomUUID(),
+        partnerId: LEGACY_PARTNER_ID,
+        customerId: CUSTOMER_A,
+        channel: "web",
+        status: "open",
+        assigneeType: "agent",
+        assigneeId: null,
+        metadata: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const script = fileURLToPath(new URL("../scripts/platform-key.ts", import.meta.url));
+      await promisify(execFile)(
+        process.execPath,
+        ["--import", "tsx", script, "move-legacy", "--partner=partner-a"],
+        { env: { ...process.env, EUNOMIA_DATABASE_URL: url }, timeout: 15_000 },
+      );
+      assert.equal((await keys.find(legacy.key.keyId))?.partnerId, PARTNER_A);
+      assert.equal((await keys.find(other.key.keyId))?.partnerId, PARTNER_B);
+      assert.ok(await conversations.get(PARTNER_A, "legacy-move"));
+      assert.equal(await conversations.get(LEGACY_PARTNER_ID, "legacy-move"), null);
+    });
+  },
+);
+
+/**
+ * A database of its own (the "API server running" lock is per database, so servers
+ * of other tests running at the same time must not be seen by these), dropped after.
+ */
+async function withDatabase(run: (pool: pg.Pool, url: string) => Promise<void>): Promise<void> {
+  const name = `partner_lock_test_${randomUUID().replaceAll("-", "")}`;
+  const admin = new pg.Pool({ connectionString: databaseUrl });
+  const url = new URL(databaseUrl ?? "");
+  url.pathname = `/${name}`;
+  const saved = process.env.EUNOMIA_DATABASE_URL;
+  await admin.query(`create database ${name}`);
+  const pool = new pg.Pool({ connectionString: url.toString() });
+  pool.on("error", () => undefined); // dropped with its sessions still open
+  try {
+    process.env.EUNOMIA_DATABASE_URL = url.toString();
+    await run(pool, url.toString());
+  } finally {
+    if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+    else process.env.EUNOMIA_DATABASE_URL = saved;
+    await pool.end();
+    await admin.query(`drop database if exists ${name} with (force)`);
+    await admin.end();
+  }
+}
+
+/** Runs `platform-key move-legacy` as its own process, as an operator would. */
+const runMoveLegacy = (url: string, env: Record<string, string> = {}) =>
+  promisify(execFile)(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      fileURLToPath(new URL("../scripts/platform-key.ts", import.meta.url)),
+      "move-legacy",
+      "--partner=partner-a",
+    ],
+    { env: { ...process.env, EUNOMIA_DATABASE_URL: url, ...env }, timeout: 30_000 },
+  ).then(
+    (done) => ({ code: 0, out: done.stdout + done.stderr }),
+    (error: { code?: number; stdout?: string; stderr?: string }) => ({
+      code: error.code ?? 1,
+      out: `${error.stdout ?? ""}${error.stderr ?? ""}`,
+    }),
+  );
+
+/** One legacy key and one legacy conversation, for the move-legacy tests. */
+async function seedLegacy(pool: pg.Pool, id: string) {
+  const keys = new PostgresPlatformKeyStore(pool);
+  const conversations = new PostgresPublicConversationStore(pool);
+  const now = new Date().toISOString();
+  const legacy = newPlatformKey({ name: id, scope: "runtime", now, partnerId: LEGACY_PARTNER_ID });
+  await keys.insert(legacy.key);
+  await conversations.create({
+    id,
+    conversationId: randomUUID(),
+    partnerId: LEGACY_PARTNER_ID,
+    customerId: CUSTOMER_A,
+    channel: "web",
+    status: "open",
+    assigneeType: "agent",
+    assigneeId: null,
+    metadata: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return { keys, conversations, keyId: legacy.key.keyId };
+}
+
+test(
+  "database mode: move-legacy refuses while an API server runs, even an idle one, then moves",
+  { skip, timeout: 90_000 },
+  async () => {
+    await withDatabase(async (pool, url) => {
+      const { keys, conversations, keyId } = await seedLegacy(pool, "legacy-gate");
+      await withTempDir("eunomia-move-legacy-", async (dir) => {
+        const app = buildApp({ logger: false, ...noFiles, approvalStorePath: join(dir, "a.json") });
+        try {
+          await app.ready(); // the server takes its "running" lock here
+          // Idle: longer than the pool's idle timeout (10 s), the case a connection count missed.
+          await new Promise((resolve) => setTimeout(resolve, 11_000));
+          const refused = await runMoveLegacy(url);
+          assert.equal(refused.code, 2, refused.out);
+          assert.match(refused.out, /Stop every Eunomia API server first/);
+          assert.equal((await keys.find(keyId))?.partnerId, LEGACY_PARTNER_ID);
+          assert.ok(await conversations.get(LEGACY_PARTNER_ID, "legacy-gate"), "nothing moved");
+        } finally {
+          await app.close();
+        }
+      });
+      // The server has closed (its lock is gone): now it moves and says it checked.
+      const moved = await runMoveLegacy(url);
+      assert.equal(moved.code, 0, moved.out);
+      assert.match(moved.out, /Moved 1 key\(s\) and 1 conversation\(s\) .*0 legacy rows left/);
+      assert.equal((await keys.find(keyId))?.partnerId, PARTNER_A);
+      assert.ok(await conversations.get(PARTNER_A, "legacy-gate"));
+    });
+  },
+);
+
+test(
+  "database mode: move-legacy gives a plain message and exit 2 when the tables stay busy",
+  { skip, timeout: 60_000 },
+  async () => {
+    await withDatabase(async (pool, url) => {
+      const { keys, keyId } = await seedLegacy(pool, "legacy-busy");
+      // Another program is in the middle of a transaction that has read the conversations.
+      const busy = await pool.connect();
+      try {
+        await busy.query("begin");
+        await busy.query("select * from public_conversations");
+        const result = await runMoveLegacy(url, { EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS: "500" });
+        assert.equal(result.code, 2, result.out);
+        assert.match(result.out, /Could not get the tables within 0\.5 seconds/);
+        assert.ok(!result.out.includes("    at "), "no stack trace is shown");
+        assert.equal((await keys.find(keyId))?.partnerId, LEGACY_PARTNER_ID, "nothing changed");
+      } finally {
+        await busy.query("rollback");
+        busy.release();
+      }
+    });
+  },
+);
+
+const PRESENCE_LOCK_NUMBER = 4_242_008;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Polls until `check` is true, up to `ms`; fails with `what` otherwise. */
+async function eventually(check: () => Promise<boolean>, what: string, ms = 15_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return;
+    await sleep(100);
+  }
+  assert.fail(`never happened: ${what}`);
+}
+/** Session ids (pids) holding the "API server running" lock. */
+const lockHolders = async (pool: pg.Pool) =>
+  (
+    await pool.query<{ pid: number }>(
+      "select pid from pg_locks where locktype = 'advisory' and objid = $1 and mode = 'ShareLock' and granted",
+      [PRESENCE_LOCK_NUMBER],
+    )
+  ).rows.map((row) => row.pid);
+
+test(
+  "database mode: a server that loses its lock answers 503 and not ready until it retakes it",
+  { skip, timeout: 90_000 },
+  async () => {
+    await withDatabase(async (pool, url) => {
+      await withTempDir("eunomia-lock-lost-", async (dir) => {
+        const app = buildApp({ logger: false, ...noFiles, approvalStorePath: join(dir, "a.json") });
+        const publicStatus = async () =>
+          (await app.inject({ method: "GET", url: "/public/v1/conversations/x" })).statusCode;
+        try {
+          await app.ready();
+          const mine = await lockHolders(pool);
+          assert.equal(mine.length, 1, "the server holds the lock once it is ready");
+          assert.equal(await publicStatus(), 401, "served (no key given, so not signed in)");
+          assert.equal((await runMoveLegacy(url)).code, 2, "refused while the lock is held");
+          // The lock session ends, as in a network blip or a database restart.
+          await pool.query("select pg_terminate_backend($1)", [mine[0]]);
+          await eventually(
+            async () => (await publicStatus()) === 503,
+            "503 while the lock is lost",
+          );
+          const body = (
+            await app.inject({ method: "GET", url: "/public/v1/conversations/x" })
+          ).json();
+          assert.equal(body.code, "unavailable");
+          assert.equal((await app.inject({ method: "GET", url: "/ready" })).statusCode, 503);
+          // The server retakes it by itself, and is served and seen again.
+          await eventually(async () => (await publicStatus()) === 401, "served again");
+          assert.equal((await lockHolders(pool)).length, 1);
+          await eventually(
+            async () => (await app.inject({ method: "GET", url: "/ready" })).statusCode === 200,
+            "ready again",
+          );
+          assert.equal((await runMoveLegacy(url)).code, 2, "refused again once retaken");
+        } finally {
+          await app.close();
+        }
+      });
+    });
+  },
+);
+
+test(
+  "database mode: a server that starts while a move holds the lock is paused, then served",
+  { skip, timeout: 60_000 },
+  async () => {
+    await withDatabase(async (pool, url) => {
+      // What move-legacy holds while it works: the lock, exclusively.
+      const mover = new pg.Client({ connectionString: url });
+      await mover.connect();
+      await mover.query("select pg_advisory_lock($1)", [PRESENCE_LOCK_NUMBER]);
+      await withTempDir("eunomia-lock-wait-", async (dir) => {
+        const app = buildApp({ logger: false, ...noFiles, approvalStorePath: join(dir, "a.json") });
+        try {
+          await app.ready(); // starts at once, without the lock
+          const status = async () =>
+            (await app.inject({ method: "GET", url: "/public/v1/conversations/x" })).statusCode;
+          assert.equal(await status(), 503);
+          await mover.end(); // the move is over: the lock is free
+          await eventually(async () => (await status()) === 401, "served after the move");
+        } finally {
+          await app.close();
+        }
+      });
+    });
+  },
+);
+
+test(
+  "database mode: a server started while the database is unreachable takes the lock once it is back",
+  { skip, timeout: 60_000 },
+  async () => {
+    await withDatabase(async (pool, url) => {
+      // A forwarder in front of the database that is not listening yet.
+      const free = createServer();
+      await new Promise<void>((resolve) => free.listen(0, "127.0.0.1", resolve));
+      const port = (free.address() as { port: number }).port;
+      await new Promise((resolve) => free.close(resolve));
+      const proxied = new URL(url);
+      proxied.hostname = "127.0.0.1";
+      proxied.port = String(port);
+      const real = new URL(url);
+      let forwarder: Server | null = null;
+      const saved = process.env.EUNOMIA_DATABASE_URL;
+      process.env.EUNOMIA_DATABASE_URL = proxied.toString();
+      await withTempDir("eunomia-lock-late-", async (dir) => {
+        const app = buildApp({ logger: false, ...noFiles, approvalStorePath: join(dir, "a.json") });
+        try {
+          await app.ready(); // the database is not there: the server still starts
+          assert.equal((await app.inject({ method: "GET", url: "/ready" })).statusCode, 503);
+          assert.equal(
+            (await app.inject({ method: "GET", url: "/public/v1/conversations/x" })).statusCode,
+            503,
+          );
+          forwarder = createServer((client) => {
+            const upstream = connect(Number(real.port), real.hostname);
+            client.on("error", () => upstream.destroy());
+            upstream.on("error", () => client.destroy());
+            client.pipe(upstream).pipe(client);
+          });
+          await new Promise<void>((resolve) => forwarder!.listen(port, "127.0.0.1", resolve));
+          await eventually(async () => (await lockHolders(pool)).length === 1, "lock taken");
+          await eventually(
+            async () =>
+              (await app.inject({ method: "GET", url: "/public/v1/conversations/x" }))
+                .statusCode === 401,
+            "served once the database is back",
+          );
+          assert.equal((await runMoveLegacy(url)).code, 2, "move-legacy now sees the server");
+        } finally {
+          await app.close();
+          forwarder?.close();
+          if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+          else process.env.EUNOMIA_DATABASE_URL = saved;
+        }
+      });
+    });
+  },
+);
+
+test(
+  "database mode: move-legacy refuses a lock wait of 0 or a fraction instead of waiting for ever",
+  { skip, timeout: 30_000 },
+  async () => {
+    for (const bad of ["0", "0.4", "-1", "abc"]) {
+      const result = await runMoveLegacy(databaseUrl ?? "", {
+        EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS: bad,
+      });
+      assert.equal(result.code, 2, `${bad}: ${result.out}`);
+      assert.match(result.out, /whole number of milliseconds, 1 or more/);
+    }
+  },
+);
+
+test(
+  "database mode: a lock connection cut silently (as a firewall does) is noticed within seconds and retaken",
+  { skip, timeout: 90_000 },
+  async () => {
+    await withDatabase(async (pool, url) => {
+      const real = new URL(url);
+      const upstreams = new Set<ReturnType<typeof connect>>();
+      const downstreams = new Set<import("node:net").Socket>();
+      let silent = false;
+      // Forwards to the database; "cut" ends only the database side and leaves the
+      // server's side open and quiet, which no error ever reports.
+      const forwarder = createServer((client) => {
+        downstreams.add(client);
+        client.on("error", () => undefined);
+        if (silent) return; // accepted and ignored
+        const upstream = connect(Number(real.port), real.hostname);
+        upstreams.add(upstream);
+        upstream.on("error", () => undefined);
+        client.pipe(upstream);
+        upstream.on("data", (chunk) => {
+          if (!silent) client.write(chunk);
+        });
+      });
+      await new Promise<void>((resolve) => forwarder.listen(0, "127.0.0.1", resolve));
+      const proxied = new URL(url);
+      proxied.hostname = "127.0.0.1";
+      proxied.port = String((forwarder.address() as { port: number }).port);
+      const saved = process.env.EUNOMIA_DATABASE_URL;
+      process.env.EUNOMIA_DATABASE_URL = proxied.toString();
+      await withTempDir("eunomia-lock-silent-", async (dir) => {
+        const app = buildApp({ logger: false, ...noFiles, approvalStorePath: join(dir, "a.json") });
+        const status = async () =>
+          (await app.inject({ method: "GET", url: "/public/v1/conversations/x" })).statusCode;
+        try {
+          await app.ready();
+          assert.equal(await status(), 401);
+          assert.equal((await lockHolders(pool)).length, 1);
+          silent = true;
+          for (const upstream of upstreams) upstream.destroy(); // the database side goes
+          await eventually(async () => (await lockHolders(pool)).length === 0, "database freed it");
+          // Nothing was reported to the server; it must find out by itself, in seconds.
+          await eventually(async () => (await status()) === 503, "paused", 12_000);
+          assert.equal((await app.inject({ method: "GET", url: "/ready" })).statusCode, 503);
+          silent = false; // the path works again
+          for (const client of downstreams) client.destroy();
+          await eventually(async () => (await lockHolders(pool)).length === 1, "lock retaken");
+          await eventually(async () => (await status()) === 401, "served again");
+          assert.equal((await runMoveLegacy(url)).code, 2, "move-legacy sees it again");
+        } finally {
+          await app.close();
+          forwarder.close();
+          for (const socket of [...upstreams, ...downstreams]) socket.destroy();
+          if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+          else process.env.EUNOMIA_DATABASE_URL = saved;
+        }
+      });
+    });
+  },
+);

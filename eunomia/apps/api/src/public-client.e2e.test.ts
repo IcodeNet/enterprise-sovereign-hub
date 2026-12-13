@@ -25,6 +25,7 @@ test("a partner's server runs a short flow through the client", async () => {
     const { key, secret } = newPlatformKey({
       name: "client-e2e",
       scope: "runtime",
+      partnerId: "client-e2e-partner",
       now: new Date().toISOString(),
     });
     await keys.insert(key);

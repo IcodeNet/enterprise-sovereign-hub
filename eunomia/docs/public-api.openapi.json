@@ -3,7 +3,7 @@
   "info": {
     "title": "Agent public API",
     "version": "1.0.0",
-    "description": "See docs/public-api.md. New fields may appear at any time; ignore what you do not know."
+    "description": "See docs/public-api.md. New fields may appear at any time; ignore what you do not know. Every platform key belongs to one partner, and a conversation can be reached only by keys of the partner that started it: any other partner's conversation answers 404 not_found, the same as an id never used, and starting a conversation under an id another partner already uses answers 409 already_exists. Until issue #49 an installation should serve one partner only: customer ids are shared by all partners."
   },
   "components": {
     "securitySchemes": {

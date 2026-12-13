@@ -177,6 +177,7 @@ async function withPartner(
 ): Promise<void> {
   const keys = new MemoryPlatformKeyStore();
   const { key, secret } = newPlatformKey({
+    partnerId: "test-partner",
     name: "testsavings-app",
     scope: "runtime",
     now: new Date().toISOString(),

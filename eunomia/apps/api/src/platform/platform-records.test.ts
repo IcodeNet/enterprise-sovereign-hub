@@ -37,6 +37,7 @@ async function withServer(run: (app: App, secret: string) => Promise<void>) {
   await withTempDir("eunomia-platform-records-", async (dir) => {
     const keys = new MemoryPlatformKeyStore();
     const { key, secret } = newPlatformKey({
+      partnerId: "test-partner",
       name: "brookfield-web",
       scope: "runtime",
       now: new Date().toISOString(),

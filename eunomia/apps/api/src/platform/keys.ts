@@ -4,15 +4,59 @@
  * only its SHA-256 hash is stored, because a slow password hash adds nothing
  * to a secret that cannot be guessed. A key belongs to the instance it was
  * made on: each client has its own.
+ *
+ * A key also belongs to one partner: the organisation whose server holds it
+ * (docs/public-api.md, "Partner isolation"). Every conversation made with a
+ * key is recorded under that partner, and only keys of the same partner can
+ * reach it. Several keys of one partner (a rotation, or a test key beside
+ * a live one) share its conversations.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
+/**
+ * A partner id as typed on the command line: trimmed, lower case, 1 to 64
+ * letters, digits or hyphens (a short, plain name that is safe in logs and
+ * commands; nothing else is allowed). "legacy" is the one name kept for old data and is
+ * refused unless the caller says so on purpose. Returns the id, or the reason
+ * in plain words.
+ */
+export function parsePartnerId(
+  raw: string,
+  options: { allowLegacy?: boolean } = {},
+): { ok: true; partnerId: string } | { ok: false; reason: string } {
+  const partnerId = raw.trim().toLowerCase();
+  if (!/^[a-z0-9-]{1,64}$/.test(partnerId)) {
+    return {
+      ok: false,
+      reason:
+        "The partner id must be 1 to 64 letters, digits or hyphens, for example brookfield-council.",
+    };
+  }
+  if (partnerId === LEGACY_PARTNER_ID && options.allowLegacy !== true) {
+    return {
+      ok: false,
+      reason: `"${LEGACY_PARTNER_ID}" is the name for keys and conversations made before partners existed. Pick the partner's own id, or add --join-legacy to make a key that joins the old data on purpose.`,
+    };
+  }
+  return { ok: true, partnerId };
+}
+
 export type KeyScope = "runtime" | "config";
+
+/**
+ * The partner of every key, and every conversation, made before partners
+ * existed. Those all served the one partner the installation had then, so they
+ * keep reaching each other and behave as before; a key made for a new partner
+ * cannot reach them.
+ */
+export const LEGACY_PARTNER_ID = "legacy";
 
 export interface PlatformKey {
   keyId: string;
   name: string;
   scope: KeyScope;
+  /** The partner this key acts for; see LEGACY_PARTNER_ID for keys made before partners existed. */
+  partnerId: string;
   secretHash: string;
   createdAt: string;
   expiresAt: string | null;
@@ -39,6 +83,8 @@ export function newPlatformKey(input: {
   scope: KeyScope;
   now: string;
   expiresAt?: string | null;
+  /** Required: a new key always names its partner (never silently "legacy"). */
+  partnerId: string;
 }): { key: PlatformKey; secret: string } {
   const secret = `eu_pk_${randomBytes(32).toString("base64url")}`;
   return {
@@ -47,6 +93,7 @@ export function newPlatformKey(input: {
       keyId: randomUUID(),
       name: input.name,
       scope: input.scope,
+      partnerId: input.partnerId,
       secretHash: hashSecret(secret),
       createdAt: input.now,
       expiresAt: input.expiresAt ?? null,
@@ -71,6 +118,7 @@ export async function rotateKey(
   const next = newPlatformKey({
     name: old.name,
     scope: old.scope,
+    partnerId: old.partnerId,
     now: options.now.toISOString(),
     expiresAt: old.expiresAt,
   });

@@ -18,6 +18,7 @@ type Inject = Awaited<ReturnType<typeof makeHarness>>;
 async function makeHarness(dir: string, overrides: Record<string, unknown> = {}) {
   const keys = new MemoryPlatformKeyStore();
   const { key, secret } = newPlatformKey({
+    partnerId: "test-partner",
     name: "brookfield-web",
     scope: "runtime",
     now: new Date().toISOString(),

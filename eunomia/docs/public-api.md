@@ -48,6 +48,80 @@ key working for an overlap, 24 hours by default). It belongs to the
 instance it was made on: no installation column, because each client has its
 own instance.
 
+### Partner isolation
+
+A key also belongs to one _partner_: the organisation whose server holds it.
+Create it with `platform-key create --name=<who> --partner=<partner id>`; a
+rotation keeps the partner. Every conversation is recorded under the partner of
+the key that started it, and every read or change by conversation id
+(`GET /conversations/:id`, `PUT .../assignee`, `PUT .../finish`,
+`POST .../messages`) is limited to that partner's conversations. Another
+partner's conversation answers `404 not_found`, the same as an id nobody used,
+so a key cannot tell that someone else's conversation exists. Keys of the same
+partner share its conversations (a rotation's old and new key, or a test key
+beside a live one). Starting a conversation under an id another partner already
+uses is refused with `409`, which does reveal that the id is taken but nothing
+else about it.
+
+Keys and conversations made before partners existed all belong to the partner
+`legacy`, the one partner those installations served. They keep working as
+before, and keys made for any other partner cannot reach them. The database
+migration (`alter table ... add column if not exists partner_id ... default
+'legacy'`) does this on start-up, so nothing needs backfilling.
+
+**Limits until two follow-up issues are done. Serve one partner per
+installation until then.**
+
+- Issue #49 (customer ids are one namespace shared by all partners): partner B
+  can start its own conversation naming partner A's `customer_id` and send
+  messages, and the turn runs as A's customer (A's goal, records and rate
+  limit). Conversation ids are isolated; customer ids are not.
+- Issue #47, "Scope partner write requests to the partner's key": a write
+  (`/writes/:id`) is found by its id and the `customer_id` the partner names, not
+  by partner. Its id is a random UUID, but a partner naming another partner's
+  customer id and write id would reach it.
+
+**Moving existing data off `legacy`.** When the first real partner is named, run
+once `pnpm --filter @eunomia/api platform-key move-legacy --partner=<partner id>`.
+It gives every key and conversation made before partners existed to that partner
+in one transaction. **Stop every API server first.** Each API server keeps one
+database connection open for as long as it runs and holds a lock on it (a
+PostgreSQL advisory lock, number 4242008, shared by all servers). The command
+asks for that lock exclusively before it does anything else; if any server holds
+it, even one that has served nothing for hours, it changes nothing, says "Stop
+every Eunomia API server first" and exits with code 2. It does not see a server
+running a version from before this check, because that one holds no lock: stop
+those by hand. It then locks both tables, waiting at most 15 seconds per lock
+(`EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS` changes this: a whole number of milliseconds, 1 or more); if another program keeps
+them busy it says so, changes nothing and exits with code 2. After the move it
+checks that no `legacy` row is left and prints the counts. Start the servers
+again afterwards. `EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS` must be a whole number of milliseconds, 1 or more (anything else is refused with exit code 2; 0 would mean waiting for ever). The SQL it runs is
+`update platform_keys set partner_id = '<id>' where partner_id = 'legacy'` and
+the same for `public_conversations`. New keys are made with
+`platform-key create --name=<who> --partner=<id>` (`--partner <id>` also works);
+the id is trimmed, lower-cased, 1 to 64 letters, digits or hyphens. `legacy` is
+refused unless `--join-legacy` is added, to make a key that joins the old data
+on purpose.
+
+**If a server loses its lock.** If the server's lock connection is cut (a network
+fault, a database restart) or the database was unreachable at start-up, the
+server keeps trying again (after 0.5 s, then twice as long each time, up to 30 s)
+and logs each loss and regain. While it does not hold the lock, every
+`/public/v1` request answers `503 unavailable` ("Try again shortly", retryable,
+with `retry-after`) and `/ready` answers 503 with a `serverLock` reason. A
+connection that a firewall or load balancer cut without telling anyone is found
+by a check every 5 seconds that must be answered within 2 seconds (the lock
+must still be held), so the server pauses within about 7 seconds of the cut, not
+at once. A request already past the check when the lock drops finishes normally,
+which is why you must still stop every server before `move-legacy`. A server that starts
+while a move is running waits the same way and serves as soon as the move ends.
+Connect the API servers and the key tool to PostgreSQL directly: a connection
+pooler in transaction mode (PgBouncer, for example) breaks session locks.
+
+**Upgrading.** Restart every API server together; do not do a rolling deploy.
+A server still on the old version ignores the partner column and would let one
+partner's key reach another's conversation until it is replaced.
+
 The platform vouches for `customer_id`. That is the trade-off of this shape: a
 leaked key can act as any of that platform's customers, which is why keys
 expire, rotate and have their own request limit.
@@ -164,7 +238,7 @@ updated as each lands.
 | # | Piece | State |
 | --- | --- | --- |
 | 1 | One shared way to run a customer turn | Done: `routes/turn-runner.ts`; the inbound channel gained the out-of-area rule and the installation's own FAQ |
-| 2 | Platform keys | Done: `src/platform/`; `pnpm --filter @eunomia/api platform-key create\|list\|rotate\|revoke` |
+| 2 | Platform keys | Done: `src/platform/`; `pnpm --filter @eunomia/api platform-key create\|list\|rotate\|revoke\|move-legacy` |
 | 3 | Conversations | Done: `routes/public-api.ts`, memory and Postgres stores |
 | 4 | Messages and receipts | Done: exactly one of eight concurrent copies starts (real Postgres) |
 | 5 | Passing to a person | Done: the platform's own team is the destination; the reply carries the hand-off |
