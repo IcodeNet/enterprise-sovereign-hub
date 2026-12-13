@@ -3,7 +3,7 @@
  * - Ollama and Langfuse are reachable (probed at no cost, as /ready does);
  *   not configured passes with a note, configured but unreachable fails.
  * - Config drift: a fingerprint of what shapes results (prompt versions, data
- *   version, classifier settings) is compared with the last accepted one, kept
+ *   version, reply-check version, classifier settings) is compared with the last accepted one, kept
  *   in git. A change fails the preflight, naming what changed, until it is
  *   accepted on purpose (EUNOMIA_ACCEPT_CONFIG_DRIFT=1), so a run is never
  *   silently compared with one made under different settings (roadmap 8).
@@ -52,6 +52,8 @@ export function configFingerprint(env: NodeJS.ProcessEnv): Record<string, string
     composePrompt: versions.composePrompt,
     classifyPrompt: versions.classifyPrompt,
     data: versions.data,
+    // The reply checks' version (E05): a changed check can change a score.
+    verifierSet: versions.verifierSet,
     primaryClassifier: env.EUNOMIA_PRIMARY_CLASSIFIER ?? "(default)",
     classifierMinConfidence: env.EUNOMIA_CLASSIFIER_MIN_CONFIDENCE ?? "(default)",
     ollamaModels: env.EUNOMIA_OLLAMA_MODELS ?? "(default)",

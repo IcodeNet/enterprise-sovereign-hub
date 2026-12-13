@@ -66,9 +66,23 @@ export const byIdBytes = (a: string, b: string) => Buffer.compare(Buffer.from(a)
 /**
  * A customer id as the key tool prints it: in double quotes, JSON-style, so
  * spaces at its ends show (`" x "` is not `"x"`) and nothing in it can pass
- * for the rest of the line (issue #61).
+ * for the rest of the line (issue #61). Every character outside printable
+ * ASCII (space to `~`) is written as a `\uXXXX` escape (issue #67), so two
+ * ids that look the same on screen print differently: a non-breaking space
+ * (U+00A0) prints as `\u00a0`, a zero-width space (U+200B) as `\u200b`, a
+ * right-to-left override (U+202E, which would reverse the text after it) as
+ * `\u202e`. Accented letters are escaped too (U+00E9, e with an acute
+ * accent, prints as `\u00e9`): the same letter can also be written as `e`
+ * plus a combining accent (`e\u0301`), which looks identical but is a
+ * different id. A character beyond U+FFFF (an emoji, say) is written as its
+ * two UTF-16 halves (`\ud83d\ude00`), as JSON does, so the printed id is
+ * still valid JSON and `JSON.parse` gives back the id.
  */
-export const quoteCustomerId = (customerId: string) => JSON.stringify(customerId);
+export const quoteCustomerId = (customerId: string) =>
+  JSON.stringify(customerId).replace(
+    /[^\x20-\x7e]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
 
 /**
  * What `platform-key list-customers --partner=<id>` prints (issue #61): one

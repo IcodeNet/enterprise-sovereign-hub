@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { VERIFIER_SET_VERSION } from "@eunomia/api/verify/verifier-set.js";
 import { configDriftCheck, configFingerprint, dependencyChecks } from "./preflight-environment.js";
 
 const answer = (status: number) =>
@@ -20,6 +21,10 @@ test("dependencies: unset passes with a note, reachable passes, configured but d
   const langfuse = down.find((c) => c.name === "langfuse-reachable");
   assert.equal(langfuse?.passed, false);
   assert.match(langfuse?.detail ?? "", /answered 503/);
+});
+
+test("the config fingerprint records the reply checks' version", () => {
+  assert.equal(configFingerprint({}).verifierSet, VERIFIER_SET_VERSION);
 });
 
 test("config drift fails, naming what changed, until accepted on purpose", async () => {

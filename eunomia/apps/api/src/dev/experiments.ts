@@ -11,14 +11,16 @@
  * only; runs over real customers' turns belong in the database (11a).
  *
  * Every run records the versions it ran on (prompt fingerprints, data
- * version, release). Two runs whose versions differ are still shown side by
- * side, with each difference named, so a change is never mistaken for one
- * caused by something else (the rule of run-comparability in the evals).
+ * version, reply-check version, release). Two runs whose versions differ are
+ * still shown side by side, with each difference named, so a change is never
+ * mistaken for one caused by something else (the rule of run-comparability
+ * in the evals). A version an older run did not record yet (verifierSet,
+ * before 13 December 2026) is named as unknown, not as a difference.
  */
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SerialQueue } from "../shared/serial-queue.js";
-import type { TurnVersions } from "../trace/versions.js";
+import { VERSIONS_ADDED_LATER, type RecordedVersions } from "../trace/versions.js";
 import type { Split } from "../scoring/registry.js";
 import type { TurnScore } from "../scoring/scored-sets.js";
 import { CLIENTS_DIR, type TurnSeen } from "./labels.js";
@@ -49,7 +51,8 @@ export interface Run {
   runId: string;
   experimentId: string;
   startedAt: string;
-  versions: TurnVersions;
+  /** Runs saved before 13 December 2026 lack verifierSet. */
+  versions: RecordedVersions;
   /** The commit it played on, and whether the checkout had uncommitted changes; absent on older runs. */
   code?: { commit: string | null; uncommitted: boolean | null };
   /** The run this one plays again, when it was started with "Run again". */
@@ -165,11 +168,41 @@ export function experimentId(name: string, createdAt: string): string {
   return `${createdAt.slice(0, 10)}-${slug || "experiment"}`;
 }
 
-/** The versions two runs differ in, named, e.g. ["classifyPrompt: a1b2 -> c3d4"]. */
-export function versionDifferences(a: TurnVersions, b: TurnVersions): string[] {
-  return (Object.keys(a) as Array<keyof TurnVersions>)
-    .filter((key) => a[key] !== b[key])
-    .map((key) => `${key}: ${a[key]} -> ${b[key]}`);
+const isAddedLater = (key: string) => (VERSIONS_ADDED_LATER as readonly string[]).includes(key);
+const recorded = (versions: RecordedVersions, key: string) =>
+  (versions as unknown as Record<string, string | undefined>)[key];
+
+/**
+ * The versions two runs differ in, named, e.g. ["classifyPrompt: a1b2 -> c3d4"].
+ * A version added later (VERSIONS_ADDED_LATER) that one run did not record is
+ * not a difference: see unknownVersions.
+ */
+export function versionDifferences(a: RecordedVersions, b: RecordedVersions): string[] {
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  return keys
+    .filter((key) => {
+      const before = recorded(a, key);
+      const after = recorded(b, key);
+      if (isAddedLater(key) && (before === undefined || after === undefined)) return false;
+      return before !== after;
+    })
+    .map((key) => `${key}: ${recorded(a, key)} -> ${recorded(b, key)}`);
+}
+
+/**
+ * The versions added later that one or both runs did not record, named, e.g.
+ * ["verifierSet: not recorded on the earlier run"]. They are unknown: the
+ * runs may or may not have used the same version, so they are shown, but they
+ * do not make the runs incomparable.
+ */
+export function unknownVersions(a: RecordedVersions, b: RecordedVersions): string[] {
+  return VERSIONS_ADDED_LATER.flatMap((key) => {
+    const before = recorded(a, key) === undefined;
+    const after = recorded(b, key) === undefined;
+    if (!before && !after) return [];
+    const where = before && after ? "either run" : before ? "the earlier run" : "the later run";
+    return [`${key}: not recorded on ${where}`];
+  });
 }
 
 export interface TurnComparison {
@@ -201,9 +234,12 @@ export function compareRuns(
 ): {
   comparable: boolean;
   differences: string[];
+  /** Versions one run did not record (saved before they were added): shown, never a difference. */
+  unknown: string[];
   turns: TurnComparison[];
 } {
   const differences = versionDifferences(before.versions, after.versions);
+  const unknown = unknownVersions(before.versions, after.versions);
   const earlier = new Map(before.turns.map((turn) => [turnKey(turn), turn]));
   const later = new Map(after.turns.map((turn) => [turnKey(turn), turn]));
   const keys = [...new Set([...earlier.keys(), ...later.keys()])];
@@ -226,7 +262,7 @@ export function compareRuns(
       changed,
     };
   });
-  return { comparable: differences.length === 0, differences, turns };
+  return { comparable: differences.length === 0, differences, unknown, turns };
 }
 
 export class ExperimentFileStore {

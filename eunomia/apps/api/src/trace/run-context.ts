@@ -8,7 +8,7 @@
  * about the same answer.
  */
 import { execFileSync } from "node:child_process";
-import { turnVersions, type TurnVersions } from "./versions.js";
+import { turnVersions, type RecordedVersions } from "./versions.js";
 
 export interface TurnContext {
   /** "online" only when a live model wrote the served reply; a fallback is "offline" with its reason. */
@@ -17,7 +17,8 @@ export interface TurnContext {
   fallbackReason: string | null;
   /** The classifier that routed the turn ("rule", a model id, "rule+follow-up"). */
   classifier: string;
-  versions: TurnVersions;
+  /** turnVersions() when the turn ran; a turn stored before 13 December 2026 lacks verifierSet. */
+  versions: RecordedVersions;
   /** The code that ran: the git commit, when it can be read; null otherwise. */
   commit: string | null;
   installation: string;

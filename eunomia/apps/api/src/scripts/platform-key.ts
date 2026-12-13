@@ -23,7 +23,9 @@
  * on, also for that customer's conversations already started, which then
  * read as missing to the partner. list-customers shows the partner's list,
  * marking customers other partners are granted too. Customer ids are printed
- * in double quotes, JSON-style, so spaces at their ends show (issue #61).
+ * in double quotes, JSON-style, so spaces at their ends show (issue #61),
+ * and every character outside printable ASCII as a \uXXXX escape, so an
+ * invisible or look-alike character shows too (issue #67).
  * --customer is the platform's own customer id, exactly as its server sends
  * it in customer_id: used as given, not trimmed, case kept, 1 to 128
  * characters, no NUL. These three accept the partner "legacy" (an

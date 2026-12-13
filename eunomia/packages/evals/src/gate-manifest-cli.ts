@@ -56,7 +56,7 @@ const DATA_FILES = [
   {
     path: "packages/evals/data/eval-config-fingerprint.json",
     reason:
-      "the accepted configuration (prompt versions, data version, classifier settings: the classifier decides what kind of question a message is); the preflight check (run before any case) fails if the running configuration differs",
+      "the accepted configuration (prompt versions, data version, the reply checks' version, classifier settings: the classifier decides what kind of question a message is); the preflight check (run before any case) fails if the running configuration differs",
   },
   {
     path: "clients/eunomia/instance.json",
@@ -169,6 +169,7 @@ export function buildManifestSpec(): GateManifestSpec {
         composePrompt: versions.composePrompt,
         classifyPrompt: versions.classifyPrompt,
         data: versions.data,
+        verifierSet: versions.verifierSet,
         configFingerprint: configFingerprint(empty),
       },
       settings: {
