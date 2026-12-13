@@ -48,9 +48,11 @@ test("GAP (inventory PR 1): a tool called directly runs without any authority ch
   /**
    * The authority check (intent -> tool) is made by the agent before it
    * calls a tool (agent/eunomia-agent.ts). The tool itself does not check:
-   * any code that imports it can run it. Today two callers do so on purpose
-   * (the readiness probe in server.ts and the approved-plan executor in
-   * approval/executors.ts). A single gateway would make the check
+   * any code that imports it can run it. Today four callers do so on purpose:
+   * the readiness probe (server.ts), the approved-plan executor
+   * (approval/executors.ts), the write cards (writes/kinds.ts) and the
+   * evaluation gate's preflight check (packages/evals/src/preflight-probe.ts).
+   * A single gateway would make the check
    * impossible to skip; until then, this pins that it can be skipped.
    */
   const plan = await getPortfolioOptimisation.execute(
