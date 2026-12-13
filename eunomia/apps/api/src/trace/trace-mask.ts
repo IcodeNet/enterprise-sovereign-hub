@@ -69,7 +69,12 @@ export function isCredentialKey(key: string): boolean {
   return CREDENTIAL_ENDINGS.some((ending) => normalised.endsWith(ending));
 }
 
-function isMaskedKey(key: string): boolean {
+/**
+ * The trace mask's name rule: true when a field with this name is replaced
+ * whole (a personal-data field or a credential). The API logger runs the
+ * same rule (log-redaction.ts), so a log line hides what a trace hides.
+ */
+export function isMaskedKey(key: string): boolean {
   return PERSONAL_FIELDS.has(normaliseKey(key)) || isCredentialKey(key);
 }
 
