@@ -19,6 +19,8 @@
     "eval:run": "pnpm --filter @eunomia/evals eval",
     "eval:preflight": "pnpm --filter @eunomia/evals preflight",
     "eval:gate": "pnpm --filter @eunomia/evals gate",
+    "eval:manifest": "pnpm --filter @eunomia/evals manifest",
+    "eval:reproduce": "pnpm --filter @eunomia/evals reproduce",
     "eval:degradation": "pnpm --filter @eunomia/evals degradation",
     "eval:dashboards:report": "pnpm --filter @eunomia/evals dashboards:report",
     "eval:dashboards:check": "pnpm --filter @eunomia/evals dashboards:check",
