@@ -48,19 +48,57 @@ test("the tool registry is exactly these eight names, held in an object that is 
   assert.equal(Object.isFrozen(eunomiaTools), false);
 });
 
-test("GAP (inventory PR 2): extra input fields are dropped silently, not refused", async () => {
+test("inventory PR 2 (fixed): an extra input field is refused as a ToolContractError (input), not dropped", async () => {
   /**
-   * Zod objects strip unknown keys by default. So an input that names another
-   * customer is not refused; the field is ignored and the signed-in
-   * customer's data is read. Safe today (the customer always comes from the
-   * sign-in, never the input), but a strict gateway would refuse the call.
+   * Before PR 2, zod objects stripped unknown keys, so an input that named
+   * another customer was ignored and the signed-in customer's data was read.
+   * Now every input schema is a strict object: the call fails before the
+   * tool reads anything, naming the field (never its value).
    */
-  const asked = await getAccountDetails.execute({ customerId: "customer-002" } as never, {
-    customerId: "customer-001",
-  });
-  const own = await getAccountDetails.execute({}, { customerId: "customer-001" });
-  assert.deepEqual(asked, own);
+  await assert.rejects(
+    getAccountDetails.execute({ customerId: "customer-002" } as never, {
+      customerId: "customer-001",
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof ToolContractError);
+      assert.equal(error.tool, "getAccountDetails");
+      assert.equal(error.side, "input");
+      assert.deepEqual(error.issues, [{ path: "", code: "unrecognized_keys" }]);
+      assert.doesNotMatch(error.message, /customer-002/);
+      return true;
+    },
+  );
 });
+
+/** A valid input for each tool, so the only fault in the call below is the extra field. */
+const VALID_INPUT: Record<keyof typeof eunomiaTools, Record<string, unknown>> = {
+  getAccountDetails: {},
+  getFscsCoverage: {},
+  getAvailableProducts: {},
+  compareProducts: { basis: "leading" },
+  getInterestHistory: { asOf: "2026-11-04", months: 6 },
+  getAccessTimeline: { asOf: "2026-11-04" },
+  searchFaq: { query: "FSCS protection", limit: 3 },
+  getPortfolioOptimisation: { customerConsented: true, riskProfile: "balanced", includeIsa: false },
+};
+
+for (const [name, tool] of Object.entries(eunomiaTools)) {
+  test(`inventory PR 2: ${name} answers its valid input and refuses the same input with one extra field`, async () => {
+    const ctx = { customerId: "customer-001" };
+    const input = VALID_INPUT[name as keyof typeof eunomiaTools];
+    const run = tool.execute as (input: unknown, ctx: { customerId: string }) => Promise<unknown>;
+    await run(input, ctx);
+    await assert.rejects(run({ ...input, [SECRET_LIKE]: SECRET_LIKE }, ctx), (error: unknown) => {
+      assert.ok(error instanceof ToolContractError);
+      assert.equal(error.tool, name);
+      assert.equal(error.side, "input");
+      assert.deepEqual(error.issues, [{ path: "", code: "unrecognized_keys" }]);
+      // Neither the extra field's name nor its value reaches the error.
+      assert.doesNotMatch(JSON.stringify({ ...error, message: error.message }), /sk-live/);
+      return true;
+    });
+  });
+}
 
 test("an input error names the field and the check that failed, never the value sent", async () => {
   const query = `${SECRET_LIKE} `.repeat(20); // over the 300-character limit

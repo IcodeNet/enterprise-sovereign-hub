@@ -48,6 +48,13 @@ export interface ToolDefinition<Input, Output> {
   /** The data system the tool reads, as the evidence names it (roadmap item 2). */
   source: string;
   description: string;
+  /**
+   * A strict object (`z.strictObject`, E06 PR 2,
+   * docs/industrialisation/17-e06-gateway-inventory.md): a field the schema
+   * does not name is refused as a ToolContractError (input), not dropped.
+   * Every caller is code that builds the input itself; the model never
+   * supplies tool input, so an unexpected field is a bug to surface.
+   */
   input: z.ZodType<Input>;
   output: z.ZodType<Output>;
   /** Checks the input against `input` and the result against `output`; throws ToolContractError on either. */
@@ -118,7 +125,7 @@ const AccountSummary = z.object({
 export const getAccountDetails = defineTool("getAccountDetails", {
   source: "Account records",
   description: "List the authenticated customer's savings accounts.",
-  input: z.object({}),
+  input: z.strictObject({}),
   output: z.array(AccountSummary),
   execute: withStore((_input, ctx, store) =>
     store.getAccountsForCustomer(ctx.customerId).map((a) => {
@@ -222,7 +229,7 @@ export const getFscsCoverage = defineTool("getFscsCoverage", {
   source: "Account records and the protection scheme rules",
   description:
     "Calculate deposit-protection coverage for the authenticated customer. Takes no financial input from the model.",
-  input: z.object({}),
+  input: z.strictObject({}),
   output: CoverageOutput,
   execute: withStore((_input, ctx, store) => {
     const balances = store.listEligibleBalancesForCustomer(ctx.customerId);
@@ -326,7 +333,7 @@ export const getAvailableProducts = defineTool("getAvailableProducts", {
   source: "Partner banks' listings",
   description:
     "List the savings products partner banks list on the platform, each with its bank's terms.",
-  input: z.object({}),
+  input: z.strictObject({}),
   output: z.array(ProductSummary),
   execute: withStore((_input, _ctx, store) =>
     store.listProducts().map((p) => ({
@@ -430,7 +437,7 @@ export const compareProducts = defineTool("compareProducts", {
   source: "Product catalogue and account records",
   description:
     "Compare savings products by type: basis 'leading' gives the highest-rate listed product of each type; basis 'holdings' puts each of the customer's accounts next to every platform product of the same type. Facts only, never a recommendation.",
-  input: z.object({
+  input: z.strictObject({
     basis: z.enum(["leading", "holdings"]),
     /** Today, for the look back over the last six whole months; without it there is none. */
     asOf: z
@@ -550,7 +557,7 @@ export const getInterestHistory = defineTool("getInterestHistory", {
   source: "Interest records",
   description:
     "Interest paid into the customer's accounts in each of the last whole months before asOf, per month and per account. Past facts only.",
-  input: z.object({ asOf: IsoDate, months: z.number().int().min(1).max(12).default(6) }),
+  input: z.strictObject({ asOf: IsoDate, months: z.number().int().min(1).max(12).default(6) }),
   output: z.object({
     accounts: z.array(ChartAccount),
     months: z.array(
@@ -585,7 +592,7 @@ export const getAccessTimeline = defineTool("getAccessTimeline", {
   source: "Account records and the product catalogue",
   description:
     "When the money in each of the customer's accounts can be withdrawn, counted from asOf: instant access now, a notice account once its notice (given on asOf) has run, a fixed term on its maturity date.",
-  input: z.object({ asOf: IsoDate }),
+  input: z.strictObject({ asOf: IsoDate }),
   output: z.array(
     ChartAccount.extend({
       balance: z.object({ currency: z.literal("GBP"), minorUnits: z.number().int().nonnegative() }),
@@ -641,7 +648,7 @@ export const searchFaq = defineTool("searchFaq", {
   source: "Approved FAQ passages",
   description:
     "Search approved FAQ passages and return citations. Eunomia must answer only from these results.",
-  input: z.object({
+  input: z.strictObject({
     query: z.string().min(2).max(300),
     limit: z.number().int().min(1).max(5).default(3),
   }),
@@ -674,7 +681,7 @@ export const getPortfolioOptimisation = defineTool("getPortfolioOptimisation", {
   source: "Account records, product catalogue and protection rules",
   description:
     "Build a savings allocation plan for the authenticated customer. Requires explicit consent and risk profile.",
-  input: z.object({
+  input: z.strictObject({
     customerConsented: z.literal(true),
     riskProfile: RiskProfile,
     includeIsa: z.boolean().default(false),

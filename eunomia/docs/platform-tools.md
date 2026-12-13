@@ -33,6 +33,10 @@ customer -> platform's app -> POST /public/v1/.../messages -> us
 2. **Code decides what to read, never the model.** The customer id comes
    from the conversation (set by the platform's key), never from the message
    or the model. The model never sees a URL, a host or a credential.
+   Code also builds every tool's input, and a built-in tool refuses an input
+   field its schema does not name (a `ToolContractError` on the input side,
+   which names the check but never the field or its value), so a customer id
+   or anything else slipped into a tool's input is refused, not ignored.
 3. **A write only from the customer's press on a card.** Reads run in
    the turn; a write (giving notice) is offered as a card and sent only
    when the customer confirms it (see "Writes" below).
