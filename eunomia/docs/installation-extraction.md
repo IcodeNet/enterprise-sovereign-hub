@@ -16,6 +16,14 @@ Owner, 2026-11-06: three layers.
 
 Where both apply: a domain default with a platform override.
 
+The installation is chosen by `EUNOMIA_INSTALLATION` (default `eunomia`),
+and its folder is read from the clients folder: the repository's
+`clients/` unless `EUNOMIA_CLIENTS_DIR` names another (read once, at
+start-up; added 2026-12-13 for E01 so a test can boot an installation built
+in a temporary folder). `apps/api/src/domain/third-fixture.test.ts` does
+that: a new council and a new savings platform, each a copy of a shipped
+folder with a new id and name, start and answer with no code change.
+
 ## The sweep (2026-11-06)
 
 Everything in `apps/api/src`, `apps/web/app`, `packages/tools/src`,

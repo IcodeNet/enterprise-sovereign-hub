@@ -100,8 +100,23 @@ export interface LabelledRow {
   };
 }
 
-/** The repo's `clients/` folder, where every installation keeps its own files. */
-export const CLIENTS_DIR = resolve(import.meta.dirname, "../../../../clients");
+/** The repo's own `clients/` folder: the default when EUNOMIA_CLIENTS_DIR is not set. */
+export const REPO_CLIENTS_DIR = resolve(import.meta.dirname, "../../../../clients");
+
+/**
+ * Where the installation folders are read from (`<dir>/<installation>/instance.json`
+ * and the rest): EUNOMIA_CLIENTS_DIR when set (a relative path is taken from
+ * the working directory), else the repo's `clients/` folder. Read once, when
+ * the API starts; unset, nothing changes. Tests use it to boot an
+ * installation built in a temporary folder (E01, the third-fixture test).
+ */
+export function clientsDirFromEnv(env: NodeJS.ProcessEnv = process.env): string {
+  const chosen = env.EUNOMIA_CLIENTS_DIR?.trim();
+  return chosen ? resolve(chosen) : REPO_CLIENTS_DIR;
+}
+
+/** The `clients/` folder this process reads installations from (see clientsDirFromEnv). */
+export const CLIENTS_DIR = clientsDirFromEnv();
 
 /** The installation this server runs as; Eunomia's own until domain packs choose one (roadmap 15). */
 export function installationId(env: NodeJS.ProcessEnv = process.env): string {
