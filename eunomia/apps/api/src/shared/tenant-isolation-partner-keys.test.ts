@@ -40,7 +40,11 @@ import { createServer, connect, type Server, type Socket } from "node:net";
 import { promisify } from "node:util";
 import pg from "pg";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
-import { MemoryCustomerGrantStore, type CustomerGrantStore } from "../platform/customer-grants.js";
+import {
+  customerListLines,
+  MemoryCustomerGrantStore,
+  type CustomerGrantStore,
+} from "../platform/customer-grants.js";
 import {
   LEGACY_PARTNER_ID,
   MemoryPlatformKeyStore,
@@ -374,6 +378,33 @@ test("memory: customer grants deny by default and are per partner", async () => 
   await checkGrantStore(new MemoryCustomerGrantStore());
 });
 
+/**
+ * Issue #61: what `platform-key list-customers` prints. Ids are quoted so
+ * spaces at their ends show, and a customer granted to other partners too
+ * (allowed since #47) names them, so an operator reviewing a partner's list
+ * after the upgrade sees what is shared.
+ */
+async function checkCustomerList(grants: CustomerGrantStore) {
+  const at = "2026-12-13T10:00:00.000Z";
+  assert.deepEqual(await customerListLines(grants, PARTNER_A), [
+    `0 customer(s) for partner ${PARTNER_A}.`,
+  ]);
+  await grants.grant(PARTNER_A, CUSTOMER_A, at);
+  await grants.grant(PARTNER_A, " x ", at);
+  await grants.grant(PARTNER_B, CUSTOMER_A, at);
+  await grants.grant("partner-c", CUSTOMER_A, at);
+  await grants.grant(PARTNER_B, " x", at);
+  assert.deepEqual(await customerListLines(grants, PARTNER_A), [
+    `" x "  granted ${at}`,
+    `"${CUSTOMER_A}"  granted ${at}  also granted to: ${PARTNER_B}, partner-c`,
+    `2 customer(s) for partner ${PARTNER_A}; 1 also granted to other partners.`,
+  ]);
+}
+
+test("memory: list-customers quotes ids and marks customers other partners have too", async () => {
+  await checkCustomerList(new MemoryCustomerGrantStore());
+});
+
 test("partner ids: tidied, checked, and 'legacy' only on purpose", () => {
   assert.deepEqual(parsePartnerId("  Brookfield-Council "), {
     ok: true,
@@ -462,6 +493,16 @@ test("database mode: customer grants deny by default and are per partner", { ski
 });
 
 test(
+  "database mode: list-customers quotes ids and marks customers other partners have too",
+  { skip },
+  async () => {
+    await withSchema(async (pool) => {
+      await checkCustomerList(new PostgresCustomerGrantStore(pool));
+    });
+  },
+);
+
+test(
   "database mode: grant-customer, list-customers and revoke-customer work from the key tool",
   { skip, timeout: 60_000 },
   async () => {
@@ -493,7 +534,11 @@ test(
       assert.equal(granted.code, 0, granted.out);
       assert.equal(await grants.allows(PARTNER_A, CUSTOMER_A), true);
       const listed = await run("list-customers", "--partner=partner-a");
-      assert.match(listed.out, /customer-001 {2}granted .*\n1 customer\(s\) for partner partner-a/);
+      assert.match(
+        listed.out,
+        /^"customer-001" {2}granted \S+\n1 customer\(s\) for partner partner-a\.$/m,
+      );
+      assert.match(granted.out, /may now act for customer "customer-001"\./);
       // --partner and --customer are both required.
       assert.equal((await run("grant-customer", "--customer=customer-001")).code, 2);
       assert.equal((await run("grant-customer", "--partner=partner-a")).code, 2);
@@ -504,11 +549,18 @@ test(
         "--customer=customer-001",
       );
       assert.equal(revoked.code, 0, revoked.out);
+      assert.match(revoked.out, /can no longer name customer "customer-001",/);
       assert.equal(await grants.allows(PARTNER_A, CUSTOMER_A), false);
       const again = await run("revoke-customer", "--partner=partner-a", "--customer=customer-001");
       assert.equal(again.code, 2, "revoking a grant that is not there says so");
+      assert.match(again.out, /no grant for customer "customer-001";/);
       // The id is used exactly as given, as the API compares it: never trimmed.
-      assert.equal((await run("grant-customer", "--partner=partner-a", "--customer= x ")).code, 0);
+      const spaced = await run("grant-customer", "--partner=partner-a", "--customer= x ");
+      assert.equal(spaced.code, 0, spaced.out);
+      // Quoted, so the spaces at its ends show (issue #61).
+      assert.match(spaced.out, /may now act for customer " x "\./);
+      const repeat = await run("grant-customer", "--partner=partner-a", "--customer= x ");
+      assert.match(repeat.out, /could already act for customer " x ";/);
       assert.equal(await grants.allows(PARTNER_A, " x "), true);
       assert.equal(await grants.allows(PARTNER_A, "x"), false);
       // A customer already granted to another partner: granted, with no warning, since
@@ -519,6 +571,14 @@ test(
       assert.ok(!shared.out.includes("Warning"), shared.out);
       assert.equal(await grants.allows(PARTNER_A, CUSTOMER_B), true);
       assert.equal(await grants.allows(PARTNER_B, CUSTOMER_B), true);
+      // ...but list-customers marks it, for the operator's review (issue #61).
+      const sharedList = await run("list-customers", "--partner=partner-a");
+      assert.match(
+        sharedList.out,
+        /^"customer-002" {2}granted \S+ {2}also granted to: partner-b$/m,
+      );
+      assert.match(sharedList.out, /^" x " {2}granted \S+$/m);
+      assert.match(sharedList.out, /2 customer\(s\) for partner partner-a; 1 also granted/);
       // --from-conversations: every customer of the partner's own conversations, nobody else's.
       const conversations = new PostgresPublicConversationStore(pool);
       await conversations.create(conversationRow("own-1", PARTNER_A, "customer-010"));

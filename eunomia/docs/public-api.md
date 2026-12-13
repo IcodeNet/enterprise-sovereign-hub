@@ -98,7 +98,21 @@ part of the id, so quote such an id in the shell). `--from-conversations`
 instead of `--customer` grants every customer of the partner's own existing
 conversations in one go (it also gives back any of those revoked earlier). All
 three require `--partner`, and accept `legacy` for an installation that has
-not named its partner yet. `list-customers` lists by the bytes of the id. A grant belongs to the partner, so every key of that partner
+not named its partner yet. Every customer id the tool prints is in double
+quotes (JSON-style: `" x "`, not `x`), so spaces at its ends show
+([issue #61](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/61)).
+`list-customers` prints plain text, one line per customer by the bytes of the
+id, then a count:
+
+```text
+"customer-001"  granted 2026-12-13T10:00:00.000Z
+"customer-002"  granted 2026-12-13T10:00:00.000Z  also granted to: partner-b
+2 customer(s) for partner partner-a; 1 also granted to other partners.
+```
+
+`also granted to:` names the other partners allowed the same customer. That is
+allowed (see "Write cards belong to the partner that showed them" below), but
+worth seeing when you review a partner's list. A grant belongs to the partner, so every key of that partner
 (rotations included) uses it. The grants are stored in the `partner_customers`
 table (one row per partner and customer).
 
@@ -132,6 +146,17 @@ working keeps working for those customers; a grant revoked later is not given
 back on a restart. Customers that are new after the upgrade need
 `grant-customer`, also on a `legacy` installation. `move-legacy` (below) hands
 the `legacy` partner's grants to the partner it names.
+
+**After upgrading, review each partner's customers.** Run
+`pnpm --filter @eunomia/api platform-key list-customers --partner=<partner id>`
+for every partner (and `legacy`), and `revoke-customer` any customer you did
+not expect. Why: the one-time upgrade grants each partner every customer named
+in its existing conversations, without asking whether the partner should have
+had them. Before this version a partner could start a conversation naming any
+customer id, another partner's included (the gap closed by
+[issue #49](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/49)),
+so a customer reached that way would be granted too, silently. A line marked
+`also granted to:` is the first place to look.
 
 **Write cards belong to the partner that showed them ([issue #47](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/47), "scope partner write requests to the
 partner's key").** A write card (`write_request` in a message reply) records the

@@ -21,7 +21,9 @@
  * partner already has a conversation with (this also gives back any of those
  * that were revoked). revoke-customer takes one back from the next request
  * on, also for that customer's conversations already started, which then
- * read as missing to the partner. list-customers shows the partner's list.
+ * read as missing to the partner. list-customers shows the partner's list,
+ * marking customers other partners are granted too. Customer ids are printed
+ * in double quotes, JSON-style, so spaces at their ends show (issue #61).
  * --customer is the platform's own customer id, exactly as its server sends
  * it in customer_id: used as given, not trimmed, case kept, 1 to 128
  * characters, no NUL. These three accept the partner "legacy" (an
@@ -59,7 +61,11 @@ import { PostgresPlatformKeyStore } from "../platform/postgres-keys.js";
 import { PostgresPublicConversationStore } from "../platform/postgres-conversations.js";
 import { PostgresCustomerGrantStore } from "../platform/postgres-customer-grants.js";
 import { PostgresWriteRepository } from "../writes/postgres-write-repository.js";
-import { parseCustomerId } from "../platform/customer-grants.js";
+import {
+  customerListLines,
+  parseCustomerId,
+  quoteCustomerId,
+} from "../platform/customer-grants.js";
 
 const [command] = process.argv.slice(2);
 const arg = (name: string) => {
@@ -246,27 +252,27 @@ try {
   } else if (command === "grant-customer" || command === "revoke-customer") {
     const partnerId = partnerArg(true);
     const customerId = customerArg();
+    const quoted = quoteCustomerId(customerId);
     const grants = new PostgresCustomerGrantStore(pool);
     if (command === "grant-customer") {
       const added = await grants.grant(partnerId, customerId, now.toISOString());
       console.log(
         added
-          ? `Partner ${partnerId} may now act for customer ${customerId}.`
-          : `Partner ${partnerId} could already act for customer ${customerId}; nothing changed.`,
+          ? `Partner ${partnerId} may now act for customer ${quoted}.`
+          : `Partner ${partnerId} could already act for customer ${quoted}; nothing changed.`,
       );
     } else {
       if (!(await grants.revoke(partnerId, customerId))) {
-        fail(`Partner ${partnerId} had no grant for customer ${customerId}; nothing changed.`);
+        fail(`Partner ${partnerId} had no grant for customer ${quoted}; nothing changed.`);
       }
       console.log(
-        `Revoked. From the next request, partner ${partnerId}'s keys can no longer name customer ${customerId}, and that customer's conversations read as missing to them.`,
+        `Revoked. From the next request, partner ${partnerId}'s keys can no longer name customer ${quoted}, and that customer's conversations read as missing to them.`,
       );
     }
   } else if (command === "list-customers") {
     const partnerId = partnerArg(true);
-    const list = await new PostgresCustomerGrantStore(pool).list(partnerId);
-    for (const grant of list) console.log(`${grant.customerId}  granted ${grant.grantedAt}`);
-    console.log(`${list.length} customer(s) for partner ${partnerId}.`);
+    const grants = new PostgresCustomerGrantStore(pool);
+    for (const line of await customerListLines(grants, partnerId)) console.log(line);
   } else {
     fail(
       "Use: create, list, rotate, revoke, move-legacy, grant-customer, revoke-customer or list-customers",
