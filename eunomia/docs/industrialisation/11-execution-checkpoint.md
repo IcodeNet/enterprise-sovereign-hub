@@ -17,3 +17,5 @@ Inspect production store selection and auth route registration; inspect tenant s
 Baseline run and the answers on offline evaluation and route authentication: [12-e00-baseline-gates.md](12-e00-baseline-gates.md).
 
 E05 verifier baseline (the reply checks frozen at a version, with known failures): [15-e05-verifier-baseline.md](15-e05-verifier-baseline.md).
+
+E07 gate pinning (every input of the offline gate fingerprinted, and the gate shown to repeat from a clean state): [16-e07-gate-pinning.md](16-e07-gate-pinning.md).

@@ -32,6 +32,11 @@ What it does:
   - `online` payload (online monitor result)
   - `onlineEventsHygiene` payload (strict dry-run sanitizer check)
 
+Reproducing a result:
+- `pnpm eval:manifest --check` confirms the gate's inputs (code, data, lockfile, settings) match the committed manifest; `pnpm eval:manifest` regenerates it after an intended change.
+- `pnpm eval:reproduce` runs the gate twice, each from an empty folder and with no `EUNOMIA_`/`LANGFUSE_`/`OPENAI_`/`AZURE_OPENAI_` variables, and fails if the reports differ in anything but times and paths.
+- A plain `pnpm eval:gate` keeps history in `data/*.jsonl`, and the online check reads it back, so repeated local runs are not independent. Details: [industrialisation/16-e07-gate-pinning.md](industrialisation/16-e07-gate-pinning.md).
+
 Decision rule:
 - `gatePassed=true` means preflight, offline, review-queue routing, online, and hygiene checks all passed.
 - `gatePassed=false` means at least one check failed and release should stop.

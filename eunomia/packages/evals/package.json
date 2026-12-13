@@ -9,6 +9,8 @@
     "preflight": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/preflight-probe.ts",
     "eval": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/offline-gate-runner.ts",
     "gate": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/full-gate-runner.ts",
+    "manifest": "tsx src/gate-manifest-cli.ts",
+    "reproduce": "tsx src/gate-reproduce-cli.ts",
     "dashboards:report": "eval-dashboards report --input=${EUNOMIA_EVAL_DASHBOARDS_ARTIFACT_DIR:-./data/eval-report-artifacts} --reporter=html --reporter=text --report-dir=${EUNOMIA_EVAL_DASHBOARDS_REPORT_DIR:-./data/eval-dashboard}",
     "dashboards:check": "eval-dashboards check --input=${EUNOMIA_EVAL_DASHBOARDS_ARTIFACT_DIR:-./data/eval-report-artifacts} --min-pass-rate=0.9 --zero-critical",
     "online": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/online-drift-monitor.ts",
