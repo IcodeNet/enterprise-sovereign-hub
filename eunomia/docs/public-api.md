@@ -101,6 +101,20 @@ three require `--partner`, and accept `legacy` for an installation that has
 not named its partner yet. Every customer id the tool prints is in double
 quotes (JSON-style: `" x "`, not `x`), so spaces at its ends show
 ([issue #61](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/61)).
+Every character outside printable ASCII (space to `~`) is printed as a
+`\uXXXX` escape (its Unicode number in hexadecimal;
+[issue #67](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/67)),
+so two ids that look alike on screen print differently: a non-breaking space
+(U+00A0) shows as `\u00a0`, a zero-width space (U+200B) as `\u200b`, and a
+right-to-left override (U+202E, which reverses how the text after it is
+displayed) as `\u202e`. Accented letters are escaped too (`café` prints as
+`"caf\u00e9"`), because the same letter can also be written as a plain letter
+plus a combining accent (`"cafe\u0301"`), which looks identical but is a
+different id. A character beyond U+FFFF, such as an emoji, prints as its two
+UTF-16 halves (`\ud83d\ude00`), as JSON writes it, so every printed id is
+still valid JSON and reads back to the exact id. To grant or revoke such an id,
+pass the real characters in `--customer`, not the escapes.
+
 `list-customers` prints plain text, one line per customer by the bytes of the
 id, then a count:
 
@@ -112,8 +126,10 @@ id, then a count:
 
 `also granted to:` names the other partners allowed the same customer. That is
 allowed (see "Write cards belong to the partner that showed them" below), but
-worth seeing when you review a partner's list. A grant belongs to the partner, so every key of that partner
-(rotations included) uses it. The grants are stored in the `partner_customers`
+worth seeing when you review a partner's list.
+
+A grant belongs to the partner, so every key of that partner (rotations
+included) uses it. The grants are stored in the `partner_customers`
 table (one row per partner and customer).
 
 **The refusal.** A customer not granted to the key's partner answers
