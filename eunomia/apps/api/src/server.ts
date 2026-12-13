@@ -1,4 +1,4 @@
-import { API_APPLICATION_NAME, nameConnections } from "./shared/postgres-application-name.js";
+import { holdApiPresence } from "./shared/postgres-api-presence.js";
 import {
   FileHandoffChannel,
   memoryHandoffChannel,
@@ -497,11 +497,24 @@ export function assertDurableStorageForProduction(
 function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
   const url = process.env.EUNOMIA_DATABASE_URL;
   if (!url) return null;
-  const pool = nameConnections(
-    new pg.Pool({ connectionString: url, max: 5, ...POSTGRES_TIME_LIMITS }),
-    API_APPLICATION_NAME,
-  );
-  app.addHook("onClose", async () => pool.end());
+  const pool = new pg.Pool({ connectionString: url, max: 5, ...POSTGRES_TIME_LIMITS });
+  // Lets `platform-key move-legacy` see that this server is running, even while idle.
+  let presence: ReturnType<typeof holdApiPresence> | null = null;
+  app.addHook("onReady", async () => {
+    presence = holdApiPresence(url);
+    // An unreachable database must not stop the server starting: /ready reports it.
+    // Without the lock `move-legacy` cannot see this server, so it is logged.
+    await presence.catch((error: unknown) =>
+      app.log.warn(
+        { err: error },
+        "could not take the API server lock; move-legacy cannot see this server",
+      ),
+    );
+  });
+  app.addHook("onClose", async () => {
+    await (await presence?.catch(() => null))?.release();
+    await pool.end();
+  });
   return pool;
 }
 

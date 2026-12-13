@@ -84,12 +84,18 @@ installation until then.**
 **Moving existing data off `legacy`.** When the first real partner is named, run
 once `pnpm --filter @eunomia/api platform-key move-legacy --partner=<partner id>`.
 It gives every key and conversation made before partners existed to that partner
-in one transaction. **Stop every API server first.** The command locks both
-tables, then looks for any database session named `eunomia-api` (every API
-server names its connections that way, whatever EUNOMIA_DATABASE_URL says) and,
-if it finds one, changes nothing and says "Stop every Eunomia API server first: N
-still connected." After the move it checks that no `legacy` row is left and
-prints the counts. Start the servers again afterwards. The SQL it runs is
+in one transaction. **Stop every API server first.** Each API server keeps one
+database connection open for as long as it runs and holds a lock on it (a
+PostgreSQL advisory lock, number 4242008, shared by all servers). The command
+asks for that lock exclusively before it does anything else; if any server holds
+it, even one that has served nothing for hours, it changes nothing, says "Stop
+every Eunomia API server first" and exits with code 2. It does not see a server
+running a version from before this check, because that one holds no lock: stop
+those by hand. It then locks both tables, waiting at most 15 seconds per lock
+(`EUNOMIA_MOVE_LEGACY_LOCK_TIMEOUT_MS` changes this); if another program keeps
+them busy it says so, changes nothing and exits with code 2. After the move it
+checks that no `legacy` row is left and prints the counts. Start the servers
+again afterwards. The SQL it runs is
 `update platform_keys set partner_id = '<id>' where partner_id = 'legacy'` and
 the same for `public_conversations`. New keys are made with
 `platform-key create --name=<who> --partner=<id>` (`--partner <id>` also works);
@@ -217,7 +223,7 @@ updated as each lands.
 | # | Piece | State |
 | --- | --- | --- |
 | 1 | One shared way to run a customer turn | Done: `routes/turn-runner.ts`; the inbound channel gained the out-of-area rule and the installation's own FAQ |
-| 2 | Platform keys | Done: `src/platform/`; `pnpm --filter @eunomia/api platform-key create\|list\|rotate\|revoke` |
+| 2 | Platform keys | Done: `src/platform/`; `pnpm --filter @eunomia/api platform-key create\|list\|rotate\|revoke\|move-legacy` |
 | 3 | Conversations | Done: `routes/public-api.ts`, memory and Postgres stores |
 | 4 | Messages and receipts | Done: exactly one of eight concurrent copies starts (real Postgres) |
 | 5 | Passing to a person | Done: the platform's own team is the destination; the reply carries the hand-off |
