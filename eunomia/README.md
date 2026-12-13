@@ -528,6 +528,13 @@ calibration workflow depth, and direct deploy rollback actuation are not present
   argument, or `--root <folder>` / `--root=<folder>` with no folder, a path
   that does not exist, or a file instead of a folder).
   See `docs/industrialisation/13-e01-extraction-plan.md`.
+- `pnpm --filter @eunomia/api verifier:baseline --check` — the answer-check
+  baseline (E05): runs the reply checks over a fixed table of cases offline and
+  fails if the verdicts differ from
+  `docs/industrialisation/evidence/e05-verifier-baseline.json`. The
+  pull-request checks run it as "Answer-check baseline is up to date"; its
+  message says how to regenerate and review the report. See
+  `docs/industrialisation/15-e05-verifier-baseline.md`.
 - Real server + real browser round trip tested for all 5 intents (balance,
   coverage, products, FAQ, and a blocked prompt-injection attempt), plus
   observability-panel trace JSON export (`Load trace JSON` -> `Download JSON`) —

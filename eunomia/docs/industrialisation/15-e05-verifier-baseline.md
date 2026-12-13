@@ -46,6 +46,8 @@ pnpm --filter @eunomia/api verifier:baseline --check   # compare only; exit code
 
 Both stop with exit code 1 if any case's verdict differs from the one the case table records (`unexpected` in the totals).
 
+**In the pull-request checks.** Since 13 December 2026 (item 4 in section 7) [`.github/workflows/eunomia-pr.yml`](../../../.github/workflows/eunomia-pr.yml) runs `pnpm --filter @eunomia/api verifier:baseline --check` from `eunomia/` as its own step, "Answer-check baseline is up to date", just after the gate manifest step. It runs offline (no model, no network, no secrets) and fails when today's report differs from the committed one, so a moved verdict or reason shows in CI by name rather than only as one failing API test. Its message says how to fix it: regenerate the report with `pnpm --filter @eunomia/api verifier:baseline`, review the changed verdicts in the diff, raise `VERIFIER_SET_VERSION` if a check changed (then follow the steps in section 6, "When the version is bumped"), and commit the report. No check decides differently: the step only compares.
+
 ## 4. Baseline numbers (verifier set version 1)
 
 48 cases: 28 passed, 20 refused, 0 unexpected. 11 cases are known failures (section 5).
@@ -99,5 +101,5 @@ The accepted fingerprint file is the one place this rule does not apply: it desc
 1. **Done 13 December 2026:** record `VERIFIER_SET_VERSION` in `TurnVersions` (as `verifierSet`) and in the eval config fingerprint, with the fixtures, the fingerprint file and the experiment comparison updated in the same PR (section 6).
 2. Add the verdict each case should have to the case table beside today's verdict, so the report also counts how many cases each check gets right. That is a measurement of today's checks, not a new check.
 3. Grow the case table from replies already on record (the 4 and 5 November 2026 runs named in the existing tests), keeping customer data out.
-4. Add `pnpm --filter @eunomia/api verifier:baseline --check` to the Eunomia pull-request checks as its own named step, so a changed verdict is visible in CI (continuous integration: the automatic checks on each pull request) (it already runs as part of the API tests).
+4. **Done 13 December 2026:** add `pnpm --filter @eunomia/api verifier:baseline --check` to the Eunomia pull-request checks as its own named step ("Answer-check baseline is up to date", section 3), so a changed verdict is visible in CI (continuous integration: the automatic checks on each pull request) (it already runs as part of the API tests).
 5. Fix known failures one per PR, each bumping `VERIFIER_SET_VERSION` and regenerating the report, where the owner agrees the fix stays a change to an existing check (for example KF-5 or KF-8) rather than a new way of checking.
