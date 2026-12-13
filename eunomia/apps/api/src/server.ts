@@ -129,6 +129,12 @@ const DEFAULT_API_PORT = 8787;
 const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:3000"];
 
 export interface BuildAppOptions {
+  /**
+   * How often, in milliseconds, the "API server running" lock is checked (database mode).
+   * Tests shorten it; a running server uses the default, PRESENCE_HEARTBEAT_MS (5 seconds),
+   * which is also used for 0 or less.
+   */
+  presenceHeartbeatMs?: number;
   /** Developer tools on the server (roadmap 18). Default: on outside production, off in production. */
   devTools?: boolean;
   /** Where labelled turns are written; tests point it at a temporary folder. */
@@ -616,7 +622,11 @@ export function buildApp(options: BuildAppOptions = {}) {
   // Lets `platform-key move-legacy` see that this server is running, even while idle. While
   // the lock is not held, the public API answers 503 and /ready fails (a server that has lost
   // it must not serve unseen). An unreachable database does not stop the start: it keeps retrying.
-  const presence = pool ? new ApiPresenceHolder(process.env.EUNOMIA_DATABASE_URL!, app.log) : null;
+  const presence = pool
+    ? new ApiPresenceHolder(process.env.EUNOMIA_DATABASE_URL!, app.log, {
+        heartbeatMs: options.presenceHeartbeatMs,
+      })
+    : null;
   if (presence) {
     app.addHook("onReady", () => presence.start());
     app.addHook("onClose", () => presence.stop());
