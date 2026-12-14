@@ -21,9 +21,11 @@ Every image carries its commit in three places, since doc 18 item 4 (section 4.3
 |-------|---------------|--------|
 | The image **tag** | `eunomia-api:<commit>` and `eunomia-web:<commit>` | CI's build steps in [`eunomia-pr.yml`](../../../.github/workflows/eunomia-pr.yml). (CI only builds images today; nothing is pushed to a registry yet.) |
 | **`EUNOMIA_RELEASE`**, a setting inside the API image | the commit, or `dev` when the build was not given one | the `EUNOMIA_RELEASE` build argument in [`apps/api/Dockerfile`](../../apps/api/Dockerfile) |
-| **OCI labels** (standard name=value notes stored in the image) | `org.opencontainers.image.revision` (the commit), `org.opencontainers.image.source` (the repository) and `org.opencontainers.image.created` (build time) | both Dockerfiles |
+| **OCI labels**: standard name=value notes stored in the image. OCI is the Open Container Initiative, the shared standard for container images, which names these labels so registries and scanners can find them | `org.opencontainers.image.revision` (the commit), `org.opencontainers.image.source` (the repository) and `org.opencontainers.image.created` (build time) | both Dockerfiles |
 
 `dev` means "commit unknown": that image cannot be tied to a release, so do not deploy it anywhere real.
+
+The build-time label (`org.opencontainers.image.created`) is **empty in images built by the compose demo**: CI passes the build time as the `EUNOMIA_CREATED` build argument, but [`docker-compose.yml`](../../docker-compose.yml) does not. The commit label and `EUNOMIA_RELEASE` are set either way.
 
 **From a running system** (here with the compose demo; on another platform, run the same `node -e` command inside the API container):
 
@@ -38,11 +40,13 @@ docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revis
 **From a trace** (the record of one answered turn):
 
 - **Langfuse** (the tracing tool, when configured): every turn's trace has Langfuse's own `release` field and a `release` entry in its metadata, both set from `EUNOMIA_RELEASE` in [`trace/langfuse-telemetry.ts`](../../apps/api/src/trace/langfuse-telemetry.ts), so traces can be filtered by release.
-- **The conversation history in PostgreSQL**: each turn sent with a `conversationId` is stored with its context, including `versions.release` ([`trace/run-context.ts`](../../apps/api/src/trace/run-context.ts), [`trace/versions.ts`](../../apps/api/src/trace/versions.ts)). With `EUNOMIA_DATABASE_URL` set to the database address:
+- **The conversation history in PostgreSQL**: each turn sent with a `conversationId` (a UUID, a standard random id such as `6f1c2b3a-1d2e-4f5a-8b9c-0d1e2f3a4b5c`, which the web app makes once per conversation) is stored with its context, including `versions.release` ([`trace/run-context.ts`](../../apps/api/src/trace/run-context.ts), [`trace/versions.ts`](../../apps/api/src/trace/versions.ts)). With `EUNOMIA_DATABASE_URL` set to the database address:
 
   ```sh
   psql "$EUNOMIA_DATABASE_URL" -Atc "select context->'versions'->>'release' from conversation_turns where trace_id = '<trace-id>'"
   ```
+
+  A turn sent without a `conversationId` is not stored there, so this query cannot find it; the smoke turn in section 5 sends one for that reason. The trace id is in each chat reply's `traceId` field and its `x-trace-id` header.
 
   The same context has a `commit` field; in an image it is empty (there is no git inside the image) unless `EUNOMIA_GIT_COMMIT` is set, so use `versions.release`.
 
@@ -58,7 +62,7 @@ A rollback is only as good as what was kept. Before deploying a new release:
    pnpm --filter @eunomia/api policy-audit:db anchor --anchor <anchor-file>
    ```
 
-   Keep `<anchor-file>` somewhere whoever can change the database cannot (another machine, storage that cannot be overwritten, or a copy pasted into the release record). Details in the README, "Action policy matrix".
+   **Give `<anchor-file>` as an absolute path** (starting with `/`). `pnpm --filter` runs the command from `apps/api`, so a relative path is read from there, not from where you typed it. Keep `<anchor-file>` somewhere whoever can change the database cannot (another machine, storage that cannot be overwritten, or a copy pasted into the release record). Details in the README, "Action policy matrix".
 
 ## 3. Put the previous image back
 
@@ -67,7 +71,7 @@ The same steps on any platform:
 1. **Decide and record** (section 7): who decided, why, and which release you go back to (`<previous-commit>`, the last release that passed the checks in section 5).
 2. **Check the database rule** (section 4): the previous release must still work with today's tables. If the release you are leaving changed tables in a way that breaks the release before it, stop: a plain rollback is not safe, and the fix is a new release instead (section 6).
 3. **Point the platform at the previous image**, API and web together, both at `<previous-commit>`. Roll back both even if only one looks wrong: they are built and checked as a pair.
-4. **Let the platform stop the old containers gracefully.** The API needs up to 25 seconds to finish running requests and release its database lock (doc 18, item 6); give it the 30-second stop time the compose file uses (`stop_grace_period`).
+4. **Let the platform stop the old containers gracefully.** A platform stops a container by sending it `SIGTERM`, the operating system's "please stop" message, and forces it to stop after a grace period. The API needs up to 25 seconds to finish running requests and release its database lock (doc 18, item 6); give it the 30-second stop time the compose file uses (`stop_grace_period`).
 5. **Run the checks in section 5.**
 
 ### Worked example: docker compose
@@ -119,10 +123,20 @@ Rolling back changes the code, **not the database**. After a rollback, the previ
 **Expand, then contract.** To remove or rename something, split it over releases, each safe to roll back from:
 
 1. **Expand** (release N): add the new column or table. Write to both old and new; keep reading the old.
-2. **Move** (release N+1): copy the old data to the new place; read the new.
-3. **Contract** (release N+2 or later): stop writing the old column, then drop it, but only when no release you might roll back to still reads it.
+2. **Move** (release N+1): copy the old data to the new place; read the new. Keep writing the old too, because release N, the one you would roll back to, still reads it.
+3. **Stop writing** (release N+2): write only the new place. The old column stays: release N+1, the one you would roll back to now, still writes it, and a rollback must find it there.
+4. **Drop** (release N+3 or later): remove the old column, but only when **no release that could be rolled back to still reads or writes it**. With one release kept to go back to, that is N+3 at the earliest; if you keep more, wait until the oldest of them no longer touches it.
 
-**How migrations actually run today.** There is no migration tool and no numbered list. Each PostgreSQL store holds its own "create table if not exists" and "add column if not exists" statements (the `*_SCHEMA` text in each `postgres-*.ts` file under [`apps/api/src`](../../apps/api/src)) and runs them the first time the store is used, through `runMigration` in [`shared/postgres-migrate.ts`](../../apps/api/src/shared/postgres-migrate.ts). That sends a store's statements as one transaction that first takes a PostgreSQL **advisory lock** (a lock on an agreed number, `MIGRATION_LOCK`, 4242007), so two servers starting at once do not collide. Because every statement says "if not exists", running them again is harmless. Every change so far only adds or relaxes (doc 18, section 1.5). **Nothing enforces the rule**: it rests on review. There are **no down-migrations** (steps that undo a migration): a rollback leaves the newer tables in place, which is what the rule makes safe.
+Stopping the writes and dropping the column are never in the same release.
+
+**How migrations actually run today.** There is no migration tool and no numbered list. Each PostgreSQL store holds its own "create table if not exists" and "add column if not exists" statements (the `*_SCHEMA` text in each `postgres-*.ts` file under [`apps/api/src`](../../apps/api/src)) and runs them the first time the store is used, through `runMigration` in [`shared/postgres-migrate.ts`](../../apps/api/src/shared/postgres-migrate.ts). That sends a store's statements as one transaction that first takes a PostgreSQL **advisory lock** (a lock on an agreed number, `MIGRATION_LOCK`, 4242007), so two servers starting at once do not collide. Most statements say "if not exists", so running them again is harmless.
+
+**Two migrations are one-off and fill in data, so they are not harmless to roll back across.** They run as a conditional block (`do $$ ... $$`) that acts only the first time:
+
+- `platform_writes.partner_id` in [`writes/postgres-write-repository.ts`](../../apps/api/src/writes/postgres-write-repository.ts): adds the column only if it is missing, and fills it once for the rows already there, from the conversation each write came from.
+- the `partner_customers` table in [`platform/postgres-customer-grants.ts`](../../apps/api/src/platform/postgres-customer-grants.ts): created only if missing, then filled once from `public_conversations`.
+
+If you roll back to a release from before one of these, the older release keeps writing rows without them (writes with no `partner_id`, partner conversations with no `partner_customers` grant). When you later roll forward again, the column or table already exists, so the block does nothing and **those in-between rows are never filled**. A write with no partner is hidden from every partner (safe, but missing); a customer with no grant cannot be reached by that partner. What to do: avoid rolling back across these two releases; if you must, write down the time window in the record (section 7), and before rolling forward again, have the fix for those rows reviewed as its own change (a new release or a reviewed one-off statement), never typed by hand during the incident. Any future migration that fills in data once has the same problem: say so in its pull request. Every change so far only adds or relaxes (doc 18, section 1.5). **Nothing enforces the rule**: it rests on review. There are **no down-migrations** (steps that undo a migration): a rollback leaves the newer tables in place, which is what the rule makes safe.
 
 The file-based policy audit log has its own one-off upgrade, `pnpm --filter @eunomia/api policy-audit:migrate` ([`policy-audit/migrate.ts`](../../apps/api/src/policy-audit/migrate.ts)). It is not part of a rollback.
 
@@ -184,16 +198,16 @@ psql "$EUNOMIA_DATABASE_URL" -Atc "select count(*) from pg_locks where locktype 
 
 Expect the number of API containers you run. More means an old container is still running; none means no server holds it. Only releases that have this lock take it: if you roll back to one older than it, that server will not show here (see `move-legacy` in section 6).
 
-**6. A smoke turn**: one real question through the whole path (sign-in, policy, tool, reply, trace, audit). With the compose demo's published token:
+**6. A smoke turn**: one real question through the whole path (sign-in, policy, tool, reply, trace, audit). It sends a new `conversationId` (a UUID, made here by Node), so that with a database the turn is stored and its release can be read with the query in section 1. With the compose demo's published token:
 
 ```sh
 curl -sS -X POST http://localhost:8787/v1/chat \
   -H "Authorization: Bearer demo-customer-001" \
   -H "Content-Type: application/json" \
-  -d '{"message":"what is my balance"}'
+  -d "{\"message\":\"what is my balance\",\"conversationId\":\"$(node -e 'console.log(crypto.randomUUID())')\"}"
 ```
 
-Expect HTTP 200 with a `reply` and `"outcome":"reply_served"`. On a real deployment, use a test customer's `<token>`, never a real customer's. Then repeat check 4: the chain should have one more entry and still verify.
+Expect HTTP 200 with a `reply` and `"outcome":"reply_served"`. Take the `traceId` from the reply and run the section 1 query with it: it should show `<previous-commit>`. (The compose demo has no database, so there the query does not apply.) On a real deployment, use a test customer's `<token>`, never a real customer's. Then repeat check 4: the chain should have one more entry and still verify.
 
 ## 6. Never do this
 
@@ -223,7 +237,8 @@ Expect HTTP 200 with a `reply` and `"outcome":"reply_served"`. On a real deploym
 
 On 14 December 2026, in this workspace:
 
-- **Against a local PostgreSQL 16 database, without Docker**, the API was started from this branch with the image's start command and `EUNOMIA_RELEASE` set, then: `/health` answered `{"status":"ok"}`; `/ready` answered 200 with every check `ok (database)` or `ok`; the smoke turn answered 200; the `psql` query in section 1 returned the release for that turn's trace id; `pnpm --filter @eunomia/api policy-audit:db verify` and `node --import tsx src/policy-audit/database-audit-cli.ts verify` (from `apps/api`) both exited 0 with `"brokenAt": null`; the lock query counted 1. After ending the lock's database session by hand, `/ready` answered 503 with the `serverLock` entry above, and 200 again a few seconds later once the lock was taken back. `SIGTERM` closed the server gracefully.
+- **Against a local PostgreSQL 16 database, without Docker**, the API was started from this branch with the image's start command and `EUNOMIA_RELEASE` set, then: `/health` answered `{"status":"ok"}`; `/ready` answered 200 with every check `ok (database)` or `ok`; the smoke turn answered 200; the `psql` query in section 1 returned the release for that turn's trace id; `pnpm --filter @eunomia/api policy-audit:db verify` and `node --import tsx src/policy-audit/database-audit-cli.ts verify` (from `apps/api`) both exited 0 with `"brokenAt": null`; the lock query counted 1. After ending the lock's database session by hand, `/ready` answered 503 with the `serverLock` entry above, and 200 again a few seconds later once the lock was taken back. `SIGTERM` (the "please stop" signal) closed the server gracefully.
 - **A source-level rollback**: the API from an earlier commit on this branch (`2ba1b0e`, PR #104) was then started on the same database, with its own commit as `EUNOMIA_RELEASE`. `/ready` 200, a smoke turn 200, the second turn stored with the older release, and the chain verified with 2 entries.
 - **The compose steps' Docker commands** (`docker compose build`, `docker tag`, `docker compose up -d --no-build --wait`, `docker inspect` of the revision label, `docker compose exec`) were run with a tiny stand-in image under the same names, because Docker Hub is refused here and the real images cannot be built (doc 18, section 2.3): tagging the kept image back and running `up` replaced the container with the older one, and the label and setting read back the older commit. **The real images have not been rolled back with these steps yet**; that rehearsal, and a rollback on a real environment, are doc 18 item 10.
+- After the review: the smoke turn exactly as in section 5 answered `reply_served`, and the section 1 query with its `traceId` returned the release that was set; `policy-audit:db anchor` then `verify-anchor` with an absolute `--anchor` path exited 0; with a relative path the anchor was written under `apps/api`.
 - `node --import tsx src/policy-audit/verify.ts --allow-missing` ran from `apps/api` and exited 0 (the in-container form of the file check, without `--allow-missing`, was not run: no real image).
