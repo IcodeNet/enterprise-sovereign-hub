@@ -10,6 +10,14 @@ on:
   # Re-enable push/pull_request triggers when budget constraints are lifted.
   workflow_dispatch: {}
 
+# Token permissions: GitHub hands every job a short-lived token (GITHUB_TOKEN)
+# for talking to this repository. Without this block it gets the repository's
+# default permissions, which can include writing. Every step here only reads
+# the code (checkout) and installs or runs tools, so read-only is enough; a
+# step that later needs more should ask for it in its own job, with a comment.
+permissions:
+  contents: read
+
 jobs:
   run-evals-python:
     runs-on: ubuntu-latest
@@ -19,10 +27,10 @@ jobs:
     if: ${{ github.event.repository.fork == false }}
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: "pip"
@@ -52,10 +60,10 @@ jobs:
     if: ${{ github.event.repository.fork == false }}
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "20"
           cache: "npm"
@@ -88,10 +96,10 @@ jobs:
     if: ${{ github.event.repository.fork == false }}
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "20"
           cache: "npm"
