@@ -44,13 +44,13 @@ Every workflow pins its GitHub Actions by version tag (for example `actions/chec
 
 ### 1.3 How settings and secrets reach the apps
 
-All settings are **environment variables**, read at start-up (a few, such as the invites file, are re-read per turn). Nothing reads a secret store directly.
+All settings are **environment variables**, read at start-up (a few, such as the invites file, are re-read on each check: `FileInviteSource` in `apps/api/src/spend/spend-guard.ts` reads the file every time, so revoking a code takes effect at once). Nothing reads a secret store directly.
 
 - **Examples, no values**: [`.env.example`](../../.env.example) (model providers, spend guard, alerts, tracing), [`apps/api/.env.example`](../../apps/api/.env.example) (sign-in, allowed web origins, database, installation, channel signing), [`apps/web/.env.example`](../../apps/web/.env.example) (where the API is, organisation sign-in for the web app, the session cookie secret and its rotation). Real `.env` files are git-ignored ([`.gitignore`](../../.gitignore)) and kept out of images (`.dockerignore`).
 - **Old names refused**: [`scripts/legacy-env-guard.mjs`](../../scripts/legacy-env-guard.mjs) stops the API (preloaded by `pnpm start`) and the web build (from [`next.config.mjs`](../../apps/web/next.config.mjs)) if a setting still uses the project's old `JEVES_` names.
 - **Platform signing secrets**: `clients/<installation>/tools.json` holds only the secret's **name**; the value comes from the environment and is never logged or traced ([17-e06-gateway-inventory.md](17-e06-gateway-inventory.md), section 3).
 
-**What refuses to start when `NODE_ENV=production`** (each throws at start-up with a message naming the fix):
+**What refuses to start when `NODE_ENV=production`** (each stops the server at start-up with a message naming the fix: most throw an error; the records server calls `process.exit(1)`):
 
 | Check | Where | Way out on purpose |
 |-------|-------|--------------------|
@@ -87,7 +87,7 @@ The API logs with Fastify's built-in logger (pino), wrapped by `withLogRedaction
 ### 1.8 Deployment documents
 
 - README, "Containerized run": `docker compose up --build`, local only.
-- [`docs/plan.md`](../plan.md), "Cloud demo and denial of wallet (decided 2026-11-03)": two Azure Container Apps on the Consumption plan, scale to zero, one copy at most, images on GitHub Container Registry, Langfuse Cloud's free plan, Azure budget alerts. [`docs/roadmap.md`](../roadmap.md) item 0b ("Deploy") is not done. That plan keeps counters in Azure Table Storage; since then every store moved to PostgreSQL, and production now refuses to start without a database (section 1.3), so the plan's storage line is out of date.
+- [`docs/plan.md`](../plan.md), "Cloud demo and denial of wallet (decided 2026-11-03)": two Azure Container Apps on the Consumption plan (pay only while a request is running), scale to zero, one copy at most, images on GitHub Container Registry, Langfuse Cloud's free plan, Azure budget alerts. [`docs/roadmap.md`](../roadmap.md) item 0b ("Deploy") is not done. That plan keeps counters in Azure Table Storage; since then every store moved to PostgreSQL, and production now refuses to start without a database (section 1.3), so the plan's storage line is out of date.
 - [`docs/evals-operator-playbook.md`](../evals-operator-playbook.md): what to do when the evaluation gate or the online monitor recommends a freeze or rollback. README says "direct deploy rollback actuation" is not built.
 - [10-release-readiness.md](10-release-readiness.md): the release gate (SBOM, deployment instructions, operator runbook, rollback verified, no unresolved high or critical findings); status "not release ready".
 - No infrastructure-as-code files exist (no Bicep, Terraform or similar anywhere in the repository).
@@ -116,13 +116,13 @@ pnpm 11 can write an SBOM itself, with no extra tool: `pnpm sbom --sbom-format c
 | API only, runtime packages | `pnpm --filter @eunomia/api sbom --sbom-format cyclonedx --prod` | 89 |
 | Web only, runtime packages | `pnpm --filter @eunomia/web sbom --sbom-format cyclonedx --prod` | 173 |
 
-Licences in the runtime SBOM: 173 MIT, 29 Apache-2.0, 5 BSD-3-Clause, 5 ISC, one each of 0BSD, CC-BY-4.0 (`caniuse-lite`, browser support data) and LGPL-3.0-or-later (`@img/sharp-libvips-linux-x64`, the image library Next.js uses), and 32 with none recorded (mostly the platform builds of `sharp` and Next.js's compiler for other operating systems, not installed here, so pnpm could not read their licence).
+Licences in the runtime SBOM: 173 MIT, 29 Apache-2.0, 5 BSD-3-Clause, 5 ISC, one each of 0BSD (a public-domain-like licence with no conditions), CC-BY-4.0 (`caniuse-lite`, browser support data; a Creative Commons licence that only asks for credit) and LGPL-3.0-or-later (`@img/sharp-libvips-linux-x64`, the image library Next.js uses; a licence that lets closed software use the library as long as the library itself, if changed, stays open and can be swapped by the user), and 32 with none recorded (mostly the platform builds of `sharp` and Next.js's compiler for other operating systems, not installed here, so pnpm could not read their licence).
 
 **Not committed.** The file is about 318 KB and **not deterministic**: two runs a few seconds apart gave the same 247 components but a new `serialNumber`, a new `timestamp` and a different component order. A committed copy would change on every run and say nothing about a release. It belongs to a build, as a CI artefact (section 4, PR 1). It also lists packages, not the image's operating-system files (Alpine's own packages); an image SBOM needs an image scanner.
 
 ### 2.3 Docker builds
 
-**Not run.** The Docker command-line tool is present and a local Docker engine could be started, but the base image `node:22-alpine` could not be fetched: this workspace's network settings refuse Docker Hub (`registry-1.docker.io`, HTTP 403). The same limit was recorded in [12-e00-baseline-gates.md](12-e00-baseline-gates.md). Both builds do run in "Eunomia checks" on every pull request, so the latest run of that workflow on this branch is the evidence that they build.
+**Not run.** The Docker command-line tool is present and a local Docker engine could be started, but the base image `node:22-alpine` could not be fetched: this workspace's network settings refuse Docker Hub (`registry-1.docker.io`, HTTP 403, "forbidden"). The same limit was recorded in [12-e00-baseline-gates.md](12-e00-baseline-gates.md). Both builds do run in "Eunomia checks" on every pull request, so the latest run of that workflow on this branch is the evidence that they build.
 
 ### 2.4 Secret scan
 
@@ -162,7 +162,7 @@ Each is one focused change. **Owner decision** marks a PR that creates cloud res
 3. **Secret-scan step.** Run secretlint (from npm, pinned in the lockfile) over the tracked files, with a small ignore list for the five known development and test connection strings above, each with its reason. A later step may add a history scan with gitleaks if its download is allowed. No owner decision.
 4. **Image tags and release stamp.** Tag CI images with the commit (`eunomia-api:<sha>` as well as `:ci`), and pass the commit into the API image as `EUNOMIA_RELEASE` through a build argument, so every trace names the commit it came from. Changes both Dockerfiles and the workflow; pushes nothing. No owner decision.
 5. **Production-ready image settings.** In the API Dockerfile: `ENV NODE_ENV=production` (so the start-up checks in section 1.3 are on by default; the compose file then has to set `NODE_ENV=development`, or the showcase switches, to keep the demo tokens working), a non-root `USER`, a `HEALTHCHECK` on `/health`, and the base image pinned by digest. Behaviour of the default image changes, so it needs its own PR and review. No owner decision.
-6. **Graceful stop.** Close the Fastify server on `SIGTERM` and `SIGINT` so the close steps run, with a test. Touches `server.ts` only. No owner decision.
+6. **Graceful stop.** Close the Fastify server on `SIGTERM` (the signal a container platform sends to stop a container) and `SIGINT` so the close steps run, with a test. Check that the signal actually reaches Node: the image starts the app through `pnpm` as process 1, which may not pass signals on, so the fix may also need `exec node ...` in the start command or an init process (`init: true` in compose). Touches `server.ts` and the API Dockerfile. No owner decision.
 7. **Rollback runbook.** A short document: how a release is identified (the image tag and `EUNOMIA_RELEASE` from PR 4), how to put the previous image back, the rule that a release's database changes must work with the release before it (add, never drop or rename, in one release), how to check `/ready` and the policy audit chain (`policy-audit:verify`) afterwards, and how to rehearse it with the compose file. Docs only. No owner decision; its rehearsal on a real environment waits for PR 9.
 8. **Workflow hardening.** Add `permissions: contents: read` to `ci.yml` and `ai-eval-gate.yml`, pin actions by commit, and add a Dependabot configuration for npm and GitHub Actions. No owner decision (Dependabot opens pull requests only).
 9. **Choose the deployment target and write its IaC.** Azure Container Apps as in [plan.md](../plan.md), or a private host, then Bicep or Terraform for it, a registry, a secret store and the database. **Owner decision**: it chooses a cloud target, creates resources and spends money, and the plan's storage line needs updating first (section 1.8).
