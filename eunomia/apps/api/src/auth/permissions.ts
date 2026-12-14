@@ -29,6 +29,14 @@ export const ACTION_ROLES = {
     role: "reviewer",
     refusal: "reviewer role required",
   },
+  /**
+   * Read today's rules in the Policy Studio (E04, issue #5): a developer view,
+   * read only. Reviewers only, because it lists how every decision is made.
+   */
+  "policy.view": {
+    role: "reviewer",
+    refusal: "reviewer role required",
+  },
   /** Confirm a change to the customer's own account, such as giving notice. */
   "write.confirm": {
     role: "customer",

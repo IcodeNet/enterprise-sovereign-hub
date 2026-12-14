@@ -41,7 +41,10 @@ export function parsePartnerId(
   return { ok: true, partnerId };
 }
 
-export type KeyScope = "runtime" | "config";
+/** Every scope a platform key can have: which public API routes it may call. */
+export const KEY_SCOPES = ["runtime", "config"] as const;
+
+export type KeyScope = (typeof KEY_SCOPES)[number];
 
 /**
  * The partner of every key, and every conversation, made before partners

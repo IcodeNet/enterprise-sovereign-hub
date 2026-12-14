@@ -21,6 +21,22 @@ declare module "fastify" {
   }
 }
 
+/** A live key's calls a minute when EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE is unset or not a number. */
+export const DEFAULT_PUBLIC_KEY_LIMIT_PER_MINUTE = 600;
+
+/** The calls a minute each platform key may make (server.ts builds the key limiter from this). */
+export function publicKeyLimitPerMinute(env: NodeJS.ProcessEnv = process.env): number {
+  return Number(env.EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE) || DEFAULT_PUBLIC_KEY_LIMIT_PER_MINUTE;
+}
+
+/** The scope each platform-key check asks for, so the Policy Studio can list routes by scope. */
+const checkScopes = new WeakMap<object, KeyScope>();
+
+/** The scope a route step asks for when it is a platform-key check made here, else undefined. */
+export function platformKeyScopeOf(step: unknown): KeyScope | undefined {
+  return typeof step === "function" ? checkScopes.get(step) : undefined;
+}
+
 /** Last-used is a hint for spotting dead keys: at most one write a minute per key. */
 const TOUCH_EVERY_MS = 60_000;
 
@@ -29,8 +45,8 @@ export function platformAuthenticator(
   options: { limiter?: CustomerRateLimiter; now?: () => number } = {},
 ) {
   const now = options.now ?? Date.now;
-  return (scope: KeyScope) =>
-    markPlatformKeyCheck(async (request: FastifyRequest, reply: FastifyReply) => {
+  return (scope: KeyScope) => {
+    const check = markPlatformKeyCheck(async (request: FastifyRequest, reply: FastifyReply) => {
       const header = request.headers.authorization ?? "";
       const secret = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
       if (secret === "") {
@@ -65,4 +81,7 @@ export function platformAuthenticator(
         });
       }
     });
+    checkScopes.set(check, scope);
+    return check;
+  };
 }

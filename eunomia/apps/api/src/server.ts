@@ -83,6 +83,8 @@ import { registerDevRowRoutes } from "./routes/dev-rows.js";
 import { registerDevErrorAnalysisRoutes } from "./routes/dev-error-analysis.js";
 import { registerInstallationRoutes } from "./routes/installation.js";
 import { registerDevInstallationRoutes } from "./routes/dev-installation.js";
+import { collectPlatformKeyRoutes, registerDevPolicyRoutes } from "./routes/dev-policy.js";
+import { publicKeyLimitPerMinute } from "./platform/authenticate.js";
 import {
   assertInstallationPack,
   domainFloor,
@@ -614,6 +616,8 @@ export function buildApp(options: BuildAppOptions = {}) {
   guardRouteSignIn(app);
   // Likewise a signed-in route with no role check, unless ANY_SIGNED_IN_ROUTES says why (E04, G2).
   guardRouteRoles(app);
+  // The public API's routes and the key scope each asks for, for the Policy Studio (E04, R8).
+  const platformKeyRoutes = collectPlatformKeyRoutes(app);
   // One Postgres pool for every store that lives there, when EUNOMIA_DATABASE_URL is set.
   const pool = databasePoolFor(app);
   // Lets `platform-key move-legacy` see that this server is running, even while idle. While
@@ -1011,6 +1015,7 @@ export function buildApp(options: BuildAppOptions = {}) {
     options.inboundRouteConfig,
   );
   // Only where keys and receipts can be stored: no database, no public API.
+  const keyLimitPerMinute = publicKeyLimitPerMinute();
   const publicStores =
     options.publicApi ??
     (pool
@@ -1028,7 +1033,7 @@ export function buildApp(options: BuildAppOptions = {}) {
       writes,
       ...(presence ? { serverLockHeld: () => presence.held() } : {}),
       keyLimiter: new CustomerRateLimiter({
-        maxPerWindow: Number(process.env.EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE) || 600,
+        maxPerWindow: keyLimitPerMinute,
         windowMs: 60_000,
       }),
     });
@@ -1084,6 +1089,11 @@ export function buildApp(options: BuildAppOptions = {}) {
     options.devTools ?? devToolsEnabled(),
     options.labelStore ? { labels: options.labelStore } : {},
   );
+  // The Policy Studio: today's rules, read only, reviewers only, developer view only (E04, issue #5).
+  registerDevPolicyRoutes(app, options.devTools ?? devToolsEnabled(), {
+    platformKeyRoutes: () => platformKeyRoutes,
+    keyLimitPerMinute,
+  });
   registerAlertRoutes(app, {
     guard: alertGuard,
     secret: options.alertWebhookSecret ?? process.env.EUNOMIA_LANGFUSE_WEBHOOK_SECRET,

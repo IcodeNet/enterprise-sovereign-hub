@@ -13,6 +13,7 @@ test("each role-limited action is allowed for its one role only", () => {
     {
       "approval.decide": "reviewer",
       "challenge.setStatus": "reviewer",
+      "policy.view": "reviewer",
       "write.confirm": "customer",
     },
   );
