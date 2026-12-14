@@ -538,6 +538,23 @@ calibration workflow depth, and direct deploy rollback actuation are not present
   argument, or `--root <folder>` / `--root=<folder>` with no folder, a path
   that does not exist, or a file instead of a folder).
   See `docs/industrialisation/13-e01-extraction-plan.md`.
+- `node scripts/check-audit.mjs` — the dependency audit (E10): runs
+  `pnpm audit --prod --audit-level high --json` and fails on any high or
+  critical advisory (a published record of a known weakness in a package
+  version) that `scripts/audit-allowlist.json` does not accept. Each accepted
+  entry names the advisory's GHSA id, the package, the reason and a review-by
+  date (YYYY-MM-DD, at most 90 days ahead); an expired or unused entry fails
+  too, and so do high or critical advisories hidden by pnpm's own ignore list
+  (`auditConfig.ignoreGhsas`). Needs the npm registry; if its audit service is
+  down the check fails rather than pass.
+  The pull-request checks run it as "Dependency audit"; its own test
+  (`scripts/check-audit.test.mjs`) runs in `pnpm test`. Exit codes: 0 clean,
+  1 a rule broken, 2 a usage error or malformed allowlist, 3 the audit could
+  not be run. The same checks also write an SBOM (software bill of materials:
+  every runtime package with its version, and its licence where recorded) with
+  `pnpm sbom --sbom-format cyclonedx --prod` and keep it as the run artefact
+  `eunomia-sbom-cyclonedx`. See
+  `docs/industrialisation/18-e10-deployment-inventory.md`, section 4.1.
 - `pnpm --filter @eunomia/api verifier:baseline --check` — the answer-check
   baseline (E05): runs the reply checks over a fixed table of cases offline and
   fails if the verdicts differ from
