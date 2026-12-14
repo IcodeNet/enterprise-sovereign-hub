@@ -33,6 +33,25 @@ RUN chown -R node:node apps/web/.next
 WORKDIR /app/apps/web
 EXPOSE 3000
 
+# Which commit this image was built from, as a build argument (ARG: a value
+# handed to `docker build` with `--build-arg NAME=value`, which exists only
+# while the image is built). Used here for the labels below only: the web app
+# shows no version anywhere, so unlike apps/api/Dockerfile it is not copied
+# into the app's settings with ENV. Traces, which do record it, come from the
+# API. Defaults as in apps/api/Dockerfile: "dev" for the commit, empty for the
+# build time, when CI or docker-compose.yml does not pass them. Declared after
+# the install and build, so a new commit does not rebuild them.
+ARG EUNOMIA_RELEASE=dev
+ARG EUNOMIA_CREATED=""
+
+# OCI image labels (name=value notes stored in the image under the Open
+# Container Initiative's standard names, read by registries and scanners):
+# the commit, where the code lives and when the image was built. See
+# apps/api/Dockerfile.
+LABEL org.opencontainers.image.revision="${EUNOMIA_RELEASE}" \
+  org.opencontainers.image.source="https://github.com/IcodeNet/enterprise-sovereign-hub" \
+  org.opencontainers.image.created="${EUNOMIA_CREATED}"
+
 # `next build` and `next start` already run as production; this states it for
 # anything else started in the container. Set after the install and build so
 # pnpm still installs the development packages the build needs.

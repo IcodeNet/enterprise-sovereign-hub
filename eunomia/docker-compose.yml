@@ -3,6 +3,12 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+      # The release stamp (a build argument: a value handed to the image build).
+      # The API writes it on every trace as `release`. Compose cannot run git,
+      # so it takes EUNOMIA_RELEASE from your shell, or "dev" when unset:
+      #   EUNOMIA_RELEASE=$(git rev-parse HEAD) docker compose up --build
+      args:
+        EUNOMIA_RELEASE: ${EUNOMIA_RELEASE:-dev}
     environment:
       # The API image defaults to NODE_ENV=production, where the start-up
       # checks refuse the published demo sign-in tokens below and the file
@@ -33,6 +39,9 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      # The same commit, for the web image's labels only (it shows no version).
+      args:
+        EUNOMIA_RELEASE: ${EUNOMIA_RELEASE:-dev}
     environment:
       NEXT_PUBLIC_EUNOMIA_API_URL: http://api:8787
       NEXT_PUBLIC_EUNOMIA_BEARER_TOKEN: demo-customer-001
