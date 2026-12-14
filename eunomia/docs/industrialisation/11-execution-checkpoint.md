@@ -21,3 +21,5 @@ E05 verifier baseline (the reply checks frozen at a version, with known failures
 E07 gate pinning (every input of the offline gate fingerprinted, and the gate shown to repeat from a clean state): [16-e07-gate-pinning.md](16-e07-gate-pinning.md).
 
 E06 gateway inventory (how every tool call is authorised, checked, limited and recorded today; the gaps and the next small PRs): [17-e06-gateway-inventory.md](17-e06-gateway-inventory.md).
+
+E10 deployment inventory (images, CI, settings and secrets, health, migrations and release stamping today; dependency audit, SBOM and secret-scan results; the gaps and the next small PRs): [18-e10-deployment-inventory.md](18-e10-deployment-inventory.md).
