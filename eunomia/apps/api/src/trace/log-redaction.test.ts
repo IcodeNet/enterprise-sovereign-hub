@@ -353,3 +353,48 @@ test("objects passed as message arguments (%j, %o) are checked too", async () =>
   assert.equal(lines[2].msg, "logged plain kept");
   assert.equal(body.password, "fmt-secret");
 });
+
+// PR #86 broke ordinary log lines once (a logged URL became "[unable to
+// serialize ...]"). This test sends real requests through Fastify, so the
+// request and reply log lines Fastify writes itself are checked as written.
+test("the fields every request log line needs stay readable: msg, reqId, url, statusCode, err.message", async () => {
+  const { lines, option } = capture();
+  const app = Fastify({ logger: withLogRedaction(option) });
+  app.get("/v1/ok", async () => ({ ok: true }));
+  app.get("/v1/fails", async () => {
+    throw new Error("platform call failed");
+  });
+  await app.ready();
+  const ok = await app.inject({
+    method: "GET",
+    url: "/v1/ok?page=2",
+    headers: { authorization: "Bearer inject-secret-1" },
+  });
+  const failed = await app.inject({ method: "GET", url: "/v1/fails" });
+  await app.close();
+  assert.equal(ok.statusCode, 200);
+  assert.equal(failed.statusCode, 500);
+  const output = lines.join("\n");
+  assert.doesNotMatch(output, /inject-secret|\[unable to serialize/);
+  const rows = lines.map((line) => JSON.parse(line) as Record<string, any>);
+  const incoming = rows.find(
+    (row) => row.msg === "incoming request" && row.req.url === "/v1/ok?page=2",
+  );
+  const completed = rows.find(
+    (row) => row.msg === "request completed" && row.res.statusCode === 200,
+  );
+  const errorLine = rows.find((row) => row.err !== undefined);
+  assert.ok(incoming && completed && errorLine, "Fastify wrote its request, reply and error lines");
+  // reqId ties a request's lines together; it must survive as the same readable value.
+  assert.equal(typeof incoming.reqId, "string");
+  assert.equal(completed.reqId, incoming.reqId);
+  assert.equal(incoming.req.method, "GET");
+  assert.equal(typeof completed.responseTime, "number");
+  assert.equal(errorLine.err.message, "platform call failed");
+  assert.equal(errorLine.err.type, "Error");
+  assert.match(errorLine.err.stack, /platform call failed/);
+  // None of these ordinary fields is replaced anywhere in the output.
+  for (const row of rows) {
+    for (const key of ["msg", "reqId", "level", "time"]) assert.notEqual(row[key], REDACTED, key);
+  }
+});
