@@ -129,3 +129,28 @@ test("realtime stream response includes CORS allow-origin for configured origin"
     await app.close();
   }
 });
+
+test("closing the server ends open live-event streams, so a graceful stop is not held up", async () => {
+  const app = buildApp();
+  await app.listen({ host: "127.0.0.1", port: 0 });
+  const address = app.server.address();
+  if (!address || typeof address === "string") throw new Error("no test server address");
+  const response = await fetch(`http://127.0.0.1:${address.port}/v1/realtime/stream`, {
+    headers: { authorization: "Bearer demo-customer-001" },
+  });
+  assert.equal(response.status, 200);
+  const reader = response.body!.getReader();
+  await reader.read();
+  // A stream never ends by itself; without the close step app.close() waits for it.
+  const limitMs = 2_000;
+  let timer: NodeJS.Timeout | undefined;
+  const outcome = await Promise.race([
+    app.close().then(() => "closed"),
+    new Promise<string>((resolve) => (timer = setTimeout(() => resolve("still open"), limitMs))),
+  ]);
+  clearTimeout(timer);
+  assert.equal(outcome, "closed");
+  // The client sees the stream end.
+  let done = false;
+  while (!done) done = (await reader.read()).done;
+});

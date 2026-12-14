@@ -8,6 +8,15 @@ function writeSse(reply: { raw: NodeJS.WritableStream }, event: RealtimeEvent): 
 }
 
 export function registerRealtimeRoutes(app: FastifyInstance, allowedCorsOrigins: string[]): void {
+  /**
+   * Open streams, ended when the server closes. A stream never ends by itself,
+   * so without this a graceful stop (shared/graceful-stop.ts) would wait for
+   * its whole time limit whenever a developer view was open.
+   */
+  const openStreams = new Set<() => void>();
+  app.addHook("preClose", async () => {
+    for (const end of openStreams) end();
+  });
   app.get(
     "/v1/realtime/stream",
     { preHandler: authenticateRealtimeRequest },
@@ -46,11 +55,14 @@ export function registerRealtimeRoutes(app: FastifyInstance, allowedCorsOrigins:
         });
       }, 15000);
 
-      request.raw.on("close", () => {
+      const end = (): void => {
+        openStreams.delete(end);
         clearInterval(keepAlive);
         unsubscribe();
         reply.raw.end();
-      });
+      };
+      openStreams.add(end);
+      request.raw.on("close", end);
 
       return reply;
     },
