@@ -1,6 +1,4 @@
-import { detectGoalCue, goalSuggestionSentence } from "../goals/goal-cues.js";
-import { goalRef } from "../goals/goal-facts.js";
-import type { GoalStore } from "../goals/goal-store.js";
+import { goalsFeatureFor, type GoalReader } from "../domain/goals-feature.js";
 import { noAlerts, type AlertGuard } from "../alerts/alert-guard.js";
 import { memoryHandoffChannel, type HandoffChannel } from "../care/handoff.js";
 import { idempotencyHooks, IdempotentReplies } from "../shared/idempotent-replies.js";
@@ -50,6 +48,7 @@ import type { WriteService } from "../writes/service.js";
 import { noopTurnTelemetry, type TurnTelemetry } from "../trace/turn-telemetry.js";
 import { principalIdForToken, unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
 import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
+import { turnRecordRef } from "../shared/turn-facts.js";
 
 const ChatRequest = z.object({
   message: z.string().min(1).max(2000),
@@ -131,7 +130,7 @@ interface ChatRouteOptions {
   /** Replies kept per Idempotency-Key; a fresh store per app when not given. */
   idempotentReplies?: IdempotentReplies;
   /** The customer's saved goals (owner decisions 2026-11-04); none in route tests that do not need them. */
-  goals?: GoalStore;
+  goals?: GoalReader;
   /** The platform's writes, offered as a card web chat can show (docs/platform-tools.md, Writes). */
   writes?: WriteService;
 }
@@ -384,7 +383,7 @@ export function registerChatRoutes(
         llmCalls,
         replyChecks,
         consent: outcome.consent ?? null,
-        goal: goalRef(goal),
+        goal: turnRecordRef(goal),
         latencyMs,
         writeTrace: outcome.writeTrace,
       });
@@ -456,10 +455,12 @@ export function registerChatRoutes(
          * offered on an answered turn when the customer has no goal or a
          * different one, never alongside a consent card.
          */
-        // Only where the domain has goals (docs/installation-extraction.md, fix 1).
-        const cue = domainPack(installationSettings().domain).features.goals
-          ? detectGoalCue(message)
-          : null;
+        // Only where the domain has goals (docs/installation-extraction.md, fix 1);
+        // goals on with no feature registered throws rather than dropping the cue.
+        const cue =
+          goalsFeatureFor(domainPack(installationSettings().domain).features.goals)?.detectCue(
+            message,
+          ) ?? null;
         const suggest =
           cue !== null &&
           turnReply.outcome.outcome === "reply_served" &&
@@ -472,10 +473,7 @@ export function registerChatRoutes(
           suggest
             ? {
                 ...turnReply.response,
-                goalSuggestion: {
-                  purpose: cue.purpose,
-                  sentence: goalSuggestionSentence(cue.purpose),
-                },
+                goalSuggestion: { purpose: cue.purpose, sentence: cue.sentence },
               }
             : turnReply.response,
           turnReply.extra,
@@ -514,7 +512,7 @@ export function registerChatRoutes(
       customerId: turn.customerId,
       channel: "chat" as const,
       input: [{ role: "user" as const, content: message }],
-      goal: goalRef(goal),
+      goal: turnRecordRef(goal),
       ...(experimentId && (options.devTools ?? devToolsEnabled()) ? { experimentId } : {}),
     };
     /**

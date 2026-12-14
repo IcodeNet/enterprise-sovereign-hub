@@ -11,6 +11,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { withTempDir } from "../shared/test-temp-dir.js";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
+import { MemoryCustomerGrantStore } from "../platform/customer-grants.js";
 import { MemoryPlatformKeyStore, newPlatformKey } from "../platform/keys.js";
 import { AgentMessage, WriteView } from "../routes/public-api-schemas.js";
 import { withHarness, type Harness } from "./test-savings-platform.js";
@@ -25,11 +26,13 @@ async function withPublicApi(
     h: Harness;
     call: (method: "GET" | "POST", url: string, payload?: unknown) => Promise<Response>;
     ask: (message: string, customer?: string) => Promise<AgentReply>;
+    keys: InstanceType<typeof MemoryPlatformKeyStore>;
   }) => Promise<void>,
   app: Record<string, unknown> = {},
 ) {
   const keys = new MemoryPlatformKeyStore();
   const { key, secret } = newPlatformKey({
+    partnerId: "test-partner",
     name: "testsavings-app",
     scope: "runtime",
     now: new Date().toISOString(),
@@ -60,11 +63,17 @@ async function withPublicApi(
         assert.equal(answered.statusCode, 200, answered.body);
         return AgentMessage.parse(answered.json());
       };
-      await run({ h, call, ask });
+      await run({ h, call, ask, keys });
     },
     {
       app: {
-        publicApi: { keys, publicConversations: new MemoryPublicConversationStore() },
+        publicApi: {
+          keys,
+          publicConversations: new MemoryPublicConversationStore(),
+          customerGrants: new MemoryCustomerGrantStore({
+            "test-partner": ["customer-001", "customer-006"],
+          }),
+        },
         ...app,
       },
     },
@@ -212,5 +221,41 @@ test("maintenance pauses a relayed press, in the public shape, and nothing is se
       },
       { maintenanceFile },
     );
+  });
+});
+
+test("another partner's key, not allowed this customer, cannot see or confirm the write (issue #49)", async () => {
+  await withPublicApi(async ({ h, call, ask, keys }) => {
+    const { write_request } = await ask("Give notice on my notice account");
+    const id = write_request!.write_id;
+    const other = newPlatformKey({
+      partnerId: "other-partner",
+      name: "other-app",
+      scope: "runtime",
+      now: new Date().toISOString(),
+    });
+    await keys.insert(other.key);
+    const asOther = (method: "GET" | "POST", url: string, payload?: object) =>
+      h.app.inject({
+        method,
+        url: `/public/v1${url}`,
+        headers: { authorization: `Bearer ${other.secret}` },
+        ...(payload ? { payload } : {}),
+      });
+    const press = { customer_id: ALEX, account_id: "acc-2001" };
+    const seen = await asOther("GET", `/writes/${id}?customer_id=${ALEX}`);
+    const pressed = await asOther("POST", `/writes/${id}/confirm`, press);
+    const missing = await call(
+      "GET",
+      `/writes/00000000-0000-4000-8000-000000000000?customer_id=${ALEX}`,
+    );
+    for (const response of [seen, pressed]) {
+      assert.equal(response.statusCode, 404, response.body);
+      assert.deepEqual(response.json(), missing.json(), "the same as a write that does not exist");
+    }
+    assert.equal(h.sent.length, 0, "nothing was sent");
+    // The partner that is allowed this customer still can.
+    assert.equal((await call("POST", `/writes/${id}/confirm`, press)).statusCode, 200);
+    assert.equal(h.sent.length, 1);
   });
 });

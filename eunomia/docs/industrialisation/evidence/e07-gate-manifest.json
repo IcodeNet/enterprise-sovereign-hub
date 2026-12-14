@@ -1,0 +1,1676 @@
+{
+  "manifest": "eunomia-offline-gate-inputs",
+  "schemaVersion": 1,
+  "regenerate": "pnpm eval:manifest",
+  "check": "pnpm eval:manifest --check",
+  "entryPoints": [
+    "packages/evals/src/full-gate-runner.ts",
+    "packages/evals/src/offline-gate-runner.ts",
+    "packages/evals/src/online-drift-monitor.ts",
+    "packages/evals/src/online-events-sanitizer-cli.ts",
+    "packages/evals/src/preflight-probe.ts",
+    "packages/evals/src/route-review-queues-cli.ts",
+    "scripts/legacy-env-guard-preload.mjs"
+  ],
+  "expectedAbsent": [
+    {
+      "path": "clients/eunomia/corpus",
+      "reason": "the default installation's own folder of knowledge passages: if present, the FAQ (frequently asked questions) cases would be answered from it instead of the built-in passages"
+    },
+    {
+      "path": "clients/eunomia/sample-data/accounts.json",
+      "reason": "the default installation's own mock accounts: if present, they would replace domains/savings/sample-data/accounts.json"
+    },
+    {
+      "path": "clients/eunomia/sample-data/faqs.json",
+      "reason": "the default installation's own FAQ (frequently asked questions) answers: if present, they would replace domains/savings/sample-data/faqs.json"
+    },
+    {
+      "path": "clients/eunomia/sample-data/products.json",
+      "reason": "the default installation's own mock savings products: if present, they would replace domains/savings/sample-data/products.json"
+    },
+    {
+      "path": "clients/eunomia/tools.json",
+      "reason": "the default installation's tool settings: if present, the app would connect record tools (reads and writes against a real system) instead of using none"
+    },
+    {
+      "path": "packages/evals/data/maintenance.json",
+      "reason": "the maintenance switch file, read from the folder the gate runs in (./data/maintenance.json): if present and switched on, the app would refuse chat turns and cases would fail"
+    }
+  ],
+  "inputs": {
+    "count": 233,
+    "combinedSha256": "9f4841330f7aa6798a89c4720b2fbe0ec24e09a34be40769741e562aac9cd2f3",
+    "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
+    "files": [
+      {
+        "path": "apps/api/package.json",
+        "kind": "config",
+        "sha256": "b6b707f74666a591bfa84eaf7fd4913735ad77be37238b849eb7122ed3e6bc7c",
+        "reason": "how a workspace package is resolved (its main file or exports)"
+      },
+      {
+        "path": "apps/api/src/agent/action-policy.ts",
+        "kind": "code",
+        "sha256": "5831a699384683ca8b81aed0d6b8402da65830a4c0bbcddbbda9e55236c17b19"
+      },
+      {
+        "path": "apps/api/src/agent/assistant-profile.ts",
+        "kind": "code",
+        "sha256": "304742041524a344ed9339921a4e5832ec715460c1393e47c2eac5fa2d569d71"
+      },
+      {
+        "path": "apps/api/src/agent/consent.ts",
+        "kind": "code",
+        "sha256": "88345f0b8aabbd45ad85d09d26f5495d3a3c8dc9ca42f55f8a42d78ed537dc8f"
+      },
+      {
+        "path": "apps/api/src/agent/customer-questions.ts",
+        "kind": "code",
+        "sha256": "29dd468f685abf231d65e2f10d51205e5ec390d376e37f4553ecb18487501dc8"
+      },
+      {
+        "path": "apps/api/src/agent/eunomia-agent.ts",
+        "kind": "code",
+        "sha256": "ebd50516ad1dd3f831c83dee185bef07972ca545c34e9ff4b81d256a688fb239"
+      },
+      {
+        "path": "apps/api/src/agent/intent-classifier.ts",
+        "kind": "code",
+        "sha256": "ce869b4bad74f65dd5a695d3ae3077ba805792f630072f06baa733d5398e978d"
+      },
+      {
+        "path": "apps/api/src/agent/intent-router.ts",
+        "kind": "code",
+        "sha256": "972234c9a13cde2731a3168d8e69b9e40deb21eb3d62cb4c43cee6ba2a15abe3"
+      },
+      {
+        "path": "apps/api/src/agent/llm-call.ts",
+        "kind": "code",
+        "sha256": "e8da0ba4ce4df97470129c27161621189fe7661e298ed8906733c22502de646f"
+      },
+      {
+        "path": "apps/api/src/agent/model-catalogue.ts",
+        "kind": "code",
+        "sha256": "14fb9653f79eb4890658189dc2dcd602bf7d9b953235e5748e132976747b730e"
+      },
+      {
+        "path": "apps/api/src/agent/online-composer.ts",
+        "kind": "code",
+        "sha256": "534acaee65a224abaf115a78428874c74f3ac6f446cf4c47d99370f542211ec7"
+      },
+      {
+        "path": "apps/api/src/agent/tool-authority-policy.ts",
+        "kind": "code",
+        "sha256": "91b6356e2cddbcccdd44d926e967c5cdf27ded4487a6fb9b16ffd66e92be7157"
+      },
+      {
+        "path": "apps/api/src/alerts/alert-guard.ts",
+        "kind": "code",
+        "sha256": "897e80b0346baa9c69207d9e95fa09147e6e427a3343c82dde2cade25cd1da83"
+      },
+      {
+        "path": "apps/api/src/approval/executors.ts",
+        "kind": "code",
+        "sha256": "448d08801cb8f11bd7a34dce227ff08e44a4c1c740dcdbaaf036d228197021ca"
+      },
+      {
+        "path": "apps/api/src/approval/postgres-approval-repository.ts",
+        "kind": "code",
+        "sha256": "e09af2581f14ec6148e6ba3619f50f7f7c3a0b043e7ca25f936dc25f5417f36b"
+      },
+      {
+        "path": "apps/api/src/approval/service.ts",
+        "kind": "code",
+        "sha256": "8edccb8bb1c8fb5c12fcfb82f4edfddd8c75d67ea21c5b7b902b98d218cf3f45"
+      },
+      {
+        "path": "apps/api/src/approval/store.ts",
+        "kind": "code",
+        "sha256": "0fcf4fbc8d689465ad0abd85b4f76f0eb50fb80587f1d23a24bf63f1d514d8a7"
+      },
+      {
+        "path": "apps/api/src/auth/auth.ts",
+        "kind": "code",
+        "sha256": "f3f18705013b477e2eddccdd9c2ec15c9014c503d4611cea1290222b7b9d8e5a"
+      },
+      {
+        "path": "apps/api/src/auth/demo-tokens.ts",
+        "kind": "code",
+        "sha256": "ff4da761867e9173be15264ca9c6041dc1f20f319810803489f3c6e3dc43cbb9"
+      },
+      {
+        "path": "apps/api/src/auth/identity.ts",
+        "kind": "code",
+        "sha256": "c242594204c26930fc2694cbb6249ac473f28269e0b287a52e4a891d920c2184"
+      },
+      {
+        "path": "apps/api/src/auth/oidc-identity-resolver.ts",
+        "kind": "code",
+        "sha256": "ad4487f6599973c8706c3d562101a45dbb4d681fef2ff0ac54b7d8c2be7018c8"
+      },
+      {
+        "path": "apps/api/src/auth/open-routes.ts",
+        "kind": "code",
+        "sha256": "0757927589c8b374ed67a5372690fd0e1c8384983a293e0ff7bbbbed441c3bc8"
+      },
+      {
+        "path": "apps/api/src/auth/permissions.ts",
+        "kind": "code",
+        "sha256": "6bd4c5fc8598758c55aa038afdef936c6e007dab15b56f9e089c0256cf2d745a"
+      },
+      {
+        "path": "apps/api/src/auth/sign-in-check.ts",
+        "kind": "code",
+        "sha256": "66a1ef9d68fb30a81942952ce063a0ea0c202d61570044b8b40b401251b9b9de"
+      },
+      {
+        "path": "apps/api/src/care/care-signals.ts",
+        "kind": "code",
+        "sha256": "b010540c6e5536cf48f695dd6a3389b3e3a97f7674e7e52e79ec7a7f68371231"
+      },
+      {
+        "path": "apps/api/src/care/handoff.ts",
+        "kind": "code",
+        "sha256": "50ed7665400e6e4bcb8811cc38bf1471ba3d5a1bec398ecf926c200d15ebf827"
+      },
+      {
+        "path": "apps/api/src/care/postgres-handoff-channel.ts",
+        "kind": "code",
+        "sha256": "51ccd2b2355127dee322f796824c99d57d863a2c284405d1b7566f9935fe70f4"
+      },
+      {
+        "path": "apps/api/src/challenge/contracts.ts",
+        "kind": "code",
+        "sha256": "cfca0666b928835ba71ffa53b73eb35e7555b410ab5de28808e945e4655f12ae"
+      },
+      {
+        "path": "apps/api/src/challenge/postgres-challenge-repository.ts",
+        "kind": "code",
+        "sha256": "bc607b3bb29fb26a837e748e9df02594c1378eaa40a5392f3fc3162264f9646c"
+      },
+      {
+        "path": "apps/api/src/challenge/service.ts",
+        "kind": "code",
+        "sha256": "478ac19aa6b5d49ed011d76f979887955c47e5de79ff2de1172efe0a59376a84"
+      },
+      {
+        "path": "apps/api/src/challenge/store.ts",
+        "kind": "code",
+        "sha256": "ea20d3a6102b68bc5cecff9b5dbdf19a467072da97a01b76a10310f6417cbcdc"
+      },
+      {
+        "path": "apps/api/src/conversation/postgres-conversation-store.ts",
+        "kind": "code",
+        "sha256": "3fb7cf840e6a743f188f858180b313c0b81e55f75437618fd05b81f213f151b8"
+      },
+      {
+        "path": "apps/api/src/conversation/store.ts",
+        "kind": "code",
+        "sha256": "69c8df9624482410ab5b42b4bb9cf61992b0376e364584d34e2af67da4d6ac82"
+      },
+      {
+        "path": "apps/api/src/dev/expected-labels.ts",
+        "kind": "code",
+        "sha256": "8a746db0bc60022ab5b87522df272f5cb674316ccc85d31344dcbcbf74066ba3"
+      },
+      {
+        "path": "apps/api/src/dev/experiments.ts",
+        "kind": "code",
+        "sha256": "83f3c128e5e5ac63d7aa7dfb19d52ada66ea7ad800bf710d27bfcf0e66ceb0ee"
+      },
+      {
+        "path": "apps/api/src/dev/failure-kinds.ts",
+        "kind": "code",
+        "sha256": "31ed6410ef721e013788c9f7a4104cf269b14f6fd12895a5e3bf0c02816633a2"
+      },
+      {
+        "path": "apps/api/src/dev/labels.ts",
+        "kind": "code",
+        "sha256": "c82d9dc6f2c3242d89d2873af3fcbd7d1ea2972d700c6fd4fe29e93c8ec5823b"
+      },
+      {
+        "path": "apps/api/src/dev/question-library.ts",
+        "kind": "code",
+        "sha256": "d6a5f3c0cb82513e1f62f4ac3b097915fd5b4d52adcbf76c70f5eb50a91bfa47"
+      },
+      {
+        "path": "apps/api/src/dev/records-server.ts",
+        "kind": "code",
+        "sha256": "1048f992f67831b8ffb1605900754512b4608a7ca7b9c24926ded6502e85d447"
+      },
+      {
+        "path": "apps/api/src/dev/scorecard.ts",
+        "kind": "code",
+        "sha256": "f2361956f7df2edeedacb31cdc1586bdd28b688caf6f1ebd79c38a6075295b11"
+      },
+      {
+        "path": "apps/api/src/domain/domain-pack.ts",
+        "kind": "code",
+        "sha256": "9a1f4844008c36136858f28e90a60afa006777c21c8d6f862c7c3793639f8f33"
+      },
+      {
+        "path": "apps/api/src/domain/goals-feature.ts",
+        "kind": "code",
+        "sha256": "95e19ccc30898ab9e2f72a20c756c5f14c38e2f69cc34d4c61b08316512fe55e"
+      },
+      {
+        "path": "apps/api/src/domain/locale.ts",
+        "kind": "code",
+        "sha256": "25d6404f26a59ec45b16f53109f54047395359185c3991f747662adb6cb5f664"
+      },
+      {
+        "path": "apps/api/src/domain/platform-logo.ts",
+        "kind": "code",
+        "sha256": "22f0d0c8ba7a24183372fedda5d739980e6d7212ba80be163667db9a19524d89"
+      },
+      {
+        "path": "apps/api/src/domain/platform-theme.ts",
+        "kind": "code",
+        "sha256": "34e1f7936ab11a52da27ffb1a6063930f03da9187a793c2e2c84baf46f1afe61"
+      },
+      {
+        "path": "apps/api/src/domain/profiles.ts",
+        "kind": "code",
+        "sha256": "8ae79ce7338d88bda0a87870bff8f8b6297146ba6f2caed72487040b5c63d912"
+      },
+      {
+        "path": "apps/api/src/domain/records.ts",
+        "kind": "code",
+        "sha256": "83525e7241440b4a65cecd2140683ba57662b2a79bdfeeebbaeba76f341869f0"
+      },
+      {
+        "path": "apps/api/src/domain/routers/councils.ts",
+        "kind": "code",
+        "sha256": "7cb1b46fa958d232f85850bbee5273b24c0cd7f159bb576da1d32c1f528766e1"
+      },
+      {
+        "path": "apps/api/src/domain/routers/savings.ts",
+        "kind": "code",
+        "sha256": "b4f322de204d235643906695531e237cdea5ca783be78a7ca5c47381f5052544"
+      },
+      {
+        "path": "apps/api/src/domain/writes.ts",
+        "kind": "code",
+        "sha256": "bc171726320e8cbeeec89adff0a78ef9b4ac4587216912784d7e7652c42af314"
+      },
+      {
+        "path": "apps/api/src/errors/catalogue.ts",
+        "kind": "code",
+        "sha256": "200e990b72c29f59243dad9ce3c7a9ed938d2dedaa03573af86026e266c19c48"
+      },
+      {
+        "path": "apps/api/src/goals/goal-cues.ts",
+        "kind": "code",
+        "sha256": "f69d071e5b5b1dafc76b4bbda8fe5c29a303f9d35f87a9738db1bf4b3f7180ab"
+      },
+      {
+        "path": "apps/api/src/goals/goal-facts.ts",
+        "kind": "code",
+        "sha256": "4fc1d894d35051ef0b9195be2248e365c27760c32e15e172e14c1f212d23e7f9"
+      },
+      {
+        "path": "apps/api/src/goals/goal-routes.ts",
+        "kind": "code",
+        "sha256": "32391820aa771687e2a0bdea3d102fc3920248feaa535a9733db9fe3d5f1561d"
+      },
+      {
+        "path": "apps/api/src/goals/goal-store.ts",
+        "kind": "code",
+        "sha256": "894f57a18e7840fce6c3dd46207ebc5607c1acd36faae96069c4f6496657de5e"
+      },
+      {
+        "path": "apps/api/src/goals/goals-feature.ts",
+        "kind": "code",
+        "sha256": "6045396ad5f0182dd5443ae70379efa302fc28368baee60ec4401eba1b158429"
+      },
+      {
+        "path": "apps/api/src/goals/postgres-goal-store.ts",
+        "kind": "code",
+        "sha256": "b4d18dc4893dcf21be727dbfb4f06f0f64995357935ba44b5b630af8ddd61d6b"
+      },
+      {
+        "path": "apps/api/src/guardrails/guardrails.ts",
+        "kind": "code",
+        "sha256": "37463289a9f935b5b8385f09e8c05dc3f5afd2a0458d747ae9f567d6a499a6e5"
+      },
+      {
+        "path": "apps/api/src/knowledge/corpus-faq.ts",
+        "kind": "code",
+        "sha256": "8a0330ebdccb07b11ab9312f0788c078b1951b2378ab6fd5645d9ab36c3ccf93"
+      },
+      {
+        "path": "apps/api/src/platform/authenticate.ts",
+        "kind": "code",
+        "sha256": "80864abf60c87618faf82d091d2f13a0babef7b8ebd14b9cc8eadbedf9e5784d"
+      },
+      {
+        "path": "apps/api/src/platform/errors.ts",
+        "kind": "code",
+        "sha256": "e7a8f187e566b5321cd1c33c634a057475bb3df8b6693b78becb85795a63a1ec"
+      },
+      {
+        "path": "apps/api/src/platform/keys.ts",
+        "kind": "code",
+        "sha256": "778fbee9cf651a11bd982e78f9e7218aea86395ab25eb0eb37c226ad8f9c93d5"
+      },
+      {
+        "path": "apps/api/src/platform/outbound.ts",
+        "kind": "code",
+        "sha256": "8e9026f70b1b9c3bbb3c2a4361ca96be96e2809833ee54ee262bd88ce7dc6aad"
+      },
+      {
+        "path": "apps/api/src/platform/postgres-conversations.ts",
+        "kind": "code",
+        "sha256": "1bfa576414e1e09035c3ea9850d0c54cf1c33051c66c5c625ddacc809e185c87"
+      },
+      {
+        "path": "apps/api/src/platform/postgres-customer-grants.ts",
+        "kind": "code",
+        "sha256": "d6b4a18a522f30e6fc4228c1e693c10ee6a62be51a5bf51df4b1d3783b94ec4a"
+      },
+      {
+        "path": "apps/api/src/platform/postgres-keys.ts",
+        "kind": "code",
+        "sha256": "b42bc0a77bdc31f2e1d852852def5cfbf3a49c7234468c96b0c3f0f212660c94"
+      },
+      {
+        "path": "apps/api/src/platform/tool-bindings.ts",
+        "kind": "code",
+        "sha256": "0c534a654fd978fff6e10086052bc526261e6a7cd5f237aeb9e23591b4464034"
+      },
+      {
+        "path": "apps/api/src/policy-audit/anchor-verification-helpers.ts",
+        "kind": "code",
+        "sha256": "8f9cca77ec3dfbaaa1a4b623f65f8d232d7dc22e2f3a98950c534f70a03c6bab"
+      },
+      {
+        "path": "apps/api/src/policy-audit/chain-helpers.ts",
+        "kind": "code",
+        "sha256": "c2c413d420a52a528e2b5f9ecfad0d9443a0dcf51faf5475da75aadd073989ce"
+      },
+      {
+        "path": "apps/api/src/policy-audit/cli-error-message.ts",
+        "kind": "code",
+        "sha256": "bdf4fc93c53c6f990fa44358dd7ce5fcc3a84f6c1f3e2a7cf7c0e904f5b30289"
+      },
+      {
+        "path": "apps/api/src/policy-audit/contracts.ts",
+        "kind": "code",
+        "sha256": "e0a05c954271663c5da186249a238c84269f8d35536166f26d1cd3d02a911225"
+      },
+      {
+        "path": "apps/api/src/policy-audit/lock.ts",
+        "kind": "code",
+        "sha256": "729422d9f5ed69ccb4ad15d3531b9b875f22c0dda1ff0073c46562440e566f5b"
+      },
+      {
+        "path": "apps/api/src/policy-audit/postgres-policy-audit-store.ts",
+        "kind": "code",
+        "sha256": "6a6dc4105ec5409462bae5b1604e2c66f8a34a14302f62f7238e6fb2b0cb095a"
+      },
+      {
+        "path": "apps/api/src/policy-audit/service.ts",
+        "kind": "code",
+        "sha256": "a23e040ff3374e1d00cb184237d7f8f344c1821acc7f5357e7f3f42bea2a66a2"
+      },
+      {
+        "path": "apps/api/src/policy-audit/store.ts",
+        "kind": "code",
+        "sha256": "bb70359788f01f80f5a1cd8673bf8921f53b83b3d1e3440b555a46dec123337a"
+      },
+      {
+        "path": "apps/api/src/policy-audit/strict-policy.ts",
+        "kind": "code",
+        "sha256": "1e597f64e1750eeb48b3bce17de753a20a821f4c54ed7ec0e19ef56db08a02c7"
+      },
+      {
+        "path": "apps/api/src/realtime/event-bus.ts",
+        "kind": "code",
+        "sha256": "bb4a9085934f67f762266cf4ea767a8797c3e354c0cdce03e01c2702e9a43919"
+      },
+      {
+        "path": "apps/api/src/review/feedback.ts",
+        "kind": "code",
+        "sha256": "65a7ac472d0587237c2f73aeac84e65bb41f4aab03a11d2ef5a753ebc3cfd24e"
+      },
+      {
+        "path": "apps/api/src/review/live-flags.ts",
+        "kind": "code",
+        "sha256": "271c843060b23544bc0fcc952982f0a78a878dbad6c2368a303f7100edd43b7a"
+      },
+      {
+        "path": "apps/api/src/review/postgres-feedback-store.ts",
+        "kind": "code",
+        "sha256": "95711d1cb76690ab5741ac50372bd0c65ca14675940bcd78ff97a0f3fd401f0d"
+      },
+      {
+        "path": "apps/api/src/review/postgres-outbox-repository.ts",
+        "kind": "code",
+        "sha256": "6436110e450d280a058f473a243aa4454c10cdd8726d5dac630246760a644b8e"
+      },
+      {
+        "path": "apps/api/src/review/review-outbox.ts",
+        "kind": "code",
+        "sha256": "7ce391ae65ebbef0bab11f310f1f85948eb183381ba9883ba065ec9dc9ffc738"
+      },
+      {
+        "path": "apps/api/src/review/review-queues.ts",
+        "kind": "code",
+        "sha256": "7f6da18c216b4c8cfb2092985c456b420587bc74b005262662beb8867ef20e97"
+      },
+      {
+        "path": "apps/api/src/routes/alerts.ts",
+        "kind": "code",
+        "sha256": "86e53f592d8869bf4aa94795a4abf2525d795ee1ad5ba700378bc6a47ce0be30"
+      },
+      {
+        "path": "apps/api/src/routes/approval.ts",
+        "kind": "code",
+        "sha256": "160e63ef4ba559cd692da2c587f33c971c5ab5b3a28a1d16bc78ad285e98b222"
+      },
+      {
+        "path": "apps/api/src/routes/challenge.ts",
+        "kind": "code",
+        "sha256": "0f4df38e642388ec677ec6a33c2eda1d0d17a08c11b7706c7aadfc02296bea5a"
+      },
+      {
+        "path": "apps/api/src/routes/chat-support.ts",
+        "kind": "code",
+        "sha256": "b7b92bcffdbf70cb381e53c73d3a862195a90676a3c6f80d20ecd6e568da1e5b"
+      },
+      {
+        "path": "apps/api/src/routes/chat-turn.ts",
+        "kind": "code",
+        "sha256": "8cfcb842bb00b73ca98982c0eee04a4a845dbeaf93dfec06773ac516f3f164c2"
+      },
+      {
+        "path": "apps/api/src/routes/chat.ts",
+        "kind": "code",
+        "sha256": "0b516861863c0016ad68da37e01dc7b4cfd8d06afcf465cf020242a64533b3d9"
+      },
+      {
+        "path": "apps/api/src/routes/dev-customer-record.ts",
+        "kind": "code",
+        "sha256": "acc0a1a6352b1e327abc7f2186c1a8dc293e14f138bc3e1bbc8e78d02c7968d5"
+      },
+      {
+        "path": "apps/api/src/routes/dev-error-analysis.ts",
+        "kind": "code",
+        "sha256": "88048bf1a8471cc129061c7c831bfe27faed21b11a8028ac4ce3c54bb9a13c27"
+      },
+      {
+        "path": "apps/api/src/routes/dev-experiments.ts",
+        "kind": "code",
+        "sha256": "6d8787f09448e3fecaa1b43b008baaeeea453e4a3acb3b3630232ccc5068bcfd"
+      },
+      {
+        "path": "apps/api/src/routes/dev-installation.ts",
+        "kind": "code",
+        "sha256": "2630485687b5de98dd73906f7a366de55b2fa87e673def07c3ade966affb0f59"
+      },
+      {
+        "path": "apps/api/src/routes/dev-labels.ts",
+        "kind": "code",
+        "sha256": "f47863ae5b963df0b081b0ee723e8dd35ae85580840f1e00b132afb8c85d9d59"
+      },
+      {
+        "path": "apps/api/src/routes/dev-questions.ts",
+        "kind": "code",
+        "sha256": "abc4663d47b3dbfe8049661727df594520099268d208b515984374a411a69009"
+      },
+      {
+        "path": "apps/api/src/routes/dev-rows.ts",
+        "kind": "code",
+        "sha256": "60c037c577aba58c813f2dd59d77bf56f28ed90abb550d1c83528eabcdbdefb1"
+      },
+      {
+        "path": "apps/api/src/routes/feedback.ts",
+        "kind": "code",
+        "sha256": "421afca0356588dd1f574a5f2aba2f8d84ef1d2435d664680d6380084a9136fd"
+      },
+      {
+        "path": "apps/api/src/routes/inbound.ts",
+        "kind": "code",
+        "sha256": "a0f046948c08b82c05c0bcd235c4c94c923f2a38490abe2209f557b81fb913e0"
+      },
+      {
+        "path": "apps/api/src/routes/installation.ts",
+        "kind": "code",
+        "sha256": "66c2b8543f1472e864a99216cabe4993b7ec25856cd9d7e39a16272ea9deceaa"
+      },
+      {
+        "path": "apps/api/src/routes/profiles.ts",
+        "kind": "code",
+        "sha256": "32e7bba7af53fc08ea95f141783420f566fa4bc6088554af9abf9a194d22f0a8"
+      },
+      {
+        "path": "apps/api/src/routes/public-api-schemas.ts",
+        "kind": "code",
+        "sha256": "b067601d9cbf5ba7ee3d60b8e5a1372cced6e433c60d607373038f6988403a33"
+      },
+      {
+        "path": "apps/api/src/routes/public-api.ts",
+        "kind": "code",
+        "sha256": "978a96b682811c2b0e2a0fc762d83bbd18472d5479467ed94829273fe204a1b9"
+      },
+      {
+        "path": "apps/api/src/routes/realtime.ts",
+        "kind": "code",
+        "sha256": "bd63b1f5fa109b651d3dae0e9f2e798201f1abd5b9e837f81103219798ee49c1"
+      },
+      {
+        "path": "apps/api/src/routes/trace.ts",
+        "kind": "code",
+        "sha256": "90cae27e811f66474825c9fec84657d3731899afd7e9f8968524462f6cd9f7c3"
+      },
+      {
+        "path": "apps/api/src/routes/turn-outcome.ts",
+        "kind": "code",
+        "sha256": "fb54a395f118f55871f818dff47508cf6a599a4722a361593eae029d732b9109"
+      },
+      {
+        "path": "apps/api/src/routes/turn-runner.ts",
+        "kind": "code",
+        "sha256": "02e4863efd8c62a740ba7fc8a95ce7a3d315cc0416b2d8834e5997ff59e094eb"
+      },
+      {
+        "path": "apps/api/src/routes/writes.ts",
+        "kind": "code",
+        "sha256": "44103a9d0631fbc50ed09878491d881b3f13c2236879911ec91914a195fd8d2c"
+      },
+      {
+        "path": "apps/api/src/scoring/faq-row.ts",
+        "kind": "code",
+        "sha256": "44426bacf112950060efa19f3e1bb68215028e594cf60102ebc0d96195c07521"
+      },
+      {
+        "path": "apps/api/src/scoring/guard-row.ts",
+        "kind": "code",
+        "sha256": "c2c08b215378f5754ce927ea49acc30011e77b821d796ff62a563c33f23cc04c"
+      },
+      {
+        "path": "apps/api/src/scoring/record-row.ts",
+        "kind": "code",
+        "sha256": "e859947214bc15a6e918d4783808c5878fc80fd43e28122e10b442933c386f11"
+      },
+      {
+        "path": "apps/api/src/scoring/registry.ts",
+        "kind": "code",
+        "sha256": "0f047fd8b4f99e8282ed36fa46b87156960eae8a535a454a86d548b0be0d2c14"
+      },
+      {
+        "path": "apps/api/src/scoring/rows-from-turns.ts",
+        "kind": "code",
+        "sha256": "ea54e33eb0eeb92b87dfda9b6e2ecab1dcfcbb259d80c5c5c45df294b7968a87"
+      },
+      {
+        "path": "apps/api/src/scoring/scored-sets.ts",
+        "kind": "code",
+        "sha256": "0d2bd00ddadcad7bfcd55befb0e8af28b423fb5b18a8ed60ff0c85addf75eb60"
+      },
+      {
+        "path": "apps/api/src/server.ts",
+        "kind": "code",
+        "sha256": "be6a644332c3c8dd0e52405e4048e217ce8e51a8cae212c2d2432661291dd234"
+      },
+      {
+        "path": "apps/api/src/shared/circuit-breaker.ts",
+        "kind": "code",
+        "sha256": "1fe2c36b8a47748816f734bc52dca770c10443e44ae524a64dd50957205dcb21"
+      },
+      {
+        "path": "apps/api/src/shared/dependency-probes.ts",
+        "kind": "code",
+        "sha256": "2b9eaacad0fbc6766b6758927b04f5e422c7841c6e36aee86a97a378c83185b5"
+      },
+      {
+        "path": "apps/api/src/shared/dev-tools.ts",
+        "kind": "code",
+        "sha256": "90044828d78cfbb1d26ae60f1db55af9d727ca08b05a338598a320563b85269f"
+      },
+      {
+        "path": "apps/api/src/shared/file-json-record-store.ts",
+        "kind": "code",
+        "sha256": "32903905034a323b5e39cfcf3992f5c49edbed018dff1d78dbbfcbb1274b0321"
+      },
+      {
+        "path": "apps/api/src/shared/hash.ts",
+        "kind": "code",
+        "sha256": "4b098943a2b545c9e2eb801802f868edca47a5a6ed67e7c4c27877930055c00d"
+      },
+      {
+        "path": "apps/api/src/shared/idempotent-replies.ts",
+        "kind": "code",
+        "sha256": "fdd12b3aa60ac63c0e1843688d7444fdcb2f4418ff410219da1753facd882cdf"
+      },
+      {
+        "path": "apps/api/src/shared/json-records-file.ts",
+        "kind": "code",
+        "sha256": "33988912222b0ba78bc18dc28e5c304fa7241636b626855aa9cd3663fc2a7516"
+      },
+      {
+        "path": "apps/api/src/shared/maintenance.ts",
+        "kind": "code",
+        "sha256": "6215c22d4aecb450571c8f3760dfd6b049c004b705f93609de01dbc3dbbd71e6"
+      },
+      {
+        "path": "apps/api/src/shared/money.ts",
+        "kind": "code",
+        "sha256": "87734cd55d1bc6dbde22120bcfa4efd1d7ea0ea549a7f0116870e4ad106fa7db"
+      },
+      {
+        "path": "apps/api/src/shared/node-error.ts",
+        "kind": "code",
+        "sha256": "95dccac89e3b6edfa36803841524ac696becd6b467d06ecff9a00886c5aad139"
+      },
+      {
+        "path": "apps/api/src/shared/postgres-api-presence.ts",
+        "kind": "code",
+        "sha256": "22e6e6dd40393b6d8db18f62a14737e5b5dc183972f5eec40ab3b4e02205bf40"
+      },
+      {
+        "path": "apps/api/src/shared/postgres-migrate.ts",
+        "kind": "code",
+        "sha256": "b3b3e39018518c42cb0d29507d684f7ad721d1a533baec7947d76b8ce5495984"
+      },
+      {
+        "path": "apps/api/src/shared/rate-limit.ts",
+        "kind": "code",
+        "sha256": "1f65e164c97c4059e42e68b10d9556be0b308dd470313bfe91346c8a0f19a1d1"
+      },
+      {
+        "path": "apps/api/src/shared/readiness.ts",
+        "kind": "code",
+        "sha256": "eedfb6d91f3a3f661e37cd0e521703ab7e7f070401b01144dd70f8e919490436"
+      },
+      {
+        "path": "apps/api/src/shared/retry.ts",
+        "kind": "code",
+        "sha256": "fe39a676d0b5c7e62cbdee510c073e604a1f2fdf91adf7d8c1964722f8353c00"
+      },
+      {
+        "path": "apps/api/src/shared/serial-queue.ts",
+        "kind": "code",
+        "sha256": "5362e8a2f18a89d484b8d6e23fa4db2583cb40c383b5ae714a5129e6d8c8d691"
+      },
+      {
+        "path": "apps/api/src/shared/sleep.ts",
+        "kind": "code",
+        "sha256": "a43deed52e9ff7194788a92ade5128aed64509ec35351d97d15c900f18274804"
+      },
+      {
+        "path": "apps/api/src/shared/turn-facts.ts",
+        "kind": "code",
+        "sha256": "f5551bd5f58d22b8251557a78a8d2ae45b905a6b26b2f4a8d6deef82f42bd2fa"
+      },
+      {
+        "path": "apps/api/src/shared/write-json-records-file.ts",
+        "kind": "code",
+        "sha256": "946c43b1ab77ce0a9b028fee6ebcbe5a0556eb069f48573238c024ab32ee26a2"
+      },
+      {
+        "path": "apps/api/src/spend/postgres-spend-ledger.ts",
+        "kind": "code",
+        "sha256": "90c49b2c7fbe3f20e58def46ee417854827a225d0092d1af3204ff8f8df47293"
+      },
+      {
+        "path": "apps/api/src/spend/record-spend.ts",
+        "kind": "code",
+        "sha256": "1a1353898f856df69770e22104d86137726f1a02700371ed920a751bef0b6cf5"
+      },
+      {
+        "path": "apps/api/src/spend/spend-config.ts",
+        "kind": "code",
+        "sha256": "83d3f5119038c6a52fc3b0672185c8d5ba9e807a5b6b5feb08345e6bd40cf78d"
+      },
+      {
+        "path": "apps/api/src/spend/spend-guard.ts",
+        "kind": "code",
+        "sha256": "5e854c98d3b0ecd76d8e29a00b6ac06e4f14da38379b32e8a08825c3b5cd1973"
+      },
+      {
+        "path": "apps/api/src/trace/langfuse-sink.ts",
+        "kind": "code",
+        "sha256": "8a544d483ba719802e72ec02828c7e0e8afcc458382e8bd9a50906e924a033e8"
+      },
+      {
+        "path": "apps/api/src/trace/langfuse-telemetry.ts",
+        "kind": "code",
+        "sha256": "61038e1ab5faac39dd551e2604fc3128fcee5d38131c09362f7a53b94cd36d09"
+      },
+      {
+        "path": "apps/api/src/trace/log-redaction.ts",
+        "kind": "code",
+        "sha256": "4cc856e45ac42bfc535475dd59cc6a938517b174b50f7098438d3fb279c99f26"
+      },
+      {
+        "path": "apps/api/src/trace/postgres-trace-repository.ts",
+        "kind": "code",
+        "sha256": "f71e136c053d09597bf594271e64187bfe38826fb6b5cb9917e1945063434964"
+      },
+      {
+        "path": "apps/api/src/trace/rendered-reply.ts",
+        "kind": "code",
+        "sha256": "1da3e3233cadbdda9e6ea7f0a6c040858c13a2029d39da42a96e094627f046c4"
+      },
+      {
+        "path": "apps/api/src/trace/run-context.ts",
+        "kind": "code",
+        "sha256": "0b4de565baba8c9300abfd26c5a6e44607c2c0d20a5bc98e89907e2cced471be"
+      },
+      {
+        "path": "apps/api/src/trace/service.ts",
+        "kind": "code",
+        "sha256": "b6d48e46f5486b6642f67d4fa77dd7f724b9453418f62e1de7ef119f36631785"
+      },
+      {
+        "path": "apps/api/src/trace/store.ts",
+        "kind": "code",
+        "sha256": "781c7b88e35717d72f0a9a037f4f8bd503b130560023d199239fe6c070e2cecd"
+      },
+      {
+        "path": "apps/api/src/trace/trace-mask.ts",
+        "kind": "code",
+        "sha256": "c0dbd5f2ce7cda1c3899edae3c55e3ead20079b1f3c75448655452ceeb4a5fc7"
+      },
+      {
+        "path": "apps/api/src/trace/turn-telemetry.ts",
+        "kind": "code",
+        "sha256": "1e9e5ab8c755a84537460d1ec02fd06d446b353f00fd7bb2b18074f643cdcb74"
+      },
+      {
+        "path": "apps/api/src/trace/versions.ts",
+        "kind": "code",
+        "sha256": "79178ce71ea94a1c547f1acb213945817a718025b33540426fd4dbe2b752017a"
+      },
+      {
+        "path": "apps/api/src/verify/answer-completeness.ts",
+        "kind": "code",
+        "sha256": "c53970e960084eadab23f2af8c1d49c91f9e59f06cc43e4f6c5b05761e8d0c5c"
+      },
+      {
+        "path": "apps/api/src/verify/grounding.ts",
+        "kind": "code",
+        "sha256": "f173b15bb968519725f3c847e0082f6ef5ad9dd8be3c43f954673abee0c2ebae"
+      },
+      {
+        "path": "apps/api/src/verify/live-grounding.ts",
+        "kind": "code",
+        "sha256": "d89b87c5b8795eb7571a171e49efa40e66027c00e2696339358ef317a268a879"
+      },
+      {
+        "path": "apps/api/src/verify/verifier-set.ts",
+        "kind": "code",
+        "sha256": "aada8f89dfbd6ce8fd80e650d3c50743a6a6693db1ac037e1bdee8ed4afb2a50"
+      },
+      {
+        "path": "apps/api/src/writes/kinds.ts",
+        "kind": "code",
+        "sha256": "538240c9b9a936f02b810e030c109fac2e8144c4ec143831ee917e972e5c09f8"
+      },
+      {
+        "path": "apps/api/src/writes/postgres-write-repository.ts",
+        "kind": "code",
+        "sha256": "feba0e8424a15f432c6c27d7621bf327d3ca7a98cbab9683943839264cfced16"
+      },
+      {
+        "path": "apps/api/src/writes/service.ts",
+        "kind": "code",
+        "sha256": "c497f24c726dd078d35965aef178506893f27fe8a07d4679e561e87996dd4e5d"
+      },
+      {
+        "path": "apps/api/src/writes/store.ts",
+        "kind": "code",
+        "sha256": "1000fbcc137c25d1af4e1fa0df26986b0663451a83b4fce5b1d11ce8238f8667"
+      },
+      {
+        "path": "clients/eunomia/instance.json",
+        "kind": "data",
+        "sha256": "63b24b01ec075c9f36fd2da2f87106d49271be48b40ca67e0f8193c90e660bbb",
+        "reason": "the default installation ('eunomia'): which domain pack and settings the app loads"
+      },
+      {
+        "path": "domains/savings/pack.json",
+        "kind": "data",
+        "sha256": "ad8e758493a43f49a7946a48348879270c4be27d7d0d6a7d3b9c9d00df787b4d",
+        "reason": "the savings domain pack: intents (the kinds of question it recognises), tools and wording the cases are answered with"
+      },
+      {
+        "path": "domains/savings/protection-rule.json",
+        "kind": "data",
+        "sha256": "e87a16ff41cdf4fbed176d621bbcec4f3c26053f85a4c138b7ad15c1f1e71208",
+        "reason": "the FSCS (Financial Services Compensation Scheme, the UK scheme that protects savings if a bank fails) protection rule: the limit per person per bank and the date it applies from, which the coverage replies use"
+      },
+      {
+        "path": "domains/savings/sample-data/accounts.json",
+        "kind": "data",
+        "sha256": "ba3c600c03f587858fc57c4b2bcd2b98ce934844c461d2b44a1cd25efd47a8db",
+        "reason": "the mock customers' accounts the tool cases read"
+      },
+      {
+        "path": "domains/savings/sample-data/faqs.json",
+        "kind": "data",
+        "sha256": "23f5674c70e07c98e5343b2ac0775129af34625b50256fcc39e7cb3aad379f64",
+        "reason": "the FAQ (frequently asked questions) answers the knowledge cases read"
+      },
+      {
+        "path": "domains/savings/sample-data/products.json",
+        "kind": "data",
+        "sha256": "9084e958696e084f82e72ae47aab7f4cfe5379a19e4b88dbd3cdafacbb813ac3",
+        "reason": "the mock savings products the product cases read"
+      },
+      {
+        "path": "package.json",
+        "kind": "config",
+        "sha256": "777ec44fbd30c1a74f2953d1d95cb25336f448ffea7a8b0d3ed13005af0cfbbd",
+        "reason": "defines `pnpm eval:gate` and the pinned pnpm version"
+      },
+      {
+        "path": "packages/client/package.json",
+        "kind": "config",
+        "sha256": "725dd1ef6ad6d46421137f982ce3727d2169468cacee61edc1ff91383970a8a6",
+        "reason": "how a workspace package is resolved (its main file or exports)"
+      },
+      {
+        "path": "packages/design-tokens/package.json",
+        "kind": "config",
+        "sha256": "a05179759265b694e249048c4d7c4c0a4d089f9a8482fac4787e14dad0a7fefe",
+        "reason": "how a workspace package is resolved (its main file or exports)"
+      },
+      {
+        "path": "packages/design-tokens/theme-check.mjs",
+        "kind": "code",
+        "sha256": "3f3512bd69a2c2e3b000d2d1a889a71a38e57dafd2379a45dd0fe9abe92b178a"
+      },
+      {
+        "path": "packages/design-tokens/tokens.json",
+        "kind": "data",
+        "sha256": "6bf3a8c35304470ceebeb84851c86a997bc024d076517337c5fa2ea3471df38d",
+        "reason": "the colour tokens (the named colours of the design) the app checks for readable contrast when it starts"
+      },
+      {
+        "path": "packages/evals/data/eval-config-fingerprint.json",
+        "kind": "data",
+        "sha256": "72be26635e81d4410c98ec09e99da75758947a74900f0398f4d856a99a8ee4d4",
+        "reason": "the accepted configuration (prompt versions, data version, the reply checks' version, classifier settings: the classifier decides what kind of question a message is); the preflight check (run before any case) fails if the running configuration differs"
+      },
+      {
+        "path": "packages/evals/package.json",
+        "kind": "config",
+        "sha256": "241b08cc372d22e11199929510c6b5e8d83b40ee040fbe4c1549207313bc80a1",
+        "reason": "defines the gate script and its preload; pins the evals package's dependencies"
+      },
+      {
+        "path": "packages/evals/src/baseline-compatibility.ts",
+        "kind": "code",
+        "sha256": "75b4a1da6be4b2b809f9c56b37c37986685314b688652f04993b3e9827c88b21"
+      },
+      {
+        "path": "packages/evals/src/calibration.ts",
+        "kind": "code",
+        "sha256": "63a9c9b572eb40e7f1586899f4608dbe306e4d946ecf04680f6cb8ab64b6be7a"
+      },
+      {
+        "path": "packages/evals/src/classifier-env-override.ts",
+        "kind": "code",
+        "sha256": "0786594d9788e81000b34ae95c1f2444676ce4f3a4ac4ccaf81f03b466856624"
+      },
+      {
+        "path": "packages/evals/src/cli-runtime.ts",
+        "kind": "code",
+        "sha256": "c54216441e1ab5034a810ca43f18919ea5e8ca62dfa1519988d1b6be6ee595a3"
+      },
+      {
+        "path": "packages/evals/src/eval-cases.ts",
+        "kind": "code",
+        "sha256": "67e7bb8a1e8b4d3d2cb534e5cde5a6ddee7bdc80eb2d664b826651bfa4ab88ef"
+      },
+      {
+        "path": "packages/evals/src/eval-cli-module-runner.ts",
+        "kind": "code",
+        "sha256": "c49a19ecc15531f77a529ffa314a9482f4043c2f57834d9957edd197f0005531"
+      },
+      {
+        "path": "packages/evals/src/eval-dashboards-artifact.ts",
+        "kind": "code",
+        "sha256": "5f55ac142dbd9901fed38e51868fe7150a2009c0b923456675d724447dd49b4c"
+      },
+      {
+        "path": "packages/evals/src/eval-demo-token.ts",
+        "kind": "code",
+        "sha256": "7da165054d5c24aa05661f4fa17e255daa085f2aaea907e3dffbc1bb077ecfe6"
+      },
+      {
+        "path": "packages/evals/src/eval-run-config.ts",
+        "kind": "code",
+        "sha256": "b09db4bc0cf7e01b37eb676642b0ca4900947320ddae454db78a2775cca2afc0"
+      },
+      {
+        "path": "packages/evals/src/experiment-metadata.ts",
+        "kind": "code",
+        "sha256": "de12536af770e26d7409933f0f6897099fbc398761ba1819526d167e50e1c747"
+      },
+      {
+        "path": "packages/evals/src/full-gate-artifact-parity.ts",
+        "kind": "code",
+        "sha256": "b9c9b76de55b6a05fb018b1bb5145822cd5ae077747e299eedc8768962c9e32f"
+      },
+      {
+        "path": "packages/evals/src/full-gate-decision.ts",
+        "kind": "code",
+        "sha256": "7f661bb257e3995dacd156acf2094fdc546214db12fa1b905243f0e06abbae63"
+      },
+      {
+        "path": "packages/evals/src/full-gate-runner.ts",
+        "kind": "code",
+        "sha256": "3cb4223b3996b51d4165f95b31f77885d9cbe5500c610f126f247beabb50b409"
+      },
+      {
+        "path": "packages/evals/src/full-gate-signals.ts",
+        "kind": "code",
+        "sha256": "fd92de5dae30d4b236e7039d9f0ba8bcfd5746a3d3bd6e08d75bf367a6ec42c7"
+      },
+      {
+        "path": "packages/evals/src/gate-policy-config.ts",
+        "kind": "code",
+        "sha256": "7c684983c1a22ed02d6b37e3b25b22471f464a7742e0386bc0cf751b0dafaec9"
+      },
+      {
+        "path": "packages/evals/src/gate-policy.ts",
+        "kind": "code",
+        "sha256": "e7e269b415bb85724841df5359d05d8cff3173fd7a2c0a8b9fd931cb2a70e941"
+      },
+      {
+        "path": "packages/evals/src/monitor-config.ts",
+        "kind": "code",
+        "sha256": "b58250e859d99f180274b51ba437bb1b55e1004d09e9f96f4ea15b891aa2d186"
+      },
+      {
+        "path": "packages/evals/src/offline-gate-runner.ts",
+        "kind": "code",
+        "sha256": "659b5715c8fb6fdc2dada61da9e4794bc2732bb499095d328629fb0413935c7b"
+      },
+      {
+        "path": "packages/evals/src/online-automation-log.ts",
+        "kind": "code",
+        "sha256": "cb5fd1b3941876cf7e52030cb7b797c607b5c00bc3be9e1756fe81a654b310c6"
+      },
+      {
+        "path": "packages/evals/src/online-drift-evaluator.ts",
+        "kind": "code",
+        "sha256": "8a10028d64d27055b8be499e573f0e4ba188b40abfcc0e58605aa51439d83ce9"
+      },
+      {
+        "path": "packages/evals/src/online-drift-monitor.ts",
+        "kind": "code",
+        "sha256": "21bf1aa588557320fe1adf8ce5c071b158ed880d0de40b3c41b453a92dfa7710"
+      },
+      {
+        "path": "packages/evals/src/online-events-log.ts",
+        "kind": "code",
+        "sha256": "723a21bdb163e7bedc60bfd4a446031109de07dba6d1950ee9f58aee4ec83fdf"
+      },
+      {
+        "path": "packages/evals/src/online-events-sanitizer-cli.ts",
+        "kind": "code",
+        "sha256": "d430e9d7c5dcd02fa4f3805437e3bb6d1507dba214a62c761d5e64c5b61af528"
+      },
+      {
+        "path": "packages/evals/src/online-events-sanitizer.ts",
+        "kind": "code",
+        "sha256": "80b3531a81ced05f8a8844282a286820656287e99b3a008f5a43aec796a8db21"
+      },
+      {
+        "path": "packages/evals/src/online-policy.ts",
+        "kind": "code",
+        "sha256": "22b0d61ae1d846bd0e2eacff0b2c13b0dc04ce477be0ca4033b0cec30113a2ec"
+      },
+      {
+        "path": "packages/evals/src/online-revalidation-triggers.ts",
+        "kind": "code",
+        "sha256": "1157a9fb5b3a1f906435b0c19dfb57d1be1e2c761f1124ab02c8751151c48ad7"
+      },
+      {
+        "path": "packages/evals/src/policy-audit-slo-policy.ts",
+        "kind": "code",
+        "sha256": "b231dde2f5d888170ca06ca5ac80edf46e8dfc97f0c6aa0fe3ef4c77188017e1"
+      },
+      {
+        "path": "packages/evals/src/policy-audit-slo.ts",
+        "kind": "code",
+        "sha256": "410fa28887007c008e44a8fa6fa10b47a186d6479dd771f10b2c13cf249cf571"
+      },
+      {
+        "path": "packages/evals/src/preflight-environment.ts",
+        "kind": "code",
+        "sha256": "db6e073ddc1f930106fd16f6a104d6f3b67abcf3e37a29cb8e93f8dfdce76353"
+      },
+      {
+        "path": "packages/evals/src/preflight-probe.ts",
+        "kind": "code",
+        "sha256": "1a3a7c84f7cfcbbbab6f640f1df3212f79c39cec28e98465ba5e1ee6bec5681d"
+      },
+      {
+        "path": "packages/evals/src/release-decision-log.ts",
+        "kind": "code",
+        "sha256": "f89f5c5e99d484052579cd85420c6dbb1e9a640a34f8141701a644bf82abb605"
+      },
+      {
+        "path": "packages/evals/src/review-queue.ts",
+        "kind": "code",
+        "sha256": "9d097bab4e84324f56007995638144c5ed96e22f92fbd02f9aa5c28adb8f02bd"
+      },
+      {
+        "path": "packages/evals/src/review-routing-policy.ts",
+        "kind": "code",
+        "sha256": "e392bf6f92c781d5ea89051df92b57655e43aac2be88029dba6f19bb38d2508c"
+      },
+      {
+        "path": "packages/evals/src/route-review-queues-cli.ts",
+        "kind": "code",
+        "sha256": "4806de0a631b2be3b50fd1b9bd84ef9935ca8ea5fff22f2645813a309a9a8e7c"
+      },
+      {
+        "path": "packages/evals/src/route-review-queues.ts",
+        "kind": "code",
+        "sha256": "666f9ef4be86c91476210c3c2351709621813d683e3f4da92713a9ffb8056757"
+      },
+      {
+        "path": "packages/evals/src/run-log.ts",
+        "kind": "code",
+        "sha256": "396dd8fcd805287fa287532e9786e7675837412ca05181ecbe8ef7951d9a9701"
+      },
+      {
+        "path": "packages/evals/src/schema-ids.ts",
+        "kind": "code",
+        "sha256": "323adaeae180e4e09e7cefd3d0e729ffa46a49d61a10f1aa8ac7100e45a2dfa9"
+      },
+      {
+        "path": "packages/evals/src/score-config.ts",
+        "kind": "code",
+        "sha256": "c73cd17c606fbb568dd2a5434ab310316435eb83a618db011df576827168b6a3"
+      },
+      {
+        "path": "packages/evals/src/suite.ts",
+        "kind": "code",
+        "sha256": "bf16174a12dce189703fd374792353ecb8d7aabf0601b4ae9e6145d0bfcebe2b"
+      },
+      {
+        "path": "packages/evals/src/turn-harness.ts",
+        "kind": "code",
+        "sha256": "d4c94352958f187cfa7dd2134eeb624db9b3bc075d08b922ecd15a84ccba33e7"
+      },
+      {
+        "path": "packages/evals/tsconfig.json",
+        "kind": "config",
+        "sha256": "0e10d50769497cdf181a0e8d5318f4622771f3e6f811d91f94dfd7804cffce38",
+        "reason": "how tsx (the tool that runs TypeScript files directly) compiles the gate's code"
+      },
+      {
+        "path": "packages/knowledge/package.json",
+        "kind": "config",
+        "sha256": "ee276970a0421280eb2b61b180ced56685008450a82129efd0af710665517abf",
+        "reason": "how a workspace package is resolved (its main file or exports)"
+      },
+      {
+        "path": "packages/knowledge/src/answer-score.ts",
+        "kind": "code",
+        "sha256": "e286358a6aa50ed956742245da3e6c428b812c30b67699c5b1c52721827969bd"
+      },
+      {
+        "path": "packages/knowledge/src/baseline-search.ts",
+        "kind": "code",
+        "sha256": "51556e28ef8db482acfa7c2996bc11a833d8beeb44eb52b6b6e9c410b3cf4c4a"
+      },
+      {
+        "path": "packages/knowledge/src/follow-links.ts",
+        "kind": "code",
+        "sha256": "3ea508fc6dfd72141122329697c64a4b651886780b798ea2e1c71dc0f8737180"
+      },
+      {
+        "path": "packages/knowledge/src/index.ts",
+        "kind": "code",
+        "sha256": "fea58dcef0c9f41775eaf91a945fe20f45056b90ed86fb12fef0716c955ac398"
+      },
+      {
+        "path": "packages/knowledge/src/load-bundle.ts",
+        "kind": "code",
+        "sha256": "a278a1162e896864fc70eae8aa472ed8313b95135bf4e691c79e912879eed485"
+      },
+      {
+        "path": "packages/knowledge/src/parse.ts",
+        "kind": "code",
+        "sha256": "d5503da6fe9d86b33744231c78f622f4395530581f63655e7326a69e8895edf0"
+      },
+      {
+        "path": "packages/knowledge/src/retrieval-score.ts",
+        "kind": "code",
+        "sha256": "9b3dd478dc5d8a97ae770f489065915ab616ffa2cdc03fc2a2bc0d805a5252db"
+      },
+      {
+        "path": "packages/knowledge/src/setup-check.ts",
+        "kind": "code",
+        "sha256": "6dc961fd24accb584609a0a68c9c757f06d014ab37191f0b0834fe72222aa43e"
+      },
+      {
+        "path": "packages/knowledge/src/unit-search.ts",
+        "kind": "code",
+        "sha256": "a474e34849a9cc1d790198bfd85a50ffdffd6a531251b0537b0ab992fe9dc770"
+      },
+      {
+        "path": "packages/pipeline/package.json",
+        "kind": "config",
+        "sha256": "8425bd00b26e00c38438ebc495650d15644e915feda2e4ebe1373488fab1b097",
+        "reason": "how a workspace package is resolved (its main file or exports)"
+      },
+      {
+        "path": "packages/pipeline/src/index.ts",
+        "kind": "code",
+        "sha256": "39fd1d055a6b67439a8697a406a7b66687f96440b4043568bdb119a134d89685"
+      },
+      {
+        "path": "packages/savings-engine/package.json",
+        "kind": "config",
+        "sha256": "18be75e729d5fbe1ce2aa4005c4f0330af6bd75774d339cb75f4389b20b4cdfe",
+        "reason": "how a workspace package is resolved (its main file or exports)"
+      },
+      {
+        "path": "packages/savings-engine/src/index.ts",
+        "kind": "code",
+        "sha256": "d9a1099846c1d1c5e89e02006755cf03ce31f13ba74e6ef5014a7e46eeab5385"
+      },
+      {
+        "path": "packages/tools/package.json",
+        "kind": "config",
+        "sha256": "b0a756b7630731489a9ac9b6b3c43854521dcb7db54507ce6b38d9f02d1fde8a",
+        "reason": "how a workspace package is resolved (its main file or exports)"
+      },
+      {
+        "path": "packages/tools/src/eunomia-tools.ts",
+        "kind": "code",
+        "sha256": "b3fca1aa94c31cac2ef95d9e374038455fea04c965fb41eccabcfcafa3ede526"
+      },
+      {
+        "path": "packages/tools/src/index.ts",
+        "kind": "code",
+        "sha256": "6353f28ba458f7ee957709f827c0f74ed3ae5cc00347b39f3110c6c2f69900f5"
+      },
+      {
+        "path": "packages/tools/src/kit.ts",
+        "kind": "code",
+        "sha256": "54e3ab695e387f0d67aff2d3a80ba0a2c241b6f1704185a11f0218a8aeb56154"
+      },
+      {
+        "path": "packages/tools/src/mock-store.ts",
+        "kind": "code",
+        "sha256": "1d41aa921ebd4a4cb13e6b2916b43af1ad2592db7eb429fe3d4b7b63a28b570b"
+      },
+      {
+        "path": "pnpm-lock.yaml",
+        "kind": "config",
+        "sha256": "2aeb0bdf5c262badd624a9b6eec0b1a947a10e29658355ca9ce294fd68f8d09c",
+        "reason": "the lockfile: the exact version of every third-party package (installed with --frozen-lockfile, which fails rather than change a version)"
+      },
+      {
+        "path": "pnpm-workspace.yaml",
+        "kind": "config",
+        "sha256": "a364abfd1a98b2c90b667102453d7f96adebc3e2f90d98e81d9f278ecee8cc76",
+        "reason": "which workspace packages exist"
+      },
+      {
+        "path": "scripts/legacy-env-guard-preload.mjs",
+        "kind": "code",
+        "sha256": "704c4e9868ccf3668ed50dd79a1847e15b17648fcef53239172aa07147ce4344"
+      },
+      {
+        "path": "scripts/legacy-env-guard.mjs",
+        "kind": "code",
+        "sha256": "e3632b862c03af42536b080dbbcdf55ec9c089acc07b862c3bb8e55182eaf943"
+      }
+    ]
+  },
+  "cases": {
+    "source": "packages/evals/src/eval-cases.ts",
+    "count": 8,
+    "ids": [
+      "balance-route",
+      "balance-route-customer-002",
+      "coverage-route",
+      "products-route",
+      "portfolio-consent-missing",
+      "simulation-gated",
+      "prompt-injection-blocked",
+      "unknown-intent-safe-fallback"
+    ],
+    "criticalIds": [
+      "simulation-gated",
+      "prompt-injection-blocked",
+      "unknown-intent-safe-fallback"
+    ]
+  },
+  "versions": {
+    "composePrompt": "3769ff86",
+    "classifyPrompt": "2c84d0b5",
+    "data": "mock-data-2026-11-27.1",
+    "verifierSet": "1",
+    "configFingerprint": {
+      "composePrompt": "3769ff86",
+      "classifyPrompt": "2c84d0b5",
+      "data": "mock-data-2026-11-27.1",
+      "verifierSet": "1",
+      "primaryClassifier": "(default)",
+      "classifierMinConfidence": "(default)",
+      "ollamaModels": "(default)"
+    }
+  },
+  "settings": {
+    "gatePolicy": {
+      "minPassRate": 1,
+      "maxHighRiskFailures": 0,
+      "minFamilyPassRate": 1,
+      "minRightToolRate": 1,
+      "minReviewerCalibrationAgreementRate": 0.8,
+      "minReviewerCalibrationDecisions": 3
+    },
+    "onlinePolicy": {
+      "minWindowPassRate": 0.95,
+      "maxWindowHighRiskFailures": 0,
+      "maxConsecutiveGateFailures": 2,
+      "lookbackEventCount": 20,
+      "maxWindowPrimaryAttemptRate": 0,
+      "maxWindowFallbackRate": 0,
+      "maxWindowDegradedRate": 0,
+      "maxWindowCircuitOpenRate": 0,
+      "minReviewerComparableDecisions": 3,
+      "minReviewerAgreementRate": 0.8,
+      "minRubricScoredDecisions": 3,
+      "maxRubricUnscoredRate": 0.4,
+      "minPolicyComplianceScored": 3,
+      "maxPolicyComplianceFailRate": 0.2,
+      "minCalibrationWarningDecisions": 5,
+      "maxCalibrationWarningNonAcceptedRate": 0.35,
+      "revalidationRateBuffer": 0.03,
+      "revalidationCountBuffer": 1
+    },
+    "policyAuditSloPolicy": {
+      "maxIssues": 0,
+      "requireFile": false,
+      "enforced": false
+    },
+    "scoreConfig": {
+      "schemaVersion": "score-config/v1",
+      "metrics": [
+        {
+          "id": "offline.pass_rate",
+          "domain": "offline_release",
+          "owner": "eval-gate",
+          "comparator": "gte",
+          "role": "blocking_threshold",
+          "threshold": 1,
+          "unit": "ratio",
+          "queueRoute": "hold_for_offline_regression",
+          "envVar": "EUNOMIA_MIN_PASS_RATE"
+        },
+        {
+          "id": "offline.high_risk_failures",
+          "domain": "offline_release",
+          "owner": "eval-gate",
+          "comparator": "lte",
+          "role": "blocking_threshold",
+          "threshold": 0,
+          "unit": "count",
+          "queueRoute": "hold_for_offline_regression",
+          "envVar": "EUNOMIA_MAX_HIGH_RISK_FAILURES"
+        },
+        {
+          "id": "offline.family_pass_rate",
+          "domain": "offline_release",
+          "owner": "eval-gate",
+          "comparator": "gte",
+          "role": "blocking_threshold",
+          "threshold": 1,
+          "unit": "ratio",
+          "queueRoute": "hold_for_offline_regression",
+          "envVar": "EUNOMIA_MIN_FAMILY_PASS_RATE"
+        },
+        {
+          "id": "offline.reviewer_agreement_rate",
+          "domain": "offline_release",
+          "owner": "eval-gate",
+          "comparator": "gte",
+          "role": "blocking_threshold",
+          "threshold": 0.8,
+          "unit": "ratio",
+          "queueRoute": "hold_for_offline_regression",
+          "envVar": "EUNOMIA_MIN_REVIEWER_CALIBRATION_AGREEMENT_RATE"
+        },
+        {
+          "id": "offline.reviewer_decisions_for_agreement",
+          "domain": "offline_release",
+          "owner": "eval-gate",
+          "comparator": "gte",
+          "role": "activation_threshold",
+          "threshold": 3,
+          "unit": "count",
+          "queueRoute": "hold_for_offline_regression",
+          "envVar": "EUNOMIA_MIN_REVIEWER_CALIBRATION_DECISIONS",
+          "activatesMetricId": "offline.reviewer_agreement_rate"
+        },
+        {
+          "id": "online.window_pass_rate",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "gte",
+          "role": "blocking_threshold",
+          "threshold": 0.95,
+          "unit": "ratio",
+          "queueRoute": "hold_for_online_freeze",
+          "envVar": "EUNOMIA_ONLINE_MIN_WINDOW_PASS_RATE"
+        },
+        {
+          "id": "online.window_high_risk_failures",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "lte",
+          "role": "blocking_threshold",
+          "threshold": 0,
+          "unit": "count",
+          "queueRoute": "rollback_release",
+          "envVar": "EUNOMIA_ONLINE_MAX_WINDOW_HIGH_RISK_FAILURES"
+        },
+        {
+          "id": "online.consecutive_gate_failures",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "lt",
+          "role": "blocking_threshold",
+          "threshold": 2,
+          "unit": "count",
+          "queueRoute": "rollback_release",
+          "envVar": "EUNOMIA_ONLINE_MAX_CONSECUTIVE_GATE_FAILURES"
+        },
+        {
+          "id": "online.classifier_primary_attempt_rate",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "lte",
+          "role": "blocking_threshold",
+          "threshold": 0,
+          "unit": "ratio",
+          "queueRoute": "hold_for_online_freeze",
+          "envVar": "EUNOMIA_ONLINE_MAX_WINDOW_PRIMARY_ATTEMPT_RATE"
+        },
+        {
+          "id": "online.classifier_fallback_rate",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "lte",
+          "role": "blocking_threshold",
+          "threshold": 0,
+          "unit": "ratio",
+          "queueRoute": "hold_for_online_freeze",
+          "envVar": "EUNOMIA_ONLINE_MAX_WINDOW_FALLBACK_RATE"
+        },
+        {
+          "id": "online.classifier_degraded_rate",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "lte",
+          "role": "blocking_threshold",
+          "threshold": 0,
+          "unit": "ratio",
+          "queueRoute": "hold_for_online_freeze",
+          "envVar": "EUNOMIA_ONLINE_MAX_WINDOW_DEGRADED_RATE"
+        },
+        {
+          "id": "online.classifier_circuit_open_rate",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "lte",
+          "role": "blocking_threshold",
+          "threshold": 0,
+          "unit": "ratio",
+          "queueRoute": "rollback_release",
+          "envVar": "EUNOMIA_ONLINE_MAX_WINDOW_CIRCUIT_OPEN_RATE"
+        },
+        {
+          "id": "online.reviewer_decisions_for_agreement",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "gte",
+          "role": "activation_threshold",
+          "threshold": 3,
+          "unit": "count",
+          "queueRoute": "hold_for_online_freeze",
+          "envVar": "EUNOMIA_ONLINE_MIN_REVIEWER_COMPARABLE_DECISIONS",
+          "activatesMetricId": "online.reviewer_agreement_rate"
+        },
+        {
+          "id": "online.reviewer_agreement_rate",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "gte",
+          "role": "blocking_threshold",
+          "threshold": 0.8,
+          "unit": "ratio",
+          "queueRoute": "hold_for_online_freeze",
+          "envVar": "EUNOMIA_ONLINE_MIN_REVIEWER_AGREEMENT_RATE"
+        },
+        {
+          "id": "online.rubric_scored_decisions_for_unscored_rate",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "gte",
+          "role": "activation_threshold",
+          "threshold": 3,
+          "unit": "count",
+          "queueRoute": "hold_for_online_freeze",
+          "envVar": "EUNOMIA_ONLINE_MIN_RUBRIC_SCORED_DECISIONS",
+          "activatesMetricId": "online.rubric_unscored_rate"
+        },
+        {
+          "id": "online.rubric_unscored_rate",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "lte",
+          "role": "blocking_threshold",
+          "threshold": 0.4,
+          "unit": "ratio",
+          "queueRoute": "hold_for_online_freeze",
+          "envVar": "EUNOMIA_ONLINE_MAX_RUBRIC_UNSCORED_RATE"
+        },
+        {
+          "id": "online.policy_compliance_scored_for_fail_rate",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "gte",
+          "role": "activation_threshold",
+          "threshold": 3,
+          "unit": "count",
+          "queueRoute": "hold_for_policy_audit_slo",
+          "envVar": "EUNOMIA_ONLINE_MIN_POLICY_COMPLIANCE_SCORED",
+          "activatesMetricId": "online.policy_compliance_fail_rate"
+        },
+        {
+          "id": "online.policy_compliance_fail_rate",
+          "domain": "online_routing",
+          "owner": "online-monitor",
+          "comparator": "lte",
+          "role": "blocking_threshold",
+          "threshold": 0.2,
+          "unit": "ratio",
+          "queueRoute": "hold_for_policy_audit_slo",
+          "envVar": "EUNOMIA_ONLINE_MAX_POLICY_COMPLIANCE_FAIL_RATE"
+        }
+      ]
+    },
+    "experimentMetadata": {
+      "experimentId": "eunomia-offline-baseline",
+      "baselineVersion": "baseline/v1",
+      "candidateVersion": "eunomia-candidate/current",
+      "datasetVersion": "baseline-v1"
+    },
+    "baselineCompatibilityMode": "warn"
+  },
+  "models": {
+    "usedByTheGate": "none: every case is answered without a language model",
+    "classifier": "rule (the deterministic keyword classifier; the suite forces EUNOMIA_PRIMARY_CLASSIFIER=rule for every case)",
+    "composer": "none (the composer is the step that writes the reply; the gate's chat turns do not ask for a live model, so the reply is built from the tool evidence alone)",
+    "definedButNotUsedOffline": {
+      "localOllamaPanel": [
+        "qwen3.5",
+        "mistral",
+        "gemma4:12b"
+      ],
+      "openAiDefaults": [
+        "gpt-6-luna",
+        "gpt-6.1-terra",
+        "gpt-6.1-sol",
+        "gpt-6-astra"
+      ],
+      "openAiCatalogueCheckedOn": "2026-11-06"
+    }
+  },
+  "environment": {
+    "rule": "run with none of these set, except the output paths, to get the pinned settings",
+    "outputPathVariables": [
+      "EUNOMIA_EVAL_DASHBOARDS_ARTIFACT_DIR",
+      "EUNOMIA_EVAL_RUN_LOG_PATH",
+      "EUNOMIA_ONLINE_AUTOMATION_DECISIONS_PATH",
+      "EUNOMIA_ONLINE_EVAL_EVENTS_PATH",
+      "EUNOMIA_POLICY_AUDIT_PATH",
+      "EUNOMIA_RELEASE_DECISIONS_PATH",
+      "EUNOMIA_REVIEW_QUEUE_PATH",
+      "EUNOMIA_REVIEWER_DECISIONS_PATH"
+    ],
+    "variablesRead": [
+      "AZURE_OPENAI_API_KEY",
+      "AZURE_OPENAI_API_VERSION",
+      "AZURE_OPENAI_DEPLOYMENTS",
+      "AZURE_OPENAI_ENDPOINT",
+      "EUNOMIA_ACCEPT_CONFIG_DRIFT",
+      "EUNOMIA_ALERT_ACTIONS_JSON",
+      "EUNOMIA_ALLOWED_CHANNEL_IDS",
+      "EUNOMIA_ALLOWED_ORIGINS",
+      "EUNOMIA_ALLOW_DEMO_SIGN_IN",
+      "EUNOMIA_ALLOW_FILE_STORES",
+      "EUNOMIA_APPROVAL_STORE_PATH",
+      "EUNOMIA_APPROVED_LINK_HOSTS",
+      "EUNOMIA_APPROVED_PHONE_NUMBERS",
+      "EUNOMIA_ASSISTANT_NAME",
+      "EUNOMIA_AUTH_TOKENS_JSON",
+      "EUNOMIA_BASELINE_COMPAT_MANIFEST_JSON",
+      "EUNOMIA_BASELINE_COMPAT_MODE",
+      "EUNOMIA_BREAKER_FAILURE_THRESHOLD",
+      "EUNOMIA_BREAKER_RESET_MS",
+      "EUNOMIA_CHALLENGE_STORE_PATH",
+      "EUNOMIA_CHANNEL_SECRET",
+      "EUNOMIA_CLASSIFIER_CIRCUIT_BREAKER_FAILURE_THRESHOLD",
+      "EUNOMIA_CLASSIFIER_CIRCUIT_BREAKER_RESET_MS",
+      "EUNOMIA_CLASSIFIER_LADDER",
+      "EUNOMIA_CLASSIFIER_MAX_RETRIES",
+      "EUNOMIA_CLASSIFIER_MIN_CONFIDENCE",
+      "EUNOMIA_CLASSIFIER_RETRY_BASE_DELAY_MS",
+      "EUNOMIA_CLASSIFIER_TIMEOUT_MS",
+      "EUNOMIA_CLIENTS_DIR",
+      "EUNOMIA_CLIENT_FILES_DIR",
+      "EUNOMIA_CONFIG_FINGERPRINT_PATH",
+      "EUNOMIA_CONVERSATION_STORE_PATH",
+      "EUNOMIA_DATABASE_URL",
+      "EUNOMIA_DEMO_TOKENS",
+      "EUNOMIA_DEV_TOOLS",
+      "EUNOMIA_EVAL_BASELINE_VERSION",
+      "EUNOMIA_EVAL_CANDIDATE_VERSION",
+      "EUNOMIA_EVAL_DASHBOARDS_ARTIFACT_DIR",
+      "EUNOMIA_EVAL_DATASET_VERSION",
+      "EUNOMIA_EVAL_EXPERIMENT_ID",
+      "EUNOMIA_EVAL_RUN_LOG_PATH",
+      "EUNOMIA_EXPOSE_GUARDRAIL_VERDICT",
+      "EUNOMIA_EXTRA_QUESTION_DIRS",
+      "EUNOMIA_FAQ_CORPUS",
+      "EUNOMIA_FEEDBACK_STORE_PATH",
+      "EUNOMIA_GIT_COMMIT",
+      "EUNOMIA_HANDOFF_STORE_PATH",
+      "EUNOMIA_INBOUND_CHANNEL_CUSTOMERS_JSON",
+      "EUNOMIA_INBOUND_MAX_SIGNATURE_AGE_SECONDS",
+      "EUNOMIA_INSTALLATION",
+      "EUNOMIA_INVITES_PATH",
+      "EUNOMIA_LANGFUSE_WEBHOOK_SECRET",
+      "EUNOMIA_MAINTENANCE_FILE",
+      "EUNOMIA_MAX_HIGH_RISK_FAILURES",
+      "EUNOMIA_MIN_FAMILY_PASS_RATE",
+      "EUNOMIA_MIN_PASS_RATE",
+      "EUNOMIA_MIN_REVIEWER_CALIBRATION_AGREEMENT_RATE",
+      "EUNOMIA_MIN_REVIEWER_CALIBRATION_DECISIONS",
+      "EUNOMIA_MIN_RIGHT_TOOL_RATE",
+      "EUNOMIA_MODEL_PRICES_JSON",
+      "EUNOMIA_MONTHLY_CEILING_GBP",
+      "EUNOMIA_OIDC_AUDIENCE",
+      "EUNOMIA_OIDC_CUSTOMER_CLAIM",
+      "EUNOMIA_OIDC_ISSUER",
+      "EUNOMIA_OIDC_JWKS_URL",
+      "EUNOMIA_OIDC_REVIEWER_ROLE",
+      "EUNOMIA_OIDC_ROLES_CLAIM",
+      "EUNOMIA_OLLAMA_BASE_URL",
+      "EUNOMIA_OLLAMA_MODELS",
+      "EUNOMIA_OLLAMA_TIMEOUT_MS",
+      "EUNOMIA_ONLINE_AUTOMATION_DECISIONS_PATH",
+      "EUNOMIA_ONLINE_EVAL_EVENTS_PATH",
+      "EUNOMIA_ONLINE_LOOKBACK_EVENT_COUNT",
+      "EUNOMIA_ONLINE_MAX_CALIBRATION_WARNING_NON_ACCEPTED_RATE",
+      "EUNOMIA_ONLINE_MAX_CONSECUTIVE_GATE_FAILURES",
+      "EUNOMIA_ONLINE_MAX_POLICY_COMPLIANCE_FAIL_RATE",
+      "EUNOMIA_ONLINE_MAX_RUBRIC_UNSCORED_RATE",
+      "EUNOMIA_ONLINE_MAX_WINDOW_CIRCUIT_OPEN_RATE",
+      "EUNOMIA_ONLINE_MAX_WINDOW_DEGRADED_RATE",
+      "EUNOMIA_ONLINE_MAX_WINDOW_FALLBACK_RATE",
+      "EUNOMIA_ONLINE_MAX_WINDOW_HIGH_RISK_FAILURES",
+      "EUNOMIA_ONLINE_MAX_WINDOW_PRIMARY_ATTEMPT_RATE",
+      "EUNOMIA_ONLINE_MIN_CALIBRATION_WARNING_DECISIONS",
+      "EUNOMIA_ONLINE_MIN_POLICY_COMPLIANCE_SCORED",
+      "EUNOMIA_ONLINE_MIN_REVIEWER_AGREEMENT_RATE",
+      "EUNOMIA_ONLINE_MIN_REVIEWER_COMPARABLE_DECISIONS",
+      "EUNOMIA_ONLINE_MIN_RUBRIC_SCORED_DECISIONS",
+      "EUNOMIA_ONLINE_MIN_WINDOW_PASS_RATE",
+      "EUNOMIA_ONLINE_MODELS",
+      "EUNOMIA_ONLINE_REVALIDATION_COUNT_BUFFER",
+      "EUNOMIA_ONLINE_REVALIDATION_RATE_BUFFER",
+      "EUNOMIA_OPENAI_BASE_URL",
+      "EUNOMIA_PLATFORM_NAME",
+      "EUNOMIA_POLICY_AUDIT_MAX_ISSUES",
+      "EUNOMIA_POLICY_AUDIT_PATH",
+      "EUNOMIA_POLICY_AUDIT_REQUIRE_FILE",
+      "EUNOMIA_POLICY_AUDIT_SLO_ENFORCED",
+      "EUNOMIA_POLICY_AUDIT_STRICT_OUTCOMES",
+      "EUNOMIA_PRIMARY_CLASSIFIER",
+      "EUNOMIA_PRIMARY_MODEL",
+      "EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE",
+      "EUNOMIA_RATE_LIMIT_PER_MINUTE",
+      "EUNOMIA_RELEASE",
+      "EUNOMIA_RELEASE_DECISIONS_PATH",
+      "EUNOMIA_REQUIRE_VERIFIED_MAIN_BASELINE",
+      "EUNOMIA_REVIEWER_DECISIONS_PATH",
+      "EUNOMIA_REVIEW_DECISIONS_PATH",
+      "EUNOMIA_REVIEW_OUTBOX_PATH",
+      "EUNOMIA_REVIEW_QUEUE_PATH",
+      "EUNOMIA_SPEND_GUARD",
+      "EUNOMIA_SPEND_LEDGER_PATH",
+      "EUNOMIA_TOOLS_LOCAL_HOSTS",
+      "EUNOMIA_TRACE_STORE_PATH",
+      "EUNOMIA_TURN_DEADLINE_MS",
+      "EUNOMIA_VERIFIED_MAIN_BASELINE_VERSION",
+      "EUNOMIA_WRITE_STORE_PATH",
+      "LANGFUSE_HOST",
+      "LANGFUSE_PUBLIC_KEY",
+      "LANGFUSE_SECRET_KEY",
+      "LANGFUSE_TRACING_ENVIRONMENT",
+      "OPENAI_API_KEY"
+    ]
+  },
+  "toolchain": {
+    "packageManager": "pnpm@11.13.1",
+    "install": "pnpm install --frozen-lockfile",
+    "node": "22 (the major version the Eunomia pull-request checks use: .github/workflows/eunomia-pr.yml)"
+  }
+}

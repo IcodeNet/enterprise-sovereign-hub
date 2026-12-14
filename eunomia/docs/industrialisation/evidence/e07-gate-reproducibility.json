@@ -1,0 +1,21 @@
+{
+  "report": "eunomia-offline-gate-reproducibility",
+  "command": "pnpm eval:reproduce",
+  "runs": 2,
+  "cleanState": "each run writes to its own new empty folder and runs with no EUNOMIA_, LANGFUSE_, OPENAI_ or AZURE_OPENAI_ variables set",
+  "setAside": [
+    "times (ISO 8601 timestamps, and the run ids and artefact file names built from them)",
+    "the run's own output folder in file paths"
+  ],
+  "identical": true,
+  "gatePassed": true,
+  "exitCodes": [
+    0,
+    0
+  ],
+  "normalisedReportSha256": [
+    "8a6b526e906c1911c1dc2eae25c232198a17f6f6836e2ca11b044f266724355f",
+    "8a6b526e906c1911c1dc2eae25c232198a17f6f6836e2ca11b044f266724355f"
+  ],
+  "differences": []
+}

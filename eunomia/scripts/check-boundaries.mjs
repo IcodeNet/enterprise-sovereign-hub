@@ -25,6 +25,15 @@
  *   node scripts/check-boundaries.mjs --write-allowlist
  *                                                write today's list (use once,
  *                                                then only delete entries)
+ *   --root <folder>                              check another tree laid out
+ *                                                like eunomia/ (used by the
+ *                                                script's own test); also
+ *                                                --root=<folder>. An empty value,
+ *                                                a missing path, a file, or any
+ *                                                unknown argument exits 2
+ *
+ * CI runs --check on every pull request (.github/workflows/eunomia-pr.yml).
+ * The plan it serves: docs/industrialisation/13-e01-extraction-plan.md.
  *
  * Imports are read with a regular expression, not a compiler, so a type-only
  * import counts the same as a value import. That is deliberate: a type from a
@@ -34,7 +43,38 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// Arguments. Anything not understood is a usage error: one plain line, exit 2,
+// never a silent fall back to the real tree. "--root <folder>" and
+// "--root=<folder>" both work; an empty value, a path that does not exist or a
+// path that is a file (not a folder) is a usage error too.
+const FLAGS = new Set(["--check", "--json", "--write-allowlist"]);
+function usageError(message) {
+  console.error(`check-boundaries: ${message}`);
+  process.exit(2);
+}
+let rootValue;
+const args = process.argv.slice(2);
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i];
+  if (FLAGS.has(arg)) continue;
+  if (arg === "--root" || arg.startsWith("--root=")) {
+    if (rootValue !== undefined) usageError("--root given more than once");
+    const value = arg === "--root" ? args[++i] : arg.slice("--root=".length);
+    if (!value || value.startsWith("--"))
+      usageError("--root needs a folder, e.g. --root ../some-tree");
+    rootValue = value;
+    continue;
+  }
+  usageError(
+    `unknown argument: ${arg} (expected --check, --json, --write-allowlist, --root <folder>)`,
+  );
+}
+let ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+if (rootValue !== undefined) {
+  ROOT = resolve(rootValue);
+  if (!existsSync(ROOT)) usageError(`--root folder not found: ${ROOT}`);
+  if (!statSync(ROOT).isDirectory()) usageError(`--root is not a folder: ${ROOT}`);
+}
 const ALLOWLIST = join(ROOT, "scripts", "boundary-allowlist.json");
 
 // Folders whose shipped code is scanned.
@@ -53,7 +93,13 @@ const SAVINGS = [
   "apps/web/app/chat/hooks/useGoal.ts",
   "apps/web/app/chat/components/GoalCard.tsx",
   "apps/web/app/chat/components/GoalSuggestionRow.tsx",
+  "apps/web/app/chat/features/goals.tsx",
 ];
+// Core files that sit inside a domain folder above. Checked first, so they
+// count as core: an import of them is not a coupling, and they must not
+// import domain code themselves. The tool kit (E01 PR 5) is the
+// domain-neutral plumbing of packages/tools, served as "@eunomia/tools/kit".
+const CORE_INSIDE_DOMAIN = ["packages/tools/src/kit.ts"];
 const COUNCILS = [
   "apps/api/src/domain/routers/councils.ts",
   "apps/api/src/dev/council-platform.ts",
@@ -86,6 +132,7 @@ function walk(dir, out = []) {
 
 const layerOf = (rel) => {
   const hit = (list) => list.some((p) => (p.endsWith("/") ? rel.startsWith(p) : rel === p));
+  if (hit(CORE_INSIDE_DOMAIN)) return "core";
   if (hit(SAVINGS)) return "savings";
   if (hit(COUNCILS)) return "councils";
   return "core";
@@ -195,10 +242,37 @@ if (process.argv.includes("--check")) {
   const added = keys.filter((k) => !allowed.has(k));
   const stale = [...allowed].filter((k) => !keys.includes(k));
   const domainToOther = edges.filter((e) => e.fromLayer !== "core" && e.toLayer !== "core");
+  const PLAN = "docs/industrialisation/13-e01-extraction-plan.md";
   for (const k of added) console.error(`NEW core->domain import (not allowed): ${k}`);
+  if (added.length)
+    console.error(
+      [
+        "  What to do: remove the import. Move what the core file needs into core code, or have",
+        "  the domain register itself with the core, so the core never names the domain.",
+        "  Do not add the pair to scripts/boundary-allowlist.json: that list only shrinks. If the",
+        "  import truly cannot be avoided yet, split the pull request or ask the owner in it.",
+        `  See ${PLAN}, sections 3 and 4.`,
+      ].join("\n"),
+    );
   for (const k of stale) console.error(`allow-list entry no longer needed, delete it: ${k}`);
+  if (stale.length)
+    console.error(
+      [
+        "  What to do: delete the line(s) above from scripts/boundary-allowlist.json in this",
+        "  pull request, so the list keeps shrinking and the import cannot quietly come back.",
+        `  See ${PLAN}, section 3 (PR 1).`,
+      ].join("\n"),
+    );
   for (const e of domainToOther)
     console.error(`domain->domain import: ${e.from}:${e.line} -> ${e.to}`);
+  if (domainToOther.length)
+    console.error(
+      [
+        "  What to do: one domain must not use another domain's code (savings and councils stay",
+        "  apart). Move the shared part into core code. There is no allow-list for this.",
+        `  See ${PLAN}, section 3, the "PR 1 done" note (third rule).`,
+      ].join("\n"),
+    );
   if (added.length || stale.length || domainToOther.length) process.exit(1);
   console.log(`boundaries ok: ${keys.length} known core->domain pairs, none new`);
   process.exit(0);

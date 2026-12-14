@@ -86,6 +86,16 @@ jobs:
       - name: Format check
         run: pnpm format:check
 
+      # Layer boundary check (E01, docs/industrialisation/13-e01-extraction-plan.md).
+      # The core (code the same for every client and domain) must not import
+      # code that exists only for one domain (savings or councils). This step
+      # reads import lines only, runs no product code, and fails on a new
+      # core-into-domain import, on a domain importing another domain, or on
+      # an entry in scripts/boundary-allowlist.json whose import is gone (so
+      # the list of known imports can only shrink). Its message says what to do.
+      - name: Layer boundary check
+        run: node scripts/check-boundaries.mjs --check
+
       - name: Build
         run: pnpm build
 
@@ -93,6 +103,31 @@ jobs:
         env:
           EUNOMIA_DATABASE_URL: postgres://eunomia:eunomia-ci@127.0.0.1:5432/eunomia
         run: pnpm test
+
+      # The gate manifest (docs/industrialisation/evidence/e07-gate-manifest.json)
+      # lists every file the offline evaluation gate reads, each with a
+      # fingerprint of its content. This step reads files only (no case runs)
+      # and fails if any of them changed without the manifest being updated,
+      # so a gate result can always be traced to exactly what produced it. It
+      # also fails if an optional file the gate must not find appears (for
+      # example clients/eunomia/tools.json). Many pull requests touch code the
+      # gate loads, so this fails often and on purpose: the message says how
+      # to fix it (run pnpm eval:manifest in eunomia/ and commit the file).
+      - name: Gate manifest is up to date
+        run: pnpm eval:manifest --check
+
+      # Answer-check baseline (E05, eunomia/docs/industrialisation/15-e05-verifier-baseline.md).
+      # The answer checks (the checks that test a reply against its evidence
+      # before it is served) are run over a fixed table of cases, and the
+      # verdicts are kept in docs/industrialisation/evidence/e05-verifier-baseline.json.
+      # This step runs those checks offline (no model, no network, no secrets),
+      # compares the result with the committed report and fails if any verdict
+      # or reason moved, so a changed verdict shows here by name. It also runs
+      # inside the API tests; this step makes it visible on its own. Its
+      # message says how to fix it: regenerate the report, review the changed
+      # verdicts, raise VERIFIER_SET_VERSION if a check changed, and commit.
+      - name: Answer-check baseline is up to date
+        run: pnpm --filter @eunomia/api verifier:baseline --check
 
       - name: Offline evaluation gate
         run: pnpm eval:gate

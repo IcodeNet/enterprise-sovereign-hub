@@ -29,6 +29,11 @@ eunomia/
   and the protection limit are read from the mock store, never supplied by
   whatever is calling the tool. This mirrors the real security fix the book's
   proofreading pass required.
+  The plumbing every domain's tools share, with nothing savings-specific in
+  it (`ToolContractError`, the tool-call observer that feeds the traces,
+  `issuesOf`, `FaqSearch` and a base `ToolContext`), is the tool kit
+  `src/kit.ts`, imported by the core as `@eunomia/tools/kit` (see
+  `docs/industrialisation/13-e01-extraction-plan.md`, PR 5).
 - `apps/api` — a Fastify server with `POST /v1/chat` plus durable approval
   routes (`POST /v1/approvals/request`, `POST /v1/approvals/:approvalId/decision`,
   `GET /v1/approvals/:approvalId`) and a trace read route (`GET /v1/traces/:traceId`). Every reply
@@ -205,6 +210,7 @@ Auth config startup rule:
 - With `NODE_ENV=production`, start-up also fails when the token list contains any of the demo tokens published in this repository (`apps/api/src/auth/demo-tokens.ts`), because anyone could use them. Use OIDC or private tokens; a showcase that wants the demo tokens on purpose sets `EUNOMIA_ALLOW_DEMO_SIGN_IN=on` (only that exact lowercase word counts), and the API logs a warning. `docker-compose.yml` and the Playwright setup use the demo tokens and don't set `NODE_ENV=production`; setting it there would stop start-up on purpose.
 - Demo-token fallback is allowed only in test runs (`NODE_ENV=test`).
 - `apps/api/src/auth/route-role-matrix.test.ts` keeps a table of every route and who may use it (open, any signed-in person, reviewer only, customer only, developer tool, or partner platform key) and fails when a route is added, removed or answers the wrong role.
+- `apps/api/src/shared/tenant-isolation-partner-keys.test.ts` checks that one partner's platform key cannot read or change another partner's conversation on the public API, nor name a customer it has not been granted (issue #49: starting a conversation, writes, and conversations whose grant was revoked all answer the same 404), nor reach a write card shown in another partner's conversation or in the customer's web chat, even for a customer granted to both (issue #47) (memory and PostgreSQL; partner conversations have no file store).
 - Organisation sign-in (OIDC, OpenID Connect: "sign in with" your company's identity provider) is being added under issue #3. `apps/api/src/auth/oidc-identity-resolver.ts` checks a provider's token: signed by one of the provider's published keys, from the expected issuer, for Eunomia (the audience), and not expired; anything else is refused (the caller gets 401, "not signed in"), and if the keys can't be fetched the request is refused as unavailable (503, "try again later"), never let through. Its settings are `EUNOMIA_OIDC_ISSUER`, `EUNOMIA_OIDC_AUDIENCE`, `EUNOMIA_OIDC_JWKS_URL` (where the provider publishes its keys) and, optionally, `EUNOMIA_OIDC_CUSTOMER_CLAIM` (default `sub`), `EUNOMIA_OIDC_ROLES_CLAIM` (default `roles`) and `EUNOMIA_OIDC_REVIEWER_ROLE` (default `eunomia.reviewer`). Setting all three required values switches it on (see the start-up rule above). The web app's own sign-in screen still uses the demo tokens; signing in through a provider from the web app is a later step.
 
 Legacy alias still supported for compatibility:
@@ -341,6 +347,7 @@ Current status:
 - CI eval gate wiring is enforced in `.github/workflows/ci.yml` via `pnpm eval:gate`.
 - Baseline online drift monitor is implemented (`pnpm eval:online`) and fails CI on rollback/freeze threshold breach.
 - Unified gate command is implemented (`pnpm eval:gate`): it runs preflight contract probes (retrieval fixtures plus evaluator/policy JSONL integrity) + offline gate + review-queue routing + online monitor + strict non-mutating event hygiene check sequentially and returns one combined JSON payload (`gatePassed`, `checkStatuses`, `failedChecks`, `releaseDecision`, `releaseDecisionLog`, `preflight`, `offline`, `reviewQueueRouting`, `online`, `onlineEventsHygiene`). `releaseDecision` includes `action`, `reason`, `blockingChecks`, `severity`, `recommendedCommand`, `autoBlockRelease`, online triage evidence (`onlineReasons`, `topGateFailures`), and policy-audit triage evidence (`policyAuditReasons`, `policyAuditBreach`) so release decisions stay explainable.
+- `pnpm eval:manifest` pins every input of the gate (files with SHA-256 hashes, settings, model names) in `docs/industrialisation/evidence/e07-gate-manifest.json`; `--check` (run in the pull-request checks) fails when an input changed without regenerating it, or when an optional file the gate must not find appears. `pnpm eval:reproduce` runs the gate twice from a clean state and fails if the reports differ (see `docs/industrialisation/16-e07-gate-pinning.md`).
 - `pnpm eval:gate` appends one release decision record per run to `data/release-decisions.jsonl` (schema `release-decision-log/v2`) and supports `EUNOMIA_RELEASE_DECISIONS_PATH` override.
 - `pnpm eval:run` writes a versioned eval run log (`data/eval-run-log.jsonl`, schema `eval-run-log/v7`) that captures gate policy, family pass rates, case-level failures, classifier execution diagnostics (`classifier`, `degradationReason`, `classifierUsage`), question-analysis dimensions (`journeyStep`, `expectedToolUse`, `clientContextFit`), reviewer-calibration agreement metrics with rubric-level breakdowns by eval family/risk tier plus reviewer-note rubric signals, and experiment metadata (`experimentId`, `baselineVersion`, `candidateVersion`, `datasetVersion`) for baseline/candidate comparability.
   - `pnpm eval:run` and `pnpm eval:online` now emit a shared score-config contract (`scoreConfig`, schema `score-config/v1`) with named metric thresholds, owners, env vars, and queue-routing intent so offline-release and online-routing gates use one auditable registry.
@@ -461,7 +468,12 @@ Langfuse's Sessions view shows whole conversations, and the environment from
 `LANGFUSE_TRACING_ENVIRONMENT` (default `dev`, or `production` when `NODE_ENV=production`).
 Personal data (email, phone, sort code, account number, postcode, NI number, and fields such as
 `fullName`) is masked inside the API before anything is exported; money figures and rates stay
-readable. The trace id is the turn's own id without dashes, so the id shown in the app opens the
+readable. Fields named like a credential (a secret, an API key such as `apiKey` or `x-api-key`, a
+token, a cookie, the platform's `eunomia-signature` request signature) are masked too, whatever
+their case. The API's own log (pino, through Fastify) runs the trace mask's same field-name rule over every
+logged object, child-logger field and `%j`/`%o` message argument, at any depth and whatever the case, and keeps a pino redaction list for the
+credential headers (`apps/api/src/trace/log-redaction.ts`), so those fields are written as
+`[redacted]`. The trace id is the turn's own id without dashes, so the id shown in the app opens the
 same trace.
 
 | Command | Langfuse |
@@ -516,6 +528,23 @@ calibration workflow depth, and direct deploy rollback actuation are not present
 - `pnpm --filter @eunomia/api exec tsc --noEmit` — clean
 - `pnpm --filter @eunomia/web exec tsc --noEmit` — clean
 - `pnpm test` — non-zero tests run for tools and API
+- `node scripts/check-boundaries.mjs --check` — the layer boundary check (E01):
+  core code must not gain a new import of savings- or councils-only code, one
+  domain must not import another, and `scripts/boundary-allowlist.json` (the
+  core-into-domain imports still to remove) may only shrink. The pull-request
+  checks (`.github/workflows/eunomia-pr.yml`) run it as "Layer boundary
+  check"; its own test (`scripts/check-boundaries.test.mjs`) runs in `pnpm test`.
+  Exit codes: 0 clean, 1 a boundary rule broken, 2 a usage error (an unknown
+  argument, or `--root <folder>` / `--root=<folder>` with no folder, a path
+  that does not exist, or a file instead of a folder).
+  See `docs/industrialisation/13-e01-extraction-plan.md`.
+- `pnpm --filter @eunomia/api verifier:baseline --check` — the answer-check
+  baseline (E05): runs the reply checks over a fixed table of cases offline and
+  fails if the verdicts differ from
+  `docs/industrialisation/evidence/e05-verifier-baseline.json`. The
+  pull-request checks run it as "Answer-check baseline is up to date"; its
+  message says how to regenerate and review the report. See
+  `docs/industrialisation/15-e05-verifier-baseline.md`.
 - Real server + real browser round trip tested for all 5 intents (balance,
   coverage, products, FAQ, and a blocked prompt-injection attempt), plus
   observability-panel trace JSON export (`Load trace JSON` -> `Download JSON`) —

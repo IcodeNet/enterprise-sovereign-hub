@@ -3,12 +3,15 @@
  * GET reads the goal in force and its history, PUT sets a new version from
  * the goal card, DELETE withdraws it. Scoped by sign-in: there is no
  * customer id in the path, so nobody can read or change another's goal.
+ *
+ * Savings code (moved from routes/goal.ts in E01 PR 6): the server adds these
+ * routes through the goals feature hook (domain/goals-feature.ts), and passes
+ * in its sign-in check, so this file does not load the core's auth module.
  */
 import { randomUUID } from "node:crypto";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, preHandlerHookHandler } from "fastify";
 import { z } from "zod";
-import { authenticateRequest } from "../auth/auth.js";
-import { ACCESS_NEEDS, GOAL_PURPOSES, RISK_PROFILES, type GoalStore } from "../goals/goal-store.js";
+import { ACCESS_NEEDS, GOAL_PURPOSES, RISK_PROFILES, type GoalStore } from "./goal-store.js";
 
 const GoalBody = z
   .object({
@@ -31,6 +34,7 @@ const GoalBody = z
 export function registerGoalRoutes(
   app: FastifyInstance,
   goals: GoalStore,
+  authenticateRequest: preHandlerHookHandler,
   now: () => Date = () => new Date(),
 ): void {
   app.get("/v1/goal", { preHandler: authenticateRequest }, async (request) => {

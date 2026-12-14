@@ -38,6 +38,13 @@ export interface WriteOption {
 export interface WriteRecord {
   writeId: string;
   customerId: string;
+  /**
+   * The partner whose conversation showed the card, through the partner API
+   * (issue #47); only that partner's keys may look it up or confirm it there.
+   * Absent: the customer's own web chat showed it (or it predates #47 and its
+   * partner is not known), and no partner can reach it.
+   */
+  partnerId?: string;
   /** The write's name in the pack ("giveNotice"). */
   write: string;
   /** The turn that showed the card. */

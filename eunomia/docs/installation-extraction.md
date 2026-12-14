@@ -16,6 +16,19 @@ Owner, 2026-11-06: three layers.
 
 Where both apply: a domain default with a platform override.
 
+The installation is chosen by `EUNOMIA_INSTALLATION` (default `eunomia`),
+and its folder is read from the clients folder: the repository's
+`clients/` unless `EUNOMIA_CLIENTS_DIR` names another (read once, at
+start-up; added 2026-12-13 for E01 so a test can boot an installation built
+in a temporary folder). `apps/api/src/domain/third-fixture.test.ts` does
+that: a new council and a new savings platform, each a copy of a shipped
+folder with a new id and name, start and answer with no code change.
+With the setting on, the developer view shows a file in that folder as
+`$EUNOMIA_CLIENTS_DIR/<installation>/…` ("in the folder the setting names")
+and a repository file by its repository path, never as `../…`; unset, every
+path is shown as before (issue #73 item 3, `shownPath` in
+`apps/api/src/dev/labels.ts`).
+
 ## The sweep (2026-11-06)
 
 Everything in `apps/api/src`, `apps/web/app`, `packages/tools/src`,
@@ -90,6 +103,10 @@ intent the type does not have.
    starter questions, its name in messages); the goal card, suggestions,
    commands and routes exist only where the domain has goals. Left for
    fix 2: the maintenance and "couldn't reach" copy still name Eunomia.
+   Since 2026-12-13 (E01 PR 6) the web app also loads the goal screens
+   (`app/chat/features/goals.tsx`) only where the installation has goals, so
+   a council's browser never fetches them; see
+   [`industrialisation/13-e01-extraction-plan.md`](industrialisation/13-e01-extraction-plan.md).
 2. **Every customer reply string** from the profile and the pack (care,
    errors, about card, consent, FAQ miss); a floor section in each pack
    (advice decline, crisis signpost); a council's own built-in FAQ or none,

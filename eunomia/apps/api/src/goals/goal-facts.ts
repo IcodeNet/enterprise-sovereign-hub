@@ -4,19 +4,15 @@
  * evidence by the grounding check, so "your £30,000.00 goal" is grounded and
  * any other figure about the goal (how much more, how long) is not.
  */
-import { formatGbp } from "../agent/eunomia-agent.js";
+import { formatGbp } from "../shared/money.js";
+import type { TurnFact, TurnRecordRef } from "../shared/turn-facts.js";
 import type { AccessNeed, GoalPurpose, GoalRecord } from "./goal-store.js";
 
-export interface GoalFact {
-  label: string;
-  value: string;
-}
+/** A goal fact is a turn fact (see `shared/turn-facts.ts`); the old name is kept for savings code. */
+export type GoalFact = TurnFact;
 
 /** What the trace records: which goal, and which version of it, was in force for a turn. */
-export interface GoalRef {
-  goalId: string;
-  version: number;
-}
+export type GoalRef = TurnRecordRef;
 
 const PURPOSE: Record<GoalPurpose, string> = {
   house_deposit: "A home deposit",
@@ -32,9 +28,8 @@ const ACCESS: Record<AccessNeed, string> = {
   not_before_target: "Not before the target date",
 };
 
-export function goalRef(goal: GoalRecord | null | undefined): GoalRef | null {
-  return goal ? { goalId: goal.goalId, version: goal.version } : null;
-}
+/** The goal's id and version for the trace, or null; the same as the core's `turnRecordRef`. */
+export { turnRecordRef as goalRef } from "../shared/turn-facts.js";
 
 export function goalFacts(goal: GoalRecord): GoalFact[] {
   const by = new Date(`${goal.targetDate}T00:00:00Z`).toLocaleDateString("en-GB", {

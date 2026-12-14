@@ -1,6 +1,5 @@
 import { defaultFaqSource, turnFaq } from "../knowledge/corpus-faq.js";
-import { goalRef } from "../goals/goal-facts.js";
-import type { GoalStore } from "../goals/goal-store.js";
+import type { GoalReader } from "../domain/goals-feature.js";
 import { noAlerts, type AlertGuard } from "../alerts/alert-guard.js";
 import { memoryHandoffChannel, type HandoffChannel } from "../care/handoff.js";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
@@ -21,6 +20,7 @@ import { runTurn, sharedTurnPorts } from "./turn-runner.js";
 import { noopTurnTelemetry, type TurnTelemetry } from "../trace/turn-telemetry.js";
 import { unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
 import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
+import { turnRecordRef } from "../shared/turn-facts.js";
 
 const InboundBody = z.object({
   customerId: z.string().min(1).max(128),
@@ -65,7 +65,7 @@ export interface InboundRouteDeps {
   /** The same handoff channel the web chat uses (roadmap 13). */
   handoff?: HandoffChannel;
   /** The customer's saved goals, read once per turn as on web chat (owner decisions 2026-11-04). */
-  goals?: GoalStore;
+  goals?: GoalReader;
   /** Langfuse alerts that pause live models; none in route tests. */
   alertGuard?: AlertGuard;
 }
@@ -357,7 +357,7 @@ export function registerInboundRoutes(
       customerId,
       channel: "inbound" as const,
       input: [{ role: "user" as const, content: body.data.message }],
-      goal: goalRef(goal),
+      goal: turnRecordRef(goal),
     };
     const turnReply = await turnTelemetry.inTurn(traceStart, async (root) => {
       const { turnReply: endReply } = await runTurn({
@@ -389,7 +389,7 @@ export function registerInboundRoutes(
       errorClass: outcome.errorClass ?? null,
       writeTrace: outcome.writeTrace,
       consent: outcome.consent ?? null,
-      goal: goalRef(goal),
+      goal: turnRecordRef(goal),
     });
     if (persisted === false) {
       return auditUnavailable();

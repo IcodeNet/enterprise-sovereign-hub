@@ -1,3 +1,4 @@
+import { ApiPresenceHolder } from "./shared/postgres-api-presence.js";
 import {
   FileHandoffChannel,
   memoryHandoffChannel,
@@ -14,7 +15,7 @@ import type { LabelFileStore } from "./dev/labels.js";
 import { registerProfileRoutes } from "./routes/profiles.js";
 import { devToolsEnabled } from "./shared/dev-tools.js";
 import { guardRouteSignIn } from "./auth/open-routes.js";
-import { DependencyProbes, httpProbe, type Probe } from "./shared/dependency-probes.js";
+import { DependencyProbes, httpProbe } from "./shared/dependency-probes.js";
 import { getAvailableProducts } from "@eunomia/tools";
 import { alertActionsFromEnv, LangfuseAlertGuard, type AlertGuard } from "./alerts/alert-guard.js";
 import { registerApprovalRoutes } from "./routes/approval.js";
@@ -40,6 +41,7 @@ import { registerPublicApiRoutes, type PublicApiDeps } from "./routes/public-api
 import { publicErrorFromCatalogue } from "./platform/errors.js";
 import { PostgresPlatformKeyStore } from "./platform/postgres-keys.js";
 import { PostgresPublicConversationStore } from "./platform/postgres-conversations.js";
+import { PostgresCustomerGrantStore } from "./platform/postgres-customer-grants.js";
 import type { GuardrailResult } from "./guardrails/guardrails.js";
 import type { Intent } from "./agent/intent-classifier.js";
 import type { IntentPolicyDecision } from "./agent/action-policy.js";
@@ -84,11 +86,15 @@ import { domainFloor, domainPack, installationSettings } from "./domain/domain-p
 import { installationRouter } from "./agent/intent-router.js";
 import { registerDevLabelRoutes } from "./routes/dev-labels.js";
 import { registerDevQuestionRoutes } from "./routes/dev-questions.js";
-import { registerGoalRoutes } from "./routes/goal.js";
+import { authenticateRequest } from "./auth/auth.js";
+import {
+  goalsFeature,
+  NO_GOALS_FEATURE,
+  type GoalReader,
+  type OpenGoals,
+} from "./domain/goals-feature.js";
 import pg from "pg";
-import { MemoryGoalStore, type GoalStore } from "./goals/goal-store.js";
 import { PostgresConversationStore } from "./conversation/postgres-conversation-store.js";
-import { PostgresGoalStore } from "./goals/postgres-goal-store.js";
 import { FileJsonRecordStore } from "./shared/file-json-record-store.js";
 import { TraceService } from "./trace/service.js";
 import { LangfuseSink, langfuseConfigFromEnv, type TraceSink } from "./trace/langfuse-sink.js";
@@ -97,6 +103,7 @@ import { noopTurnTelemetry, type TurnTelemetry } from "./trace/turn-telemetry.js
 import type { SpendGuard } from "./spend/spend-guard.js";
 import { DEFAULT_SPEND_LEDGER_PATH, spendGuardFromEnv } from "./spend/spend-config.js";
 import { FileTraceStore } from "./trace/store.js";
+import { withLogRedaction } from "./trace/log-redaction.js";
 import { PolicyAuditService } from "./policy-audit/service.js";
 import { JsonlPolicyAuditStore } from "./policy-audit/store.js";
 import type { PolicyAuditRecord } from "./policy-audit/contracts.js";
@@ -127,6 +134,12 @@ const DEFAULT_API_PORT = 8787;
 const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:3000"];
 
 export interface BuildAppOptions {
+  /**
+   * How often, in milliseconds, the "API server running" lock is checked (database mode).
+   * Tests shorten it; a running server uses the default, PRESENCE_HEARTBEAT_MS (5 seconds),
+   * which is also used for 0 or less.
+   */
+  presenceHeartbeatMs?: number;
   /** Developer tools on the server (roadmap 18). Default: on outside production, off in production. */
   devTools?: boolean;
   /** Where labelled turns are written; tests point it at a temporary folder. */
@@ -146,7 +159,7 @@ export interface BuildAppOptions {
   /** Complaints and customers who need care, handed to a person (roadmap 13). */
   handoffStorePath?: string;
   /** Customer goals; default from EUNOMIA_DATABASE_URL (Postgres), else in memory. */
-  goalStore?: GoalStore;
+  goalStore?: GoalReader;
   /** Test seam: Langfuse alerts Eunomia acts on. Default: built from the environment. */
   alertGuard?: AlertGuard;
   /** Test seam: the alert webhook's secret. Default: EUNOMIA_LANGFUSE_WEBHOOK_SECRET. */
@@ -186,7 +199,7 @@ export interface BuildAppOptions {
   outputGuardOverride?: (reply: string) => GuardrailResult;
   inboundRouteConfig?: InboundRouteConfig;
   /** Test seam: the public API's stores. Default: Postgres, or no public API without a database. */
-  publicApi?: Pick<PublicApiDeps, "keys" | "publicConversations">;
+  publicApi?: Pick<PublicApiDeps, "keys" | "publicConversations" | "customerGrants">;
   inboundPolicyEvaluator?: (intent: Intent) => IntentPolicyDecision;
   allowedCorsOrigins?: string[];
 }
@@ -216,7 +229,7 @@ interface ChatRouteDeps {
   alertGuard: AlertGuard;
   conversations: ConversationStore;
   handoff: HandoffChannel;
-  goals: GoalStore;
+  goals: GoalReader;
   devTools: boolean;
   writes: WriteService;
 }
@@ -483,12 +496,6 @@ export function assertDurableStorageForProduction(
 }
 
 /**
- * Goals in Postgres when EUNOMIA_DATABASE_URL is set (decision 0001): the
- * table is created on start, and the pool closes with the server. Without
- * it, goals are kept in memory and lost on restart: fine for tests, said
- * loudly in development, and reported by /ready.
- */
-/**
  * One Postgres pool per server when EUNOMIA_DATABASE_URL is set, shared by
  * every store that lives there (goals, conversations), closed with the
  * server. Null without the setting.
@@ -497,43 +504,33 @@ function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
   const url = process.env.EUNOMIA_DATABASE_URL;
   if (!url) return null;
   const pool = new pg.Pool({ connectionString: url, max: 5, ...POSTGRES_TIME_LIMITS });
+  // An idle connection the database ends (a restart, an administrator) is reported here;
+  // without a handler Node treats it as an uncaught error and stops the whole server.
+  pool.on("error", (error) => app.log.warn({ err: error }, "idle database connection lost"));
   app.addHook("onClose", async () => pool.end());
   return pool;
 }
 
-function goalStoreFor(
-  given: GoalStore | undefined,
+/**
+ * The goal store through the goals feature hook (domain/goals-feature.ts):
+ * the domain's goal code registers it, and the core never imports it. Every
+ * installation gets a store, as before, so /ready and a customer's record
+ * read the same; a domain with goals and nothing registered stops the start.
+ */
+function goalsFor(
+  given: GoalReader | undefined,
   app: ReturnType<typeof Fastify>,
   pool: pg.Pool | null,
-): { store: GoalStore; probe: Probe } {
-  if (given) return { store: given, probe: async () => ({ status: "ok" }) };
-  if (!pool) {
-    if (process.env.NODE_ENV !== "test") {
-      app.log.warn(
-        "EUNOMIA_DATABASE_URL not set: goals are kept in memory and lost on restart (pnpm db:up)",
-      );
-    }
-    return {
-      store: new MemoryGoalStore(),
-      probe: async () => ({ status: "not configured", detail: "goals in memory" }),
-    };
-  }
-  const store = new PostgresGoalStore(pool);
-  const ready = store.ready();
-  ready.catch((error: unknown) => app.log.error({ err: error }, "goal table migration failed"));
+  goalsOn: boolean,
+): OpenGoals {
+  const feature = goalsFeature();
+  if (feature) return feature.open({ given, pool, log: app.log });
+  if (goalsOn) throw new Error(NO_GOALS_FEATURE);
+  const none: GoalReader = given ?? { current: async () => null, history: async () => [] };
   return {
-    store,
-    probe: async () => {
-      try {
-        await ready;
-        await pool.query("select 1");
-        return { status: "ok" };
-      } catch (error) {
-        // /ready is public: the database's own error (host, port, role) goes to the log only.
-        app.log.warn({ err: error }, "readiness: goal store unavailable");
-        return { status: "degraded", detail: "database not reachable or table not ready" };
-      }
-    },
+    reader: none,
+    probe: async () => ({ status: "not configured", detail: "no goals in this domain" }),
+    registerRoutes: () => {},
   };
 }
 
@@ -603,11 +600,23 @@ function conversationStoreFor(
 }
 
 export function buildApp(options: BuildAppOptions = {}) {
-  const app = Fastify({ logger: options.logger ?? true });
+  const app = Fastify({ logger: withLogRedaction(options.logger) });
   // Before any route: a route with no sign-in check, and not listed as open, stops the start.
   guardRouteSignIn(app);
   // One Postgres pool for every store that lives there, when EUNOMIA_DATABASE_URL is set.
   const pool = databasePoolFor(app);
+  // Lets `platform-key move-legacy` see that this server is running, even while idle. While
+  // the lock is not held, the public API answers 503 and /ready fails (a server that has lost
+  // it must not serve unseen). An unreachable database does not stop the start: it keeps retrying.
+  const presence = pool
+    ? new ApiPresenceHolder(process.env.EUNOMIA_DATABASE_URL!, app.log, {
+        heartbeatMs: options.presenceHeartbeatMs,
+      })
+    : null;
+  if (presence) {
+    app.addHook("onReady", () => presence.start());
+    app.addHook("onClose", () => presence.stop());
+  }
   /**
    * Anything that escapes a route is answered from the error catalogue, never
    * with the internal message (Fastify's default 500 body echoes it, which was
@@ -818,7 +827,12 @@ export function buildApp(options: BuildAppOptions = {}) {
       log: app.log,
     });
   const handoff = handoffChannelFor(options.handoffStorePath, pool);
-  const goals = goalStoreFor(options.goalStore, app, pool);
+  const goals = goalsFor(
+    options.goalStore,
+    app,
+    pool,
+    domainPack(installationSettings().domain).features.goals,
+  );
   const conversations = conversationStoreFor(options.conversationStorePath, pool, app);
   /**
    * Platform writes (giving notice, a missed bin): recorded in Postgres with a database,
@@ -866,7 +880,7 @@ export function buildApp(options: BuildAppOptions = {}) {
     alertGuard,
     conversations,
     handoff,
-    goals: goals.store,
+    goals: goals.reader,
     devTools: options.devTools ?? devToolsEnabled(),
     writes,
   };
@@ -885,7 +899,7 @@ export function buildApp(options: BuildAppOptions = {}) {
     spendGuard,
     alertGuard,
     handoff,
-    goals: goals.store,
+    goals: goals.reader,
   };
   // Spans are batched; send what is left when the server stops.
   app.addHook("onClose", async () => turnTelemetry.flush());
@@ -965,7 +979,17 @@ export function buildApp(options: BuildAppOptions = {}) {
       },
     );
     const dependencies = await probes.check();
-    return reply.status(result.ready ? 200 : 503).send({ ...result, dependencies });
+    const lockLost = presence !== null && !presence.held();
+    const answer = lockLost
+      ? {
+          ready: false,
+          checks: {
+            ...result.checks,
+            serverLock: "unavailable: the API server lock is not held; retrying",
+          },
+        }
+      : result;
+    return reply.status(answer.ready ? 200 : 503).send({ ...answer, dependencies });
   });
   registerRoutes(
     app,
@@ -982,6 +1006,7 @@ export function buildApp(options: BuildAppOptions = {}) {
       ? {
           keys: new PostgresPlatformKeyStore(pool),
           publicConversations: new PostgresPublicConversationStore(pool),
+          customerGrants: new PostgresCustomerGrantStore(pool),
         }
       : null);
   if (publicStores) {
@@ -990,6 +1015,7 @@ export function buildApp(options: BuildAppOptions = {}) {
       ...publicStores,
       conversations,
       writes,
+      ...(presence ? { serverLockHeld: () => presence.held() } : {}),
       keyLimiter: new CustomerRateLimiter({
         maxPerWindow: Number(process.env.EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE) || 600,
         windowMs: 60_000,
@@ -1004,7 +1030,7 @@ export function buildApp(options: BuildAppOptions = {}) {
   installationRouter();
   // The savings goal is a domain feature: no goal routes where the domain has none (a council).
   if (pack.features.goals) {
-    registerGoalRoutes(app, goals.store);
+    goals.registerRoutes(app, authenticateRequest);
   }
   // The Scenario Player's questions: developer view only, 404 wherever developer tools are off.
   registerDevQuestionRoutes(app, options.devTools ?? devToolsEnabled());
@@ -1012,7 +1038,7 @@ export function buildApp(options: BuildAppOptions = {}) {
   registerInstallationRoutes(app);
   // What the server keeps about the signed-in customer: developer view only, like the questions.
   registerDevCustomerRecordRoutes(app, options.devTools ?? devToolsEnabled(), {
-    goals: goals.store,
+    goals: goals.reader,
     conversations,
     handoff,
   });

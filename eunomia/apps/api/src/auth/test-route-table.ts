@@ -6,6 +6,7 @@
 import { join } from "node:path";
 import { buildApp } from "../server.js";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
+import { MemoryCustomerGrantStore } from "../platform/customer-grants.js";
 import { MemoryPlatformKeyStore } from "../platform/keys.js";
 import { withoutEnv } from "../shared/test-env.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
@@ -75,6 +76,7 @@ export async function withRouteTableApp<T>(
         publicApi: {
           keys: new MemoryPlatformKeyStore(),
           publicConversations: new MemoryPublicConversationStore(),
+          customerGrants: new MemoryCustomerGrantStore(),
         },
       });
       try {

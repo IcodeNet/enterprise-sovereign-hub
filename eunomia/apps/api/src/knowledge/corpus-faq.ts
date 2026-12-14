@@ -28,7 +28,7 @@ const QUESTION_WORDS = new Set(
     " ",
   ),
 );
-import type { FaqSearch } from "@eunomia/tools";
+import type { FaqSearch } from "@eunomia/tools/kit";
 import { CLIENTS_DIR, installationId } from "../dev/labels.js";
 import { domainPack, installationSettings } from "../domain/domain-pack.js";
 

@@ -9,6 +9,7 @@ import {
   type GoalForm,
   type GoalRecord,
 } from "./goal";
+import { versionLine } from "./customer-record";
 
 const filled: GoalForm = {
   purpose: "house_deposit",
@@ -91,4 +92,12 @@ test("the goal strip reads as one plain line, and Change starts from the saved g
   );
   assert.deepEqual(formFromGoal(saved), { ...filled, amount: "30000" });
   assert.equal(formFromGoal({ ...saved, targetMinorUnits: 2_000_050 }).amount, "20000.50");
+});
+
+test("the customer record names a savings goal version the way it did before the goal hook", () => {
+  const ended = { ...saved, validTo: "2026-11-05T10:00:00Z", endedBy: "changed" as const };
+  assert.equal(
+    versionLine(ended, goalSummary(ended)),
+    "v2, 4 Nov 2026, 10:00 to 5 Nov 2026, 10:00, changed: A home deposit: £30,000 by June 2028",
+  );
 });

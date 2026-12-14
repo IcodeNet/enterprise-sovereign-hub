@@ -1,22 +1,32 @@
 import { z } from "zod";
 import { hindsight, type AccessRule } from "@eunomia/savings-engine";
 import { addMonths, mockStore, type SavingsStore } from "./mock-store.js";
+import {
+  aroundToolCall,
+  issuesOf,
+  ToolContractError,
+  type ToolContext as KitToolContext,
+} from "./kit.js";
 
-/** Every tool call runs with this authenticated scope — never trusts an ID sent in a chat message. */
-/** A FAQ search the turn hands in: an installation's own corpus instead of the built-in passages. */
-export type FaqSearch = (
-  query: string,
-  limit: number,
-) => Array<{ faqId: string; title: string; excerpt: string }>;
+/**
+ * The domain-neutral plumbing (ToolContractError, the call observer,
+ * issuesOf, FaqSearch, the base ToolContext) lives in ./kit.ts, which the
+ * core imports as `@eunomia/tools/kit` (E01 PR 5). This file is the savings
+ * tools; it re-exports the kit's names so `@eunomia/tools` offers them as
+ * before. Its ToolContext is the savings one, which widens the kit's.
+ */
+export {
+  aroundToolCall,
+  issuesOf,
+  setToolCallObserver,
+  TOOL_TIME_LIMIT_MS,
+  ToolContractError,
+  ToolTimeoutError,
+  type FaqSearch,
+  type ToolCallObserver,
+} from "./kit.js";
 
-export interface ToolContext {
-  customerId: string;
-  /**
-   * Where searchFaq looks, when the turn chooses (roadmap 9, owner ask
-   * 2026-11-06); missing: the built-in passages. Its results still pass the
-   * tool's output check.
-   */
-  faqSearch?: FaqSearch;
+export interface ToolContext extends KitToolContext {
   /**
    * The savings data this turn reads (fix 6): what the platform's own system
    * sent, as a store the rules run over. Missing: the installation's sample
@@ -38,63 +48,17 @@ export interface ToolDefinition<Input, Output> {
   /** The data system the tool reads, as the evidence names it (roadmap item 2). */
   source: string;
   description: string;
+  /**
+   * A strict object (`z.strictObject`, E06 PR 2,
+   * docs/industrialisation/17-e06-gateway-inventory.md): a field the schema
+   * does not name is refused as a ToolContractError (input), not dropped.
+   * Every caller is code that builds the input itself; the model never
+   * supplies tool input, so an unexpected field is a bug to surface.
+   */
   input: z.ZodType<Input>;
   output: z.ZodType<Output>;
   /** Checks the input against `input` and the result against `output`; throws ToolContractError on either. */
   execute: (input: Input, ctx: ToolContext) => Promise<Output>;
-}
-
-/**
- * A tool's input or output broke its declared schema (roadmap item 2). Not a
- * passing outage, so the caller does not retry it: the same call would break
- * the same way. Carries where it broke (paths and zod codes), never the
- * values, so a log line cannot leak a balance or a customer's details.
- */
-export class ToolContractError extends Error {
-  public constructor(
-    public readonly tool: string,
-    public readonly side: "input" | "output",
-    public readonly issues: Array<{ path: string; code: string }>,
-  ) {
-    super(
-      `${tool} ${side} broke its schema: ${issues.map((i) => `${i.path || "(root)"} ${i.code}`).join("; ")}`,
-    );
-    this.name = "ToolContractError";
-  }
-}
-
-/**
- * Lets the API record every tool call (its input, its checked output, or the
- * error) in its traces without this package knowing about any tracing tool.
- * One process-wide observer, set once at start-up; none means no recording.
- */
-export interface ToolCallObserver {
-  around<T>(
-    call: { tool: string; source: string; input: unknown },
-    run: () => Promise<T>,
-  ): Promise<T>;
-}
-
-let toolCallObserver: ToolCallObserver | null = null;
-
-export function setToolCallObserver(observer: ToolCallObserver | null): void {
-  toolCallObserver = observer;
-}
-
-/**
- * Records a call made outside this package (a platform's own tool, read by
- * the API) the same way as the tools here: one span with its input and its
- * checked output, so every tool answer is traced alike.
- */
-export function aroundToolCall<T>(
-  call: { tool: string; source: string; input: unknown },
-  run: () => Promise<T>,
-): Promise<T> {
-  return toolCallObserver ? toolCallObserver.around(call, run) : run();
-}
-
-export function issuesOf(error: z.ZodError): Array<{ path: string; code: string }> {
-  return error.issues.map((issue) => ({ path: issue.path.join("."), code: issue.code }));
 }
 
 /**
@@ -128,9 +92,7 @@ function defineTool<Input, Output>(
         }
         return checkedOutput.data;
       };
-      return toolCallObserver
-        ? toolCallObserver.around({ tool: name, source: def.source, input }, run)
-        : run();
+      return aroundToolCall({ tool: name, source: def.source, input }, run);
     },
   };
 }
@@ -163,7 +125,7 @@ const AccountSummary = z.object({
 export const getAccountDetails = defineTool("getAccountDetails", {
   source: "Account records",
   description: "List the authenticated customer's savings accounts.",
-  input: z.object({}),
+  input: z.strictObject({}),
   output: z.array(AccountSummary),
   execute: withStore((_input, ctx, store) =>
     store.getAccountsForCustomer(ctx.customerId).map((a) => {
@@ -267,7 +229,7 @@ export const getFscsCoverage = defineTool("getFscsCoverage", {
   source: "Account records and the protection scheme rules",
   description:
     "Calculate deposit-protection coverage for the authenticated customer. Takes no financial input from the model.",
-  input: z.object({}),
+  input: z.strictObject({}),
   output: CoverageOutput,
   execute: withStore((_input, ctx, store) => {
     const balances = store.listEligibleBalancesForCustomer(ctx.customerId);
@@ -371,7 +333,7 @@ export const getAvailableProducts = defineTool("getAvailableProducts", {
   source: "Partner banks' listings",
   description:
     "List the savings products partner banks list on the platform, each with its bank's terms.",
-  input: z.object({}),
+  input: z.strictObject({}),
   output: z.array(ProductSummary),
   execute: withStore((_input, _ctx, store) =>
     store.listProducts().map((p) => ({
@@ -475,7 +437,7 @@ export const compareProducts = defineTool("compareProducts", {
   source: "Product catalogue and account records",
   description:
     "Compare savings products by type: basis 'leading' gives the highest-rate listed product of each type; basis 'holdings' puts each of the customer's accounts next to every platform product of the same type. Facts only, never a recommendation.",
-  input: z.object({
+  input: z.strictObject({
     basis: z.enum(["leading", "holdings"]),
     /** Today, for the look back over the last six whole months; without it there is none. */
     asOf: z
@@ -595,7 +557,7 @@ export const getInterestHistory = defineTool("getInterestHistory", {
   source: "Interest records",
   description:
     "Interest paid into the customer's accounts in each of the last whole months before asOf, per month and per account. Past facts only.",
-  input: z.object({ asOf: IsoDate, months: z.number().int().min(1).max(12).default(6) }),
+  input: z.strictObject({ asOf: IsoDate, months: z.number().int().min(1).max(12).default(6) }),
   output: z.object({
     accounts: z.array(ChartAccount),
     months: z.array(
@@ -630,7 +592,7 @@ export const getAccessTimeline = defineTool("getAccessTimeline", {
   source: "Account records and the product catalogue",
   description:
     "When the money in each of the customer's accounts can be withdrawn, counted from asOf: instant access now, a notice account once its notice (given on asOf) has run, a fixed term on its maturity date.",
-  input: z.object({ asOf: IsoDate }),
+  input: z.strictObject({ asOf: IsoDate }),
   output: z.array(
     ChartAccount.extend({
       balance: z.object({ currency: z.literal("GBP"), minorUnits: z.number().int().nonnegative() }),
@@ -686,7 +648,7 @@ export const searchFaq = defineTool("searchFaq", {
   source: "Approved FAQ passages",
   description:
     "Search approved FAQ passages and return citations. Eunomia must answer only from these results.",
-  input: z.object({
+  input: z.strictObject({
     query: z.string().min(2).max(300),
     limit: z.number().int().min(1).max(5).default(3),
   }),
@@ -719,7 +681,7 @@ export const getPortfolioOptimisation = defineTool("getPortfolioOptimisation", {
   source: "Account records, product catalogue and protection rules",
   description:
     "Build a savings allocation plan for the authenticated customer. Requires explicit consent and risk profile.",
-  input: z.object({
+  input: z.strictObject({
     customerConsented: z.literal(true),
     riskProfile: RiskProfile,
     includeIsa: z.boolean().default(false),
