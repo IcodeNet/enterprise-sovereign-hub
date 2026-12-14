@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
 import { buildApp } from "../server.js";
-import { markSignInCheck } from "../auth/sign-in-check.js";
+import { markPlatformKeyCheck } from "../auth/sign-in-check.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 
 test("an error escaping a route never echoes its internal message", async () => {
@@ -19,10 +19,15 @@ test("an error escaping a route never echoes its internal message", async () => 
       traceStorePath: join(dir, "t.json"),
       policyAuditPath: join(dir, "p.jsonl"),
     });
-    // The server refuses routes with no sign-in check; a check that lets everyone through will do here.
-    app.get("/test-only/boom", { preHandler: markSignInCheck(async () => undefined) }, async () => {
-      throw new Error("connection string postgres://admin:hunter2@db");
-    });
+    // The server refuses routes with no sign-in check, and a person's routes with no role
+    // decision; a key-style check (no person, so no role) that lets everyone through will do.
+    app.get(
+      "/test-only/boom",
+      { preHandler: markPlatformKeyCheck(async () => undefined) },
+      async () => {
+        throw new Error("connection string postgres://admin:hunter2@db");
+      },
+    );
     try {
       const response = await app.inject({ method: "GET", url: "/test-only/boom" });
       assert.equal(response.statusCode, 500);
