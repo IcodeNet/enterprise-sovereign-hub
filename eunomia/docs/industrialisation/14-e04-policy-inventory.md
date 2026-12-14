@@ -1,6 +1,8 @@
 # E04 inventory: today's action and authority rules
 
-Date: 13 December 2026. Branch `e04/policy-inventory`, based on `industrialisation/eunomia` at commit `aa8294b` ("docs(eunomia): E01 extraction audit and plan, with a boundary check", [PR #52](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/52)). Issue: [#5](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/5), "Policy engine and Policy Studio" (E04 is its number in the plan, [05-implementation-plan.md](05-implementation-plan.md)).
+Date: 13 December 2026. Branch `e04/policy-inventory`, based on `industrialisation/eunomia` at commit `aa8294b` ("docs(eunomia): E01 extraction audit and plan, with a boundary check", [PR #52](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/52)).
+
+Checked again on 14 December 2026, after merging `industrialisation/eunomia` at commit [`eb316dd`](https://github.com/IcodeNet/enterprise-sovereign-hub/commit/eb316dd) ("goals follow-ups", #91). That brought partner keys and partner-scoped conversations ("E03", [#48](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/48)), customers granted per partner ([#58](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/58)), write cards that belong to the partner that showed them ([#62](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/62)), goals behind a feature hook ([#83](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/83), [#87](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/87)), a time limit per tool call ([#84](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/84)) and strict tool inputs ([#90](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/90)). Every row below was read again against that code; R7, R8 and section 2 changed, and the R7 and R8 tests were updated to match. Issue: [#5](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/5), "Policy engine and Policy Studio" (E04 is its number in the plan, [05-implementation-plan.md](05-implementation-plan.md)).
 
 This is the first, documentation-and-tests step of E04. It lists every rule that decides whether something may happen today, says where it lives, and pins today's behaviour with tests. **It changes no rule.** Everything was read from the source and checked with free, offline tests; no model was called.
 
@@ -16,7 +18,8 @@ Scope is routine hardening only: an inventory, deny by default, and tests on the
 - **Reviewer**: a signed-in member of staff with the `reviewer` role, who approves or rejects actions that need a person's sign-off.
 - **Domain pack**: the JSON file for one kind of business (`domains/savings/pack.json`, `domains/councils/pack.json`) that says which intents and tools that kind of business offers.
 - **Deterministic replay**: given the same input and the same rule-set version, getting the same decision again, so a past decision can be checked later.
-- **Platform key**: a secret a business gives another of its systems (a partner system) so it can call the public API (`/public/v1`). Each key has a **scope**, `runtime` or `config`, naming which routes it may call.
+- **Platform key**: a secret a business gives another of its systems (a partner system) so it can call the public API (`/public/v1`). Each key has a **scope**, `runtime` or `config`, naming which routes it may call, and belongs to one **partner** (the organisation whose server holds it, such as `brookfield-council`).
+- **Write card**: the card that offers a change to a customer's account (giving notice, reporting a missed bin) and is sent only when the customer presses Confirm.
 - **Status codes** (the number an HTTP answer starts with): 200 done; 401 not signed in (no credentials, or ones that are unknown, revoked or expired); 403 forbidden (signed in, but not allowed to do this); 404 not found (here: the route does not exist); 429 too many requests (over a rate limit); 500 server error (something broke); 503 unavailable (a service it depends on cannot answer right now).
 
 ## 1. The rule sets today
@@ -31,8 +34,8 @@ There are nine rule sets. Each row of the tests in section 3 matches one row of 
 | R4 | Sign-in rule: every route needs a sign-in check unless listed as open, with a reason | `apps/api/src/auth/open-routes.ts` (`OPEN_ROUTES`, `guardRouteSignIn`) | Code | The server refuses to start if a route has neither; `route-auth-inventory.test.ts` |
 | R5 | Domain rules: which intents, record tools, write tools and platform data reads a domain offers, whether savings goals are on, and where an intent outside it goes | `domains/<domain>/pack.json` (`intents`, `fallbackIntent`, `records`, `writes`, `dataReads`, `features.goals`), applied by `intentInDomain` in `apps/api/src/domain/domain-pack.ts`, `recordTools` in `domain/records.ts` and `writeSpecs` in `domain/writes.ts` | Data | Partly: the safety floor (`domainFloor`) and the record and write specifications (`recordSpecErrors`, `writeSpecErrors`, run from `platform/tool-bindings.ts`) are checked; the `intents` list is not |
 | R6 | Approval rules: what happens once a reviewer decides | `apps/api/src/approval/service.ts` and `approval/executors.ts` | Code | The server refuses to start if an action the policy sends to a reviewer has no executor (`assertExecutorsCover`); unit tests |
-| R7 | Confirmation-card rules: who may confirm a change to an account, for how long, and what the platform's answer can end as | `apps/api/src/writes/service.ts` (`WriteService.confirm`, `OFFER_TTL_MS`, `STALE_SENDING_MS`, `RETRY_WINDOW_MS`) | Code | Unit and route tests (`writes/*.test.ts`) |
-| R8 | Platform-key rules: which key may call which public API route, and how often | `apps/api/src/platform/authenticate.ts` (`platformAuthenticator`), `platform/keys.ts` (`keyIsLive`), the limit `EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE` in `server.ts` (600 a minute when unset) | Code, plus one setting | Unit tests (`platform/keys.test.ts`) |
+| R7 | Confirmation-card rules: who may confirm a change to an account (and through which channel), for how long, and what the platform's answer can end as | `apps/api/src/writes/service.ts` (`WriteService.confirm`, `WriteService.view`, `WriteCaller`, `reaches`, `OFFER_TTL_MS`, `STALE_SENDING_MS`, `RETRY_WINDOW_MS`) | Code | Unit and route tests (`writes/*.test.ts`) |
+| R8 | Platform-key rules: which key may call which public API route, how often, and which partner's conversations and customers it reaches | `apps/api/src/platform/authenticate.ts` (`platformAuthenticator`), `platform/keys.ts` (`keyIsLive`, `partnerId`), `platform/customer-grants.ts` (`CustomerGrantStore.allows`), `routes/public-api.ts` (`partnerOf`, `mayActFor`, `ownConversation`), the limit `EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE` in `server.ts` (600 a minute when unset) | Code, plus one setting and the operator's grants (`platform-key grant-customer`) | Unit tests (`platform/keys.test.ts`); `shared/tenant-isolation-partner-keys.test.ts` |
 | R9 | Developer-tools switch: whether the developer routes exist at all | `apps/api/src/shared/dev-tools.ts` (`devToolsEnabled`), set by the `devTools` option or `EUNOMIA_DEV_TOOLS` | Code, plus one setting | `route-role-matrix.test.ts` (every developer route answers 404 when off) |
 
 ### R1: intent policy
@@ -95,7 +98,7 @@ R4 lists five open routes (health and readiness checks, the pre-sign-in settings
 | savings | on: the goal card, suggestions and commands | `listAccounts`, `listProducts` (both or neither) |
 | councils | off | `listRecentCollections` (for the missed-bin card) |
 
-`features.goals` is a gate: with it off, no goal card, suggestion or command is offered in that domain. `dataReads` names what a platform's own system may send in place of the sample data.
+`features.goals` is a gate: with it off, no goal card, suggestion or command is offered in that domain. Since [#83](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/83) and [#87](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/87) the goal code sits behind a feature hook (`domain/goals-feature.ts`, `goalsFeatureFor`); a pack with goals on and no goals feature registered fails loudly (it throws) instead of quietly dropping the goal. `dataReads` names what a platform's own system may send in place of the sample data.
 
 A record or write tool also needs the platform to bind it to its own system (`clients/<id>/tools.json`). An unbound record tool fails closed: the turn ends with "tool unavailable", never a guess.
 
@@ -110,6 +113,7 @@ A record or write tool also needs the platform to bind it to its own system (`cl
 A change to an account (giving notice on a savings account, reporting a missed bin) is offered as a card and sent only when the customer presses Confirm. No reviewer is involved (owner decision, 27 November 2026): it is the customer's own account and the press is their consent.
 
 - Only the customer the card was offered to can confirm it; anyone else gets "not found", and nothing is sent. (R3's `write.confirm` already refuses a reviewer with 403.)
+- A card shown through the public API belongs to the partner whose conversation showed it (`partnerId` on the write record, [#62](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/62)). Only that partner's keys can look it up or confirm it; another partner's key gets "not found" (404) and nothing is sent, even for a customer granted to both partners. A card shown in the customer's own web chat has no partner, so no partner's key reaches it. The signed-in customer, in web chat, reaches every card of their own, whichever channel showed it: they are the customer. Every `confirm` and `view` now names its caller (`by`: a partner, or the signed-in customer).
 - A card can be confirmed for 15 minutes. After that it is `expired` and nothing is sent.
 - Only an account the card offered, and a part of the balance within the bank's limits, can be confirmed.
 - The platform's answer ends the change `done` or `refused`. No answer, or one the service cannot read, is `unconfirmed`, never `done`. A send with no answer after 30 seconds reads as unconfirmed.
@@ -129,6 +133,17 @@ Every public API route needs a key; R4's sign-in guard counts this check as a si
 
 Today all seven public API routes need a `runtime` key; no route asks for `config` yet.
 
+A key belongs to one partner, and a request it lets through carries that partner (`request.platformKey.partnerId`). On top of the key check, the public API (`routes/public-api.ts`) applies three partner rules, each answering 404 ("not found") so the caller learns nothing about what belongs to someone else (403 on this API only ever means the wrong scope):
+
+| Request | Answer |
+|---------|--------|
+| names a customer not granted to the key's partner (start a conversation, confirm or look up a write card) | 404 "No customer with that id." / "No write with that id for that customer." Deny by default: a partner has no customers until the operator grants them ([#58](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/58)) |
+| names another partner's conversation, or one whose customer's grant has since been revoked | 404 "No conversation with that id." ([#48](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/48)) |
+| names a write card another partner's conversation showed, or one shown in web chat | 404, as in R7 ([#62](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/62)) |
+| reuses a conversation id another partner already used | 409, with nothing of theirs returned |
+
+Every public route also answers 503 ("try again shortly") while the server has lost its "API server running" lock (`shared/postgres-api-presence.ts`), so the operator's `platform-key move-legacy` never runs under a server still serving. Keys made before partners existed belong to the partner `legacy`.
+
 ### R9: developer tools
 
 20 routes exist only while developer tools are switched on: 19 under `/v1/dev/` (question sets, test customer records, experiments, labels and similar) and `GET /v1/models`. They check sign-in (R4) but no role, so a signed-in customer can use them while they are on. The switch: `EUNOMIA_DEV_TOOLS=on` or `off` decides; any other value is ignored, and then they are on everywhere except when `NODE_ENV` is `production`. Switched off, the routes do not exist (404). The list is the "developer tool" rows of `ROLE_MATRIX` in `apps/api/src/auth/route-role-matrix.test.ts`.
@@ -145,10 +160,11 @@ Today all seven public API routes need a `runtime` key; no route asks for `confi
 | R3 roles | an action name not in `ACTION_ROLES` | the compiler refuses typed code that names one. Only a caller that gets past the types (a cast, or plain JavaScript) reaches it: the lookup then throws a `TypeError`, so a 500, not a 403 with a reason | **refused, not cleanly**, and only reachable from untyped code (gap G2) |
 | R7 cards | a confirmation from someone other than the card's customer | "not found", nothing sent | deny by default |
 | R8 platform keys | a key whose scope the route does not name | 403 | deny by default |
+| R8 platform keys | a customer no grant names for the key's partner; another partner's conversation or write card | 404, nothing stored, nothing sent | deny by default |
 | R9 developer tools | the switch unset in production | the routes do not exist | off by default in production; **on by default everywhere else**, with no role check (gap G5) |
 | R3 roles | a signed-in route that calls no role check | **allowed** for both customer and reviewer | **allow by default while running**; caught only by `route-role-matrix.test.ts` before merge (gap G2) |
 
-No layer allows an uncovered tool, intent, key scope or card. The one allow-by-default is R3: a new signed-in route with no role check lets in every signed-in role, and only a test, not the running server, notices. R9's developer routes are the same in kind (no role check), but exist only while the switch is on.
+No layer allows an uncovered tool, intent, key scope, partner's customer or card. The one allow-by-default is R3: a new signed-in route with no role check lets in every signed-in role, and only a test, not the running server, notices. R9's developer routes are the same in kind (no role check), but exist only while the switch is on.
 
 ## 3. Tests added in this PR
 
@@ -160,19 +176,23 @@ All run offline, with no database, in `pnpm --filter @eunomia/api test`.
 | `apps/api/src/agent/tool-authority-policy.inventory.test.ts` | R2: the exact registry, every tool against every intent, and an uncovered tool refused | 10 |
 | `apps/api/src/auth/permissions.inventory.test.ts` | R3: every action against both roles, record visibility, and an uncovered action (today: a `TypeError`, flagged) | 6 |
 | `apps/api/src/domain/domain-pack.inventory.test.ts` | R5: every intent in both packs, their record and write tools, the goals switch and data reads, the unchecked `goal` entry, and that every rerouted intent ends denied or as FAQ | 6 |
-| `apps/api/src/writes/service.inventory.test.ts` | R7: the three time limits, another customer refused, an expired card not sent, and done, refused or unconfirmed | 4 |
-| `apps/api/src/platform/authenticate.inventory.test.ts` | R8: every kind of key on each scope of route, the rate limit, and a key store that cannot answer | 3 |
+| `apps/api/src/writes/service.inventory.test.ts` | R7: the three time limits, another customer refused, a card reaching only its own partner (or the signed-in customer), an expired card not sent, and done, refused or unconfirmed | 5 |
+| `apps/api/src/platform/authenticate.inventory.test.ts` | R8: every kind of key on each scope of route, the rate limit, a key store that cannot answer, and a request let through carrying its key's partner | 4 |
 | `apps/api/src/shared/dev-tools.inventory.test.ts` | R9: the switch's settings, and a developer route not served when off, even to a reviewer | 2 |
 
 The tests that walk every intent take the list from `apps/api/src/agent/test-intents.ts`, which the compiler refuses unless it names every intent, so a new intent cannot be skipped silently.
 
 **Mutation check** (does a test fail when the rule changes?): two rules were changed by hand, the tests run, and the files restored from a copy. Making an uncovered intent allowed in `action-policy.ts` failed the R1 deny-by-default test. Letting `coverage` run `getInterestHistory` in `tool-authority-policy.ts` failed two R2 tests. Turning off the scope check in `platform/authenticate.ts` failed the R8 table test.
 
+After the 14 December merge, the same method on the new partner rule: making `reaches` in `writes/service.ts` ignore the card's partner (a partner caller always reaches) failed the R7 "reaches only the channel that showed it" test.
+
 ## 4. Gaps
 
 ### Behaviour
 
-- **G1. Some decisions sit outside the rule sets.** Record and write tools (R5) are not in the tool authority registry (R2); they are governed by the pack and the platform's bindings instead. Savings goal commands and hand-offs to a person write a fixed "allow" policy summary in `routes/chat-turn.ts` rather than asking R1. None of these lets something unsafe through today, but the rules are in three places.
+Re-checked on 14 December 2026: all five gaps are still open on the merged code. None was closed by the merged PRs; the one nearby change, strict tool inputs ([#90](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/90)), is an E06 tool-gateway fix and is noted under "Schema validation" below.
+
+- **G1. Some decisions sit outside the rule sets.** Record and write tools (R5) are not in the tool authority registry (R2); they are governed by the pack and the platform's bindings instead. Savings goal commands (now reached through the goals feature hook, [#83](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/83)) and hand-offs to a person write a fixed "allow" policy summary in `routes/chat-turn.ts` (`answerGoalCommand`, `handToPerson`) rather than asking R1. The partner rules (R8) are a fourth place: they live in the public API's routes and the write service, not in a rule table. None of these lets something unsafe through today, but the rules are in three places.
 - **G2. Role rules are not deny by default while running** (section 2). A route with no role check admits every signed-in role; only the hand-written `ROLE_MATRIX` test notices, before merge. An unknown action name crashes instead of answering 403, but the compiler already stops typed code from naming one, so this only matters for untyped callers.
 - **G3. Two places say whether a portfolio needs a reviewer.** R1 says yes, R2 says no; R1 wins today because it runs first. A refusal from R2 also says "reviewer needed", which means nothing on a refusal.
 - **G4. A pack's intent list is not checked.** The savings pack lists `goal`, which is not an intent the policy knows. Harmless today; a typo in a pack would be just as silent.
@@ -182,7 +202,7 @@ The tests that walk every intent take the list from `apps/api/src/agent/test-int
 
 | Item | Today |
 |------|-------|
-| Schema validation (a check that a rule file has the right shape when it loads) | None for R1 to R4 and R6 to R8 beyond the compiler; a key's scope is checked when it is issued (`scripts/platform-key.ts`). Packs (R5) are read with no shape check except the floor and record and write specifications. |
+| Schema validation (a check that a rule file has the right shape when it loads) | None for R1 to R4 and R6 to R8 beyond the compiler; a key's scope and partner id are checked when it is issued (`scripts/platform-key.ts`, `parsePartnerId`). Packs (R5) are read with no shape check except the floor and record and write specifications. Not a rule set, but nearby: the built-in tools' inputs now refuse fields they do not name (closed in E06 by [#90](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/90); see [doc 17](17-e06-gateway-inventory.md)). |
 | Version numbers on rule sets | None on any of R1 to R9. The deposit protection rule (`domains/savings/protection-rule.json`, `schemeVersion`) and the audit strictness policy (`policy-audit/strict-policy.ts`, `version`) are the only versioned rules. The policy audit record does not say which rule-set version decided. |
 | Reviewer sign-off to change a rule | Only ordinary pull-request review. There is no `CODEOWNERS` file (a GitHub file naming who must approve changes to given paths). |
 | Rollback | Only reverting the commit and releasing again. |

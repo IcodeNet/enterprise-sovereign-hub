@@ -9,6 +9,11 @@
  * unknown, revoked or expired); 403 signed in but not allowed (the wrong
  * scope); 429 too many requests (the key is over its rate limit); 503 the
  * key store cannot answer right now.
+ *
+ * A key also belongs to one partner, and a request it lets through carries
+ * that partner, which the public API uses to reach only the partner's own
+ * conversations, customers and write cards (routes/public-api.ts; pinned in
+ * shared/tenant-isolation-partner-keys.test.ts).
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -23,6 +28,8 @@ import {
 } from "./keys.js";
 
 const NOW = "2026-12-13T12:00:00.000Z";
+/** Every key belongs to one partner (PR #48, #62); these tests use one. */
+const PARTNER = "partner-test";
 
 async function routes(store: PlatformKeyStore, limiter?: CustomerRateLimiter) {
   const app = Fastify({ logger: false });
@@ -48,7 +55,7 @@ async function keyOf(
   scope: KeyScope,
   changes: { expiresAt?: string; revokedAt?: string } = {},
 ) {
-  const { key, secret } = newPlatformKey({ name: scope, scope, now: NOW });
+  const { key, secret } = newPlatformKey({ name: scope, scope, now: NOW, partnerId: PARTNER });
   await store.insert({ ...key, ...changes });
   return secret;
 }
@@ -93,4 +100,22 @@ test("platform-key rules today: a key store that cannot answer refuses with 503,
   } as unknown as PlatformKeyStore;
   const call = await routes(broken);
   assert.equal(await call("/runtime", "eu_pk_anything"), 503);
+});
+
+test("platform-key rules today: a request let through carries its key's partner", async () => {
+  const store = new MemoryPlatformKeyStore();
+  const app = Fastify({ logger: false });
+  const authenticate = platformAuthenticator(store, { now: () => Date.parse(NOW) });
+  app.get("/runtime", { preHandler: authenticate("runtime") }, async (request) => ({
+    partnerId: request.platformKey?.partnerId,
+  }));
+  await app.ready();
+  const secret = await keyOf(store, "runtime");
+  const response = await app.inject({
+    method: "GET",
+    url: "/runtime",
+    headers: { authorization: `Bearer ${secret}` },
+  });
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.json(), { partnerId: PARTNER });
 });
