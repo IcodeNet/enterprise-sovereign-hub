@@ -191,7 +191,6 @@ export function roleActionLine(row: PolicyStudioView["r3Roles"]["actions"][numbe
   return `${row.action}: ${actionMeaning(row.action)}. Only a ${row.role}; ${other} is refused ("${row.refusal}").`;
 }
 
-/** Who sees whose records (R3), in two sentences. */
 /** How many routes open to any signed-in person exist only while developer tools are on. */
 export function devToolRouteCount(
   routes: PolicyStudioView["r3Roles"]["anySignedInRoutes"],
@@ -199,6 +198,7 @@ export function devToolRouteCount(
   return routes.filter((row) => row.kind === "developer tool" || row.devToolsOnly).length;
 }
 
+/** Who sees whose records (R3), in two sentences. */
 export function recordsLine(records: PolicyStudioView["r3Roles"]["records"]): string {
   const customer =
     records.customerSeesOwn && !records.customerSeesOthers && records.customerListIsOwnOnly
