@@ -1,8 +1,9 @@
 /**
  * Pins today's role rules (E04, policy engine, issue #5), from permissions.ts:
  * every role-limited action against every role, and who sees whose records.
- * This test documents the rules; the last two pin the G2 fix (an unknown
- * action is refused cleanly).
+ * This test documents the rules; the last three pin the G2 fix (an unknown
+ * action is refused cleanly) and issue #93 (a route step naming one stops
+ * the start).
  *
  * The full inventory is in docs/industrialisation/14-e04-policy-inventory.md.
  */
@@ -12,6 +13,7 @@ import Fastify, { type FastifyRequest } from "fastify";
 import type { AuthenticatedUser } from "./identity.js";
 import {
   ACTION_ROLES,
+  allowedOrRefused,
   canSeeRecord,
   listScope,
   mayPerform,
@@ -75,16 +77,15 @@ test("an action no role rule covers: refused cleanly, never an error (gap G2 clo
   }
 });
 
-test("an action no role rule covers: a route answers 403 with the same shape as other refusals", async () => {
+test("an action no role rule covers: a handler's own check answers 403 with the same shape as other refusals", async () => {
   const app = Fastify({ logger: false });
   const signIn = markSignInCheck(async (request: FastifyRequest) => {
     request.user = reviewer;
   });
-  app.post(
-    "/v1/untyped",
-    { preHandler: [signIn, roleCheck("account.close" as RoleLimitedAction)] },
-    async () => ({ ok: true }),
-  );
+  app.post("/v1/untyped", { preHandler: signIn }, async (request, reply) => {
+    if (!allowedOrRefused(request, reply, "account.close" as RoleLimitedAction)) return reply;
+    return { ok: true };
+  });
   app.post("/v1/known", { preHandler: [signIn, roleCheck("write.confirm")] }, async () => ({
     ok: true,
   }));
@@ -95,4 +96,27 @@ test("an action no role rule covers: a route answers 403 with the same shape as 
   assert.equal(known.statusCode, 403);
   assert.deepEqual(known.json(), { error: "only the customer can confirm their own request" });
   await app.close();
+});
+
+test("a route step naming an action no role rule covers stops the start with a plain message (issue #93)", () => {
+  /**
+   * Routes are declared while the server starts, so roleCheck refuses an
+   * unlisted action there, instead of making a route that answers 403 to
+   * everyone with only "request completed 403" in the log.
+   */
+  for (const name of ["account.close", "toString", "constructor", "__proto__", ""]) {
+    assert.throws(
+      () => roleCheck(name as RoleLimitedAction),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message.startsWith(
+          `roleCheck(${JSON.stringify(name)}) names an action no role rule covers`,
+        ) &&
+        error.message.includes("ACTION_ROLES in apps/api/src/auth/permissions.ts"),
+      JSON.stringify(name),
+    );
+  }
+  for (const action of Object.keys(ACTION_ROLES) as RoleLimitedAction[]) {
+    assert.equal(typeof roleCheck(action), "function", action);
+  }
 });

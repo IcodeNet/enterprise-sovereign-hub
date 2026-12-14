@@ -30,6 +30,11 @@ export function isSignInCheck(value: unknown): boolean {
  * decision only on routes a person signs in to. A sign-in check without this
  * mark counts as a person's, the safe default: its route then needs a role
  * check or a reason in ANY_SIGNED_IN_ROUTES.
+ *
+ * The role guard accepts the mark only on the public API's routes (paths
+ * under /public/v1, PUBLIC_API_PREFIX in role-routes.ts): anywhere else a
+ * platform-key check stops the start, so the mark cannot be used to slip a
+ * route past the role guard (issue #93).
  */
 const platformKeyChecks = new WeakSet<object>();
 
@@ -42,4 +47,9 @@ export function markPlatformKeyCheck<T extends (...args: never[]) => unknown>(ch
 /** True when the value is a marked sign-in check for a person (not a platform key). */
 export function isPersonSignInCheck(value: unknown): boolean {
   return isSignInCheck(value) && !platformKeyChecks.has(value as object);
+}
+
+/** True when the value is a function marked with markPlatformKeyCheck. */
+export function isPlatformKeyCheck(value: unknown): boolean {
+  return typeof value === "function" && platformKeyChecks.has(value);
 }

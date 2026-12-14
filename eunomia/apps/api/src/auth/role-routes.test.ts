@@ -112,6 +112,115 @@ test("a listed GET's HEAD is accepted; an unlisted one is refused", async () => 
   await app.close();
 });
 
+test("a platform-key check is accepted only on the public API's paths (issue #93)", async () => {
+  const app = Fastify({ logger: false });
+  guardRouteRoles(app);
+  const OUTSIDE =
+    /uses a platform-key check outside \/public\/v1: platform keys are for the public API only/;
+  // Outside /public/v1 the mark is no way round the role rule, with or without a person's check.
+  for (const url of [
+    "/test-only/boom",
+    "/v1/goal",
+    "/public/v1evil",
+    "/public",
+    "/v1/public/v1/x",
+  ]) {
+    assert.throws(() => app.get(url, { preHandler: platformKey }, async () => ({})), OUTSIDE, url);
+  }
+  assert.throws(
+    () => app.get("/v1/forgot-its-role", { preHandler: [platformKey, signIn] }, async () => ({})),
+    OUTSIDE,
+  );
+  // Under /public/v1, written out or given as a plugin prefix as routes/public-api.ts does.
+  app.get("/public/v1", { preHandler: platformKey }, async () => ({}));
+  app.post("/public/v1/conversations", { preHandler: platformKey }, async () => ({}));
+  void app.register(
+    async (scope) => {
+      scope.get("/writes/:id", { preHandler: platformKey }, async () => ({}));
+    },
+    { prefix: "/public/v1" },
+  );
+  await app.ready();
+  await app.close();
+});
+
+test("a HEAD route written by hand on a listed GET path is refused (issue #93)", async () => {
+  const HEAD_GOAL = /HEAD \/v1\/goal lets anyone signed in through without a role check/;
+  // Written before its GET: Fastify then adds no HEAD of its own.
+  const before = Fastify({ logger: false });
+  guardRouteRoles(before);
+  assert.throws(() => before.head("/v1/goal", { preHandler: signIn }, async () => ({})), HEAD_GOAL);
+  await before.close();
+  // Written after its GET, even straight after it and with the same steps.
+  const after = Fastify({ logger: false });
+  guardRouteRoles(after);
+  after.get("/v1/goal", { preHandler: signIn }, async () => ({}));
+  assert.throws(() => after.head("/v1/goal", { preHandler: signIn }, async () => ({})), HEAD_GOAL);
+  await after.close();
+  // Named beside GET in one route: the HEAD is written by hand there too.
+  const both = Fastify({ logger: false });
+  guardRouteRoles(both);
+  assert.throws(
+    () =>
+      both.route({
+        method: ["GET", "HEAD"],
+        url: "/v1/goal",
+        preHandler: signIn,
+        handler: async () => ({}),
+      }),
+    HEAD_GOAL,
+  );
+  await both.close();
+  // A table that lists the HEAD itself accepts it; so does a role check.
+  const listed = Fastify({ logger: false });
+  guardRouteRoles(listed, {
+    "HEAD /v1/ping": { kind: "signed-in", reason: "a test entry naming a hand-written HEAD route" },
+  });
+  listed.head("/v1/ping", { preHandler: signIn }, async () => ({}));
+  listed.head(
+    "/v1/decide",
+    { preHandler: [signIn, roleCheck("approval.decide")] },
+    async () => ({}),
+  );
+  await listed.ready();
+  await listed.close();
+});
+
+test("a listed path with a host or other constraint is refused; a role-checked one is not (issue #93)", async () => {
+  const app = Fastify({ logger: false });
+  guardRouteRoles(app);
+  assert.throws(
+    () =>
+      app.get(
+        "/v1/goal",
+        { preHandler: signIn, constraints: { host: "admin.example.test" } },
+        async () => ({}),
+      ),
+    /GET \/v1\/goal is listed in ANY_SIGNED_IN_ROUTES but also declares a constraint \(host\)/,
+  );
+  assert.throws(
+    () =>
+      app.post(
+        "/v1/chat",
+        { preHandler: signIn, constraints: { version: "2.0.0" } },
+        async () => ({}),
+      ),
+    /POST \/v1\/chat is listed in ANY_SIGNED_IN_ROUTES but also declares a constraint \(version\)/,
+  );
+  app.post(
+    "/v1/decide",
+    {
+      preHandler: [signIn, roleCheck("approval.decide")],
+      constraints: { host: "admin.example.test" },
+    },
+    async () => ({}),
+  );
+  // No constraint, or an empty set of them, is the plain listed route.
+  app.get("/v1/goal", { preHandler: signIn, constraints: {} }, async () => ({}));
+  await app.ready();
+  await app.close();
+});
+
 test("the table holds no open route, and every entry has a reason", () => {
   for (const [route, { reason }] of Object.entries(ANY_SIGNED_IN_ROUTES)) {
     assert.ok(!(route in OPEN_ROUTES), `${route} is open, not signed in`);
@@ -147,6 +256,11 @@ test("the server buildApp makes starts with every real route, and refuses a fake
     assert.throws(
       () => app.get("/v1/forgot-its-role", { preHandler: authenticateRequest }, async () => ({})),
       FORGOT,
+    );
+    // A platform-key check outside /public/v1 is refused by the real server too (issue #93).
+    assert.throws(
+      () => app.get("/test-only/boom", { preHandler: platformKey }, async () => ({})),
+      /uses a platform-key check outside \/public\/v1/,
     );
     // Inside a plugin the same mistake stops the start (ready), with the same plain message.
     void app.register(async (scope) => {
