@@ -26,9 +26,20 @@ COPY packages/tools packages/tools
 # each platform's settings, corpus and tools (docs/installation-extraction.md).
 COPY domains domains
 COPY clients clients
-# `pnpm start` preloads the old-JEVES_-name check from scripts/.
+# The start command preloads the old-JEVES_-name check from scripts/.
 COPY scripts/legacy-env-guard.mjs scripts/legacy-env-guard-preload.mjs scripts/
 
 WORKDIR /app/apps/api
 EXPOSE 8787
-CMD ["pnpm", "start"]
+# Start Node directly, the same command as `pnpm start` without pnpm in front.
+# A platform stops a container by sending SIGTERM (a signal: the operating
+# system's "please stop" message) to the container's first process, then
+# SIGKILL (stop now, no tidying up) after a grace period. With `pnpm start` as
+# the first process, pnpm passes SIGTERM on but exits at once itself, with
+# code 1 (checked with pnpm 11); when a container's first process exits, every
+# other process in it is killed, so the API's close steps were cut short and
+# the stop looked like a failure. Here Node is the first process: it receives
+# the signal, closes gracefully (src/shared/graceful-stop.ts) and exits 0. The
+# exec form (a JSON list, no shell) keeps a shell from sitting in between.
+# Keep it in step with "start" in package.json.
+CMD ["node", "--import", "../../scripts/legacy-env-guard-preload.mjs", "--import", "tsx", "src/server.ts"]

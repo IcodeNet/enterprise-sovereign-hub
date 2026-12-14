@@ -126,6 +126,7 @@ import {
   type RateLimitConfig,
 } from "./shared/rate-limit.js";
 import { maintenanceResponse, readMaintenance } from "./shared/maintenance.js";
+import { closeConnectionsWhileStopping, stopGracefullyOnSignals } from "./shared/graceful-stop.js";
 import { readiness } from "./shared/readiness.js";
 
 const DEFAULT_APPROVAL_STORE_PATH = "./data/approvals.json";
@@ -612,6 +613,8 @@ export function buildApp(options: BuildAppOptions = {}) {
   // The installation's domain pack, checked in full before anything reads it (E04 gap G4).
   assertInstallationPack();
   const app = Fastify({ logger: withLogRedaction(options.logger) });
+  // While stopping, replies end their connection, so kept-open connections do not hold the stop.
+  closeConnectionsWhileStopping(app);
   // Before any route: a route with no sign-in check, and not listed as open, stops the start.
   guardRouteSignIn(app);
   // Likewise a signed-in route with no role check, unless ANY_SIGNED_IN_ROUTES says why (E04, G2).
@@ -1161,6 +1164,13 @@ function validateStrictOutcomes(
 
 async function main() {
   const app = buildApp();
+  // Close on SIGTERM (a platform's stop) or SIGINT (Ctrl+C), so the onClose steps run.
+  stopGracefullyOnSignals({
+    close: () => app.close(),
+    exit: (code) => process.exit(code),
+    signals: process,
+    log: app.log,
+  });
 
   const port = Number(process.env.PORT ?? DEFAULT_API_PORT);
   await app.listen({ port, host: "0.0.0.0" });
