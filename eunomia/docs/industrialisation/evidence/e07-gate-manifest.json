@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 235,
-    "combinedSha256": "a903a23d9b3055a19a280fed171e00fd3d2afd0f3347b359ec21b9a5938b819e",
+    "combinedSha256": "0e8a69d4d1344f969cf10ef7ba6770129267932f2c174cd519cda74de64b2425",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -157,17 +157,17 @@
       {
         "path": "apps/api/src/auth/permissions.ts",
         "kind": "code",
-        "sha256": "7271128807737be8ec3cdf97d4885eb8f7ae49e9c339f7ff7cf55658473a0549"
+        "sha256": "5f286a153791a1dbaad69d6840f9c7026ec690b2335f3776450ab198c9a0bb00"
       },
       {
         "path": "apps/api/src/auth/role-routes.ts",
         "kind": "code",
-        "sha256": "8ccaf081f154fe29b4ecf3f57ba3a6c1a978fcdfa21ec248ed8c00b96c7523d0"
+        "sha256": "9b2b18034a7fa075672175658a28a8760d59bec6c93526c0b185ad804ab3be68"
       },
       {
         "path": "apps/api/src/auth/sign-in-check.ts",
         "kind": "code",
-        "sha256": "28f51ed57c03eb5505ce946e1293126f3703e5ffe6ad1ae106dc22702bf0dddf"
+        "sha256": "9094f588e14425581b9429ce8978118c4bb7307200611255f50106bb3ea8b167"
       },
       {
         "path": "apps/api/src/care/care-signals.ts",
