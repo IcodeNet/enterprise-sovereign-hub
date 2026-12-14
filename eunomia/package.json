@@ -43,6 +43,7 @@
     "autocannon": "8.0.0",
     "oxfmt": "^0.71.0",
     "oxlint": "^1.87.0",
+    "pg-connection-string": "2.14.1",
     "secretlint": "14.1.0"
   },
   "packageManager": "pnpm@11.13.1"

@@ -49,6 +49,7 @@ import { createServer } from "node:net";
 import os from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parse as parseConnectionString } from "pg-connection-string";
 
 const WORKSPACE = fileURLToPath(new URL("..", import.meta.url));
 const API_DIR = join(WORKSPACE, "apps/api");
@@ -197,30 +198,59 @@ export function parseArgs(argv) {
   return options;
 }
 
-/** Refuses a database URL that is not a PostgreSQL URL, or that points at the shared one. */
-export function assertNotSharedDatabase(url) {
-  let parsed;
+/** PostgreSQL's own default port, which pg uses when a URL gives none. */
+export const POSTGRES_DEFAULT_PORT = 5432;
+
+/**
+ * Where pg would really connect for this URL. pg reads a connection URL with
+ * pg-connection-string (the same pinned version pg uses), and the `host` and
+ * `port` query parameters win over the URL's own host and port, so
+ * `postgres://x@127.0.0.1:55555/db?port=5433` connects to port 5433. With no
+ * port pg uses PGPORT, then 5432; the API is started without any PG*
+ * variable (apiEnvironment), so 5432. With no host pg uses localhost. A host
+ * that starts with "/" is a folder holding a Unix socket.
+ */
+export function effectiveDatabaseTarget(url) {
+  let protocol;
   try {
-    parsed = new URL(url);
+    protocol = new URL(url).protocol;
   } catch {
     throw new Error("--database-url is not a valid URL");
   }
-  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+  if (protocol !== "postgres:" && protocol !== "postgresql:") {
     throw new Error("--database-url must be a postgres:// or postgresql:// URL");
   }
-  const port = Number(parsed.port || 5432);
+  const parsed = parseConnectionString(url);
+  const rawPort = parsed.port ? String(parsed.port) : "";
+  const port = rawPort === "" ? POSTGRES_DEFAULT_PORT : Number(rawPort);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error(`--database-url has an invalid port "${rawPort}"`);
+  }
+  return { host: parsed.host || "localhost", port, database: parsed.database ?? "" };
+}
+
+/**
+ * Refuses a database URL that is not a PostgreSQL URL, or whose effective
+ * port is the shared development database's. The port is refused on any host
+ * or socket folder, not only 127.0.0.1: a host name, another loopback address
+ * or a socket folder can all reach the same server, and a socket's file name
+ * carries the port (.s.PGSQL.5433), so the port is the one reliable sign.
+ */
+export function assertNotSharedDatabase(url) {
+  const { port } = effectiveDatabaseTarget(url);
   if (port === SHARED_DEV_DATABASE_PORT) {
     throw new Error(
-      `--database-url points at port ${SHARED_DEV_DATABASE_PORT}, the shared development database; ` +
-        "a load run writes thousands of rows, so use a throwaway one (leave --database-url out)",
+      `--database-url points at port ${SHARED_DEV_DATABASE_PORT}, the shared development database ` +
+        "(counting any port= in its query, which pg obeys); a load run writes thousands of rows, " +
+        "so use a throwaway one (leave --database-url out)",
     );
   }
 }
 
-/** The database's host, port and name, without the user or password, for the results. */
+/** The database's effective host, port and name, without the user or password, for the results. */
 export function describeDatabaseUrl(url) {
-  const parsed = new URL(url);
-  return `${parsed.hostname}:${parsed.port || 5432}${parsed.pathname}`;
+  const { host, port, database } = effectiveDatabaseTarget(url);
+  return `${host}:${port}/${database}`;
 }
 
 /**
@@ -462,12 +492,16 @@ async function startThrowawayDatabase(pgBinDir) {
   };
 }
 
-function apiEnvironment({ databaseUrl, port, token }) {
-  // A short, explicit environment: nothing from the shell (keys, Langfuse, a
-  // .env) can switch the API online.
+/**
+ * The API's whole environment. A short, explicit list: nothing from the shell
+ * (model keys, Langfuse, PG* variables, a .env) reaches the API, and every
+ * model key is set empty on top, so the API cannot switch online even if the
+ * guard above were skipped. Only PATH and HOME are taken from `sourceEnv`.
+ */
+export function apiEnvironment({ databaseUrl, port, token, sourceEnv = process.env }) {
   const env = {
-    PATH: process.env.PATH ?? "",
-    HOME: process.env.HOME ?? os.tmpdir(),
+    PATH: sourceEnv.PATH ?? "",
+    HOME: sourceEnv.HOME ?? os.tmpdir(),
     NODE_ENV: "development",
     PORT: String(port),
     EUNOMIA_DATABASE_URL: databaseUrl,

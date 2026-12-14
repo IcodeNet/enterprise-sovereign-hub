@@ -11,6 +11,8 @@ import {
   DEFAULT_OUT_DIR,
   DEFAULT_WARMUP_SECONDS,
   MODEL_KEY_NAMES,
+  SHARED_DEV_DATABASE_PORT,
+  apiEnvironment,
   assertNotSharedDatabase,
   assertOfflineEnv,
   describeDatabaseUrl,
@@ -85,12 +87,45 @@ test("the shared development database on port 5433 is refused, others are accept
   assert.doesNotThrow(() => assertNotSharedDatabase("postgres://x@localhost:55471/db"));
 });
 
+// pg lets `host` and `port` in the query win over the URL's own; each of these
+// reached the shared server in review. Parsing only, never a connection.
+for (const url of [
+  "postgres://x@127.0.0.1/db?port=5433",
+  "postgres://x@127.0.0.1:55555/db?port=5433",
+  "postgres:///db?host=127.0.0.1&port=5433",
+  "postgres://x@db.example/db?port=5433",
+  "postgres://x@localhost/db?host=/var/run/postgresql&port=5433",
+  "postgres://x@%2Fvar%2Frun%2Fpostgresql:5433/db",
+]) {
+  test(`the shared-database guard follows pg's own reading of ${url}`, () => {
+    assert.throws(() => assertNotSharedDatabase(url), /shared development database/);
+    assert.throws(() => parseArgs(["--database-url", url]), /shared development database/);
+  });
+}
+
+test("a query port away from 5433 is used, and a bad port is refused", () => {
+  assert.doesNotThrow(() => assertNotSharedDatabase("postgres://x@127.0.0.1:5433/db?port=55471"));
+  assert.equal(
+    describeDatabaseUrl("postgres://x@127.0.0.1:5433/db?port=55471"),
+    "127.0.0.1:55471/db",
+  );
+  assert.equal(describeDatabaseUrl("postgres:///db?host=/tmp/pg"), "/tmp/pg:5432/db");
+  assert.throws(
+    () => assertNotSharedDatabase("postgres://x@127.0.0.1/db?port=abc"),
+    /invalid port/,
+  );
+});
+
 test("the database is described without its user or password", () => {
   assert.equal(
     describeDatabaseUrl("postgres://user:secret@127.0.0.1:55471/load"),
     "127.0.0.1:55471/load",
   );
   assert.equal(describeDatabaseUrl("postgres://user@db.local/load"), "db.local:5432/load");
+  assert.doesNotMatch(
+    describeDatabaseUrl("postgres://user:secret@127.0.0.1:55471/load"),
+    /user|secret/,
+  );
 });
 
 test("the model-key guard refuses any set key, by name, and allows empty ones", () => {
@@ -107,6 +142,37 @@ test("the model-key guard refuses any set key, by name, and allows empty ones", 
     () => assertOfflineEnv({ OPENAI_API_KEY: "a", AZURE_OPENAI_API_KEY: "b" }),
     /OPENAI_API_KEY, AZURE_OPENAI_API_KEY are set/,
   );
+});
+
+test("the API gets every model key empty and nothing else from the shell", () => {
+  const sourceEnv = {
+    PATH: "/usr/bin",
+    HOME: "/home/load",
+    ...Object.fromEntries(MODEL_KEY_NAMES.map((name) => [name, "sk-from-the-shell"])),
+    LANGFUSE_SECRET_KEY: "sk-lf-from-the-shell",
+    PGPORT: String(SHARED_DEV_DATABASE_PORT),
+    PGHOST: "127.0.0.1",
+    EUNOMIA_OLLAMA_BASE_URL: "http://localhost:11434",
+  };
+  const env = apiEnvironment({
+    databaseUrl: "postgres://load@127.0.0.1:55471/postgres",
+    port: 4321,
+    token: "load-token",
+    sourceEnv,
+  });
+  for (const name of MODEL_KEY_NAMES) assert.equal(env[name], "", `${name} must be empty`);
+  assert.equal(env.LANGFUSE_SECRET_KEY, "");
+  assert.equal(env.LANGFUSE_PUBLIC_KEY, "");
+  assert.equal(env.EUNOMIA_OLLAMA_BASE_URL, "");
+  assert.equal(env.PGPORT, undefined);
+  assert.equal(env.PGHOST, undefined);
+  assert.equal(env.PATH, "/usr/bin");
+  assert.equal(env.EUNOMIA_DATABASE_URL, "postgres://load@127.0.0.1:55471/postgres");
+  assert.equal(env.PORT, "4321");
+  assert.deepEqual(JSON.parse(env.EUNOMIA_AUTH_TOKENS_JSON), {
+    "load-token": { customerId: "customer-001", role: "customer" },
+  });
+  assert.doesNotMatch(JSON.stringify(env), /from-the-shell/);
 });
 
 test("percentiles use the nearest rank", () => {
@@ -136,6 +202,20 @@ test("a level's summary counts 2xx as served and everything else as errors", () 
   assert.equal(summary.turnsPerSecond, 3);
   assert.deepEqual(summary.latencyMs, { p50: 4, p95: 100, p99: 100, max: 100 });
   assert.equal(summary.timeouts, 1);
+});
+
+test("only 2xx replies count as served: a redirect or not-modified is an error", () => {
+  const summary = summariseLevel({
+    connections: 1,
+    latenciesMs: [1, 1, 1, 1],
+    statusCounts: { 200: 1, 204: 1, 301: 1, 304: 1 },
+    connectionErrors: 0,
+    elapsedSeconds: 1,
+  });
+  assert.equal(summary.turnsServed, 2);
+  assert.equal(summary.non2xx, 2);
+  assert.equal(summary.errorRate, 0.5);
+  assert.equal(summary.turnsPerSecond, 2);
 });
 
 test("a level with no requests has no rates rather than dividing by zero", () => {

@@ -180,7 +180,15 @@ private sign-in token made for the run, sends real chat turns with
 pinned in the lockfile) at each concurrency level (how many requests are in
 flight at once), and writes p50/p95/p99 latency, error rate and turns a second,
 with the commit, CPU count, Node version and durations they hold for, as JSON
-and markdown into `load-results/` (not committed). It refuses to run if
+and markdown into `load-results/` (not committed). The percentiles come from
+sorting every turn's time from fastest to slowest:
+
+- **p50** (the median): half the turns were faster than this;
+- **p95**: 95 in every 100 turns were faster, so only the slowest 5 in 100 took longer;
+- **p99**: 99 in every 100 were faster, leaving out only the slowest 1 in 100.
+
+A p95 says more about what people feel than an average, which hides the slow
+few. It refuses to run if
 `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY` or `ANTHROPIC_API_KEY` is set, so it
 never calls a paid model, and stops everything it started on exit, failure or
 Ctrl+C. CI runs only its unit tests (`scripts/load-offline.test.mjs`), not the
