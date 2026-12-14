@@ -96,6 +96,21 @@ jobs:
       - name: Layer boundary check
         run: node scripts/check-boundaries.mjs --check
 
+      # Dependency audit (E10, docs/industrialisation/18-e10-deployment-inventory.md).
+      # An advisory is a published record of a known weakness in some versions
+      # of a package. This step runs `pnpm audit --prod --audit-level high
+      # --json` (the packages the apps run with), which asks the npm
+      # registry's audit service, and fails on any high or critical finding
+      # that scripts/audit-allowlist.json does not accept. Each accepted entry
+      # names the advisory, the package, the reason and a review-by date; an
+      # entry past its date, or one that no finding matches, fails the step too,
+      # so the list stays short and reviewed. Low and moderate findings never
+      # fail it. If the registry's audit service is down, the step fails
+      # (exit 3) with a message saying so, instead of passing: a green step
+      # must mean "audited and clean", never "not audited". Re-run the job.
+      - name: Dependency audit
+        run: node scripts/check-audit.mjs
+
       - name: Build
         run: pnpm build
 
@@ -149,3 +164,22 @@ jobs:
 
       - name: Build web image
         run: docker build -f apps/web/Dockerfile -t eunomia-web:ci .
+
+      # SBOM (E10, docs/industrialisation/18-e10-deployment-inventory.md).
+      # An SBOM (software bill of materials) is the full list of every package,
+      # with its version and licence, that the apps ship, so anyone can check
+      # later whether a newly announced weakness affects this build. pnpm
+      # writes it itself (no extra tool) in CycloneDX, a standard SBOM format
+      # that scanners read. Runtime packages only (--prod). The file changes on
+      # every run (a new serial number and time), so it is kept as an artefact
+      # of this run on GitHub (the run's "Artifacts" list) and never committed.
+      # It lists packages, not the images' operating-system files.
+      - name: Write SBOM (CycloneDX)
+        run: pnpm sbom --sbom-format cyclonedx --prod --out eunomia-sbom.cdx.json
+
+      - name: Upload SBOM as a run artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eunomia-sbom-cyclonedx
+          path: eunomia/eunomia-sbom.cdx.json
+          if-no-files-found: error

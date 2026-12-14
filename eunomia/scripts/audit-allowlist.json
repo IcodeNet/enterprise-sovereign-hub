@@ -1,0 +1,4 @@
+{
+  "_note": "Accepted high or critical dependency advisories, checked by scripts/check-audit.mjs. Each entry needs advisory (its GHSA id), package, reason and reviewBy (YYYY-MM-DD, honoured up to and including that day). An entry past its date, or one no finding matches, fails the check. See docs/industrialisation/18-e10-deployment-inventory.md, section 4.",
+  "accepted": []
+}
