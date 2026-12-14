@@ -8,6 +8,7 @@ import type { GoalsFeature } from "../model/goals-feature";
 import type { RealtimeEvent, StreamStatus } from "../model/types";
 import { CustomerRecordView } from "./CustomerRecordView";
 import { InstallationPanel } from "./InstallationPanel";
+import { PolicyStudio } from "./PolicyStudio";
 import { TurnProgressCardView } from "./TurnProgressCardView";
 
 type Props = {
@@ -159,6 +160,7 @@ export function ObservabilityPane({
             </a>
           ) : null}
           <InstallationPanel token={token} />
+          <PolicyStudio token={token} />
           <CustomerRecordView
             token={token}
             refreshKey={recordRefreshKey}

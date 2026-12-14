@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 235,
-    "combinedSha256": "a903a23d9b3055a19a280fed171e00fd3d2afd0f3347b359ec21b9a5938b819e",
+    "count": 236,
+    "combinedSha256": "2acd8bef43c1a1f4c87ac42c8074e56548bef437052709a9874bcf3ad63b2908",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -157,7 +157,7 @@
       {
         "path": "apps/api/src/auth/permissions.ts",
         "kind": "code",
-        "sha256": "7271128807737be8ec3cdf97d4885eb8f7ae49e9c339f7ff7cf55658473a0549"
+        "sha256": "acd6a66613185f5d775385dd7fca259fa0faff06cb1bf59a47864a3d06eacd64"
       },
       {
         "path": "apps/api/src/auth/role-routes.ts",
@@ -352,7 +352,7 @@
       {
         "path": "apps/api/src/platform/authenticate.ts",
         "kind": "code",
-        "sha256": "474437e2fc3e6cbc1afc1b884795ce3317865f8593c00eba037524fd416d3289"
+        "sha256": "b4a895d90bd0165185e8f964766f344436d0cdc90b1b6dd0cad791e65dd9ede0"
       },
       {
         "path": "apps/api/src/platform/errors.ts",
@@ -362,7 +362,7 @@
       {
         "path": "apps/api/src/platform/keys.ts",
         "kind": "code",
-        "sha256": "778fbee9cf651a11bd982e78f9e7218aea86395ab25eb0eb37c226ad8f9c93d5"
+        "sha256": "d86e84078390166fed2b397ab923b8791662ab44dc5fed32358d136f86439758"
       },
       {
         "path": "apps/api/src/platform/outbound.ts",
@@ -525,6 +525,11 @@
         "sha256": "f47863ae5b963df0b081b0ee723e8dd35ae85580840f1e00b132afb8c85d9d59"
       },
       {
+        "path": "apps/api/src/routes/dev-policy.ts",
+        "kind": "code",
+        "sha256": "c42cd7d31a1d0e9c9e77088c6ca684bdf8feaae2d1b324e7b82578fccbe5fd71"
+      },
+      {
         "path": "apps/api/src/routes/dev-questions.ts",
         "kind": "code",
         "sha256": "abc4663d47b3dbfe8049661727df594520099268d208b515984374a411a69009"
@@ -622,7 +627,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "1a21e9d742154293a4b54cb282c0d436baddc145fa5c1ad0940ce36b3d39783a"
+        "sha256": "8310ca854a323fcda8b57086c73e8a01cad0e17c5259e09e0ea5faf787bf1b18"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",

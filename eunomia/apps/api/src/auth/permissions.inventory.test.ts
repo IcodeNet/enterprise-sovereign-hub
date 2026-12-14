@@ -28,6 +28,8 @@ const reviewer: AuthenticatedUser = { customerId: "reviewer-001", tokenId: "t2",
 const TODAY: Record<RoleLimitedAction, [boolean, boolean, string]> = {
   "approval.decide": [false, true, "reviewer role required"],
   "challenge.setStatus": [false, true, "reviewer role required"],
+  // Added with the read-only Policy Studio (doc 14, section 5, item 5): reading today's rules.
+  "policy.view": [false, true, "reviewer role required"],
   "write.confirm": [true, false, "only the customer can confirm their own request"],
 };
 
