@@ -23,3 +23,5 @@ E07 gate pinning (every input of the offline gate fingerprinted, and the gate sh
 E06 gateway inventory (how every tool call is authorised, checked, limited and recorded today; the gaps and the next small PRs): [17-e06-gateway-inventory.md](17-e06-gateway-inventory.md).
 
 E10 deployment inventory (images, CI, settings and secrets, health, migrations and release stamping today; dependency audit, SBOM and secret-scan results; the gaps and the next small PRs): [18-e10-deployment-inventory.md](18-e10-deployment-inventory.md).
+
+E11 resilience inventory (time limits, retries and idempotency keys, rate limits and the spend guard, readiness, the server lock, the database pool, caching and what happens when a dependency is down; local latency, load and database-fault measurements; the gaps and the next small PRs): [19-e11-resilience-inventory.md](19-e11-resilience-inventory.md).
