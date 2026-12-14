@@ -109,6 +109,13 @@ const view: PolicyStudioView = {
         route: "POST /v1/chat",
         kind: "signed-in",
         reason: "one chat turn for the signed-in person",
+        devToolsOnly: false,
+      },
+      {
+        route: "GET /v1/traces/:traceId",
+        kind: "signed-in",
+        reason: "the record of one turn",
+        devToolsOnly: true,
       },
     ],
   },
@@ -158,6 +165,14 @@ test("ids carry their meaning in plain words", async () => {
   assert.match(html, /balance \(asks to see their own balance\): allowed\. Recorded as low risk/);
   assert.match(html, /portfolio_spread: a reviewer approves showing an illustrative spread/);
   assert.match(html, /advice \(asks what they personally should do with their money\): refused/);
+  assert.match(
+    html,
+    /may use:(<!-- -->)? ?2(<!-- -->)?, of which(<!-- -->)? ?1(<!-- -->)? exist only while developer tools/,
+  );
+  assert.match(
+    html,
+    /traces\/:traceId<\/code> \(signed-in(<!-- -->)?, only while developer tools are on/,
+  );
   assert.match(html, /Any other intent: refused: intent is outside the policy matrix/);
   assert.match(html, /getAccountDetails reads the customer's balances\. Only for: balance\./);
   assert.match(html, /policy\.view: read today's rules in this Policy Studio\. Only a reviewer/);

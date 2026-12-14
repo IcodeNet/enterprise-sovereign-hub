@@ -166,8 +166,11 @@ test("today's values (doc 14, section 1), pinned so a changed table shows up her
   assert.deepEqual(view.r8PlatformKeys.scopes, ["runtime", "config"]);
   assert.equal(view.r8PlatformKeys.limitPerMinute, 600);
   assert.equal(view.r8PlatformKeys.limitFrom, "default");
-  // 20 developer routes (doc 14, R9) and this one.
-  assert.equal(view.r9DevTools.developerRoutes.length, 21);
+  // 20 "developer tool" routes, the 2 signed-in routes served only while the
+  // switch is on (traces, realtime stream), and this one (doc 14, R9).
+  assert.equal(view.r9DevTools.developerRoutes.length, 23);
+  assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/traces/:traceId"));
+  assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/realtime/stream"));
 });
 
 test("a council installation shows its own pack; the switch and the key limit show how they were set", () => {
