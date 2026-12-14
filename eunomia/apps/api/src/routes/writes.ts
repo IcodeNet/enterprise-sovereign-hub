@@ -8,7 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authenticateRequest } from "../auth/auth.js";
 import type { WriteService } from "../writes/service.js";
-import { allowedOrRefused } from "../auth/permissions.js";
+import { roleCheck } from "../auth/permissions.js";
 
 const Params = z.object({ writeId: z.string().uuid() });
 const ConfirmBody = z.object({
@@ -20,9 +20,8 @@ const ConfirmBody = z.object({
 export function registerWriteRoutes(app: FastifyInstance, writes: WriteService): void {
   app.post(
     "/v1/writes/:writeId/confirm",
-    { preHandler: authenticateRequest },
+    { preHandler: [authenticateRequest, roleCheck("write.confirm")] },
     async (request, reply) => {
-      if (!allowedOrRefused(request, reply, "write.confirm")) return reply;
       const params = Params.safeParse(request.params);
       const body = ConfirmBody.safeParse(request.body);
       if (!params.success || !body.success)

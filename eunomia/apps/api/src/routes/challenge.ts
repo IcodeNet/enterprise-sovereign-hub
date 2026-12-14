@@ -10,7 +10,7 @@ import {
 import { authenticateRequest } from "../auth/auth.js";
 import { realtimeEventBus } from "../realtime/event-bus.js";
 import type { TraceService } from "../trace/service.js";
-import { allowedOrRefused, canSeeRecord } from "../auth/permissions.js";
+import { canSeeRecord, roleCheck } from "../auth/permissions.js";
 
 const CreateChallengeBody = z.object({
   traceId: z.string().uuid(),
@@ -119,10 +119,8 @@ export function registerChallengeRoutes(
 
   app.patch(
     "/v1/challenges/:challengeId/status",
-    { preHandler: authenticateRequest },
+    { preHandler: [authenticateRequest, roleCheck("challenge.setStatus")] },
     async (request, reply) => {
-      if (!allowedOrRefused(request, reply, "challenge.setStatus")) return reply;
-
       const params = z.object({ challengeId: z.string().uuid() }).safeParse(request.params);
       const parsed = UpdateChallengeStatusBody.safeParse(request.body);
       if (params.success === false || parsed.success === false) {

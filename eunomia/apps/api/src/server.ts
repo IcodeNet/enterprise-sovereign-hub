@@ -15,6 +15,7 @@ import type { LabelFileStore } from "./dev/labels.js";
 import { registerProfileRoutes } from "./routes/profiles.js";
 import { devToolsEnabled } from "./shared/dev-tools.js";
 import { guardRouteSignIn } from "./auth/open-routes.js";
+import { guardRouteRoles } from "./auth/role-routes.js";
 import { DependencyProbes, httpProbe } from "./shared/dependency-probes.js";
 import { getAvailableProducts } from "@eunomia/tools";
 import { alertActionsFromEnv, LangfuseAlertGuard, type AlertGuard } from "./alerts/alert-guard.js";
@@ -611,6 +612,8 @@ export function buildApp(options: BuildAppOptions = {}) {
   const app = Fastify({ logger: withLogRedaction(options.logger) });
   // Before any route: a route with no sign-in check, and not listed as open, stops the start.
   guardRouteSignIn(app);
+  // Likewise a signed-in route with no role check, unless ANY_SIGNED_IN_ROUTES says why (E04, G2).
+  guardRouteRoles(app);
   // One Postgres pool for every store that lives there, when EUNOMIA_DATABASE_URL is set.
   const pool = databasePoolFor(app);
   // Lets `platform-key move-legacy` see that this server is running, even while idle. While

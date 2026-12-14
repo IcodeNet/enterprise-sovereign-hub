@@ -49,6 +49,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { OPEN_ROUTES } from "./open-routes.js";
+import { ANY_SIGNED_IN_ROUTES } from "./role-routes.js";
 import { concrete, withRouteTableApp } from "./test-route-table.js";
 
 type Category =
@@ -63,7 +64,13 @@ type Category =
 const CUSTOMER_TOKEN = "demo-customer-001";
 const REVIEWER_TOKEN = "demo-reviewer-001";
 
-/** Every route, written out by hand on purpose: a new route must be added here deliberately. */
+/**
+ * Every route. The role-limited, open and partner routes are written out by
+ * hand on purpose; the routes any signed-in person may use come from
+ * ANY_SIGNED_IN_ROUTES, which the server itself checks at start-up
+ * (guardRouteRoles), so the list is not kept twice. A new route must still
+ * be added to one of them deliberately.
+ */
 const ROLE_MATRIX: Readonly<Record<string, Category>> = {
   // Open: no sign-in (see OPEN_ROUTES for the reason for each).
   "GET /health": "open",
@@ -72,22 +79,13 @@ const ROLE_MATRIX: Readonly<Record<string, Category>> = {
   "POST /v1/alerts/langfuse": "open",
   "POST /v1/inbound/:channel": "open",
 
-  // Any signed-in person. Where a route holds a person's records, a customer
-  // sees only their own and a reviewer sees everyone's (checked in the handler).
-  "POST /v1/chat": "signed-in",
-  "POST /v1/challenges": "signed-in",
-  "GET /v1/challenges": "signed-in",
-  "GET /v1/challenges/:challengeId": "signed-in",
-  "POST /v1/approvals/request": "signed-in",
-  "GET /v1/approvals/:approvalId": "signed-in",
-  "GET /v1/writes/:writeId": "signed-in",
-  "GET /v1/traces/:traceId": "signed-in",
-  "GET /v1/realtime/stream": "signed-in",
-  "POST /v1/feedback": "signed-in",
-  "GET /v1/goal": "signed-in",
-  "PUT /v1/goal": "signed-in",
-  "DELETE /v1/goal": "signed-in",
-  "GET /v1/profiles": "signed-in",
+  // Any signed-in person, and the developer tools: read from ANY_SIGNED_IN_ROUTES
+  // (role-routes.ts), where each has its reason. Where a route holds a person's
+  // records, a customer sees only their own and a reviewer sees everyone's
+  // (checked in the handler).
+  ...Object.fromEntries(
+    Object.entries(ANY_SIGNED_IN_ROUTES).map(([route, { kind }]) => [route, kind]),
+  ),
 
   // Reviewers only: the people who approve or reject what the assistant proposes.
   "POST /v1/approvals/:approvalId/decision": "reviewer only",
@@ -96,28 +94,6 @@ const ROLE_MATRIX: Readonly<Record<string, Category>> = {
   // Customers only: the card asks the customer to confirm their own request,
   // so a reviewer may not confirm it for them (routes/writes.ts).
   "POST /v1/writes/:writeId/confirm": "customer only",
-
-  // Developer tools: no role check, only the on/off switch described above.
-  "GET /v1/models": "developer tool",
-  "GET /v1/dev/questions": "developer tool",
-  "GET /v1/dev/customer-record": "developer tool",
-  "GET /v1/dev/readiness": "developer tool",
-  "GET /v1/dev/rows": "developer tool",
-  "POST /v1/dev/rows": "developer tool",
-  "POST /v1/dev/rows/activate": "developer tool",
-  "POST /v1/dev/labels": "developer tool",
-  "GET /v1/dev/installation": "developer tool",
-  "GET /v1/dev/scored-sets": "developer tool",
-  "GET /v1/dev/experiments": "developer tool",
-  "POST /v1/dev/experiments": "developer tool",
-  "GET /v1/dev/experiments/:id": "developer tool",
-  "POST /v1/dev/experiments/:id/runs": "developer tool",
-  "POST /v1/dev/experiments/:id/runs/:runId/sets": "developer tool",
-  "GET /v1/dev/experiments/:id/runs/:runId/progress": "developer tool",
-  "POST /v1/dev/experiments/:id/runs/:runId/turns": "developer tool",
-  "GET /v1/dev/error-analysis": "developer tool",
-  "POST /v1/dev/failure-kinds": "developer tool",
-  "POST /v1/dev/failure-kinds/assign": "developer tool",
 
   // Partner systems using the public API with a platform key ("runtime" scope).
   "POST /public/v1/conversations": "partner (platform key)",

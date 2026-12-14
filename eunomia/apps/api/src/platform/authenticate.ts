@@ -3,7 +3,7 @@
  * key is 401, the wrong scope 403, and a key store that cannot answer 503,
  * never let through. The secret itself is never logged.
  */
-import { markSignInCheck } from "../auth/sign-in-check.js";
+import { markPlatformKeyCheck } from "../auth/sign-in-check.js";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { CustomerRateLimiter } from "../shared/rate-limit.js";
 import { sendPublicError } from "./errors.js";
@@ -30,7 +30,7 @@ export function platformAuthenticator(
 ) {
   const now = options.now ?? Date.now;
   return (scope: KeyScope) =>
-    markSignInCheck(async (request: FastifyRequest, reply: FastifyReply) => {
+    markPlatformKeyCheck(async (request: FastifyRequest, reply: FastifyReply) => {
       const header = request.headers.authorization ?? "";
       const secret = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
       if (secret === "") {
