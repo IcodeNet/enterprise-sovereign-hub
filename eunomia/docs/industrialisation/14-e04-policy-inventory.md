@@ -16,10 +16,12 @@ Scope is routine hardening only: an inventory, deny by default, and tests on the
 - **Reviewer**: a signed-in member of staff with the `reviewer` role, who approves or rejects actions that need a person's sign-off.
 - **Domain pack**: the JSON file for one kind of business (`domains/savings/pack.json`, `domains/councils/pack.json`) that says which intents and tools that kind of business offers.
 - **Deterministic replay**: given the same input and the same rule-set version, getting the same decision again, so a past decision can be checked later.
+- **Platform key**: a secret a business gives another of its systems (a partner system) so it can call the public API (`/public/v1`). Each key has a **scope**, `runtime` or `config`, naming which routes it may call.
+- **Status codes** (the number an HTTP answer starts with): 200 done; 401 not signed in (no credentials, or ones that are unknown, revoked or expired); 403 forbidden (signed in, but not allowed to do this); 404 not found (here: the route does not exist); 429 too many requests (over a rate limit); 500 server error (something broke); 503 unavailable (a service it depends on cannot answer right now).
 
 ## 1. The rule sets today
 
-There are six rule sets. Each row of the tests in section 3 matches one row of these tables.
+There are nine rule sets. Each row of the tests in section 3 matches one row of these tables.
 
 | # | Rule set | Where | Code or data | What checks it today |
 |---|----------|-------|--------------|----------------------|
@@ -27,8 +29,11 @@ There are six rule sets. Each row of the tests in section 3 matches one row of t
 | R2 | Tool authority: may this intent run this tool? | `apps/api/src/agent/tool-authority-policy.ts` (`TOOL_AUTHORITY_RULES`, `evaluateToolAuthority`) | Code | Compiler; the registry is frozen, so it cannot be widened while running (tested) |
 | R3 | Role rules: which role may decide an approval, change a challenge's status, or confirm a change to an account; who sees whose records | `apps/api/src/auth/permissions.ts` (`ACTION_ROLES`, `mayPerform`, `canSeeRecord`, `listScope`) | Code | Compiler; `route-role-matrix.test.ts` checks every route's role against a table |
 | R4 | Sign-in rule: every route needs a sign-in check unless listed as open, with a reason | `apps/api/src/auth/open-routes.ts` (`OPEN_ROUTES`, `guardRouteSignIn`) | Code | The server refuses to start if a route has neither; `route-auth-inventory.test.ts` |
-| R5 | Domain rules: which intents, record tools and write tools a domain offers, and where an intent outside it goes | `domains/<domain>/pack.json` (`intents`, `fallbackIntent`, `records`, `writes`), applied by `intentInDomain` in `apps/api/src/domain/domain-pack.ts`, `recordTools` in `domain/records.ts` and `writeSpecs` in `domain/writes.ts` | Data | Partly: the safety floor (`domainFloor`) and the record and write specifications (`recordSpecErrors`, `writeSpecErrors`, run from `platform/tool-bindings.ts`) are checked; the `intents` list is not |
+| R5 | Domain rules: which intents, record tools, write tools and platform data reads a domain offers, whether savings goals are on, and where an intent outside it goes | `domains/<domain>/pack.json` (`intents`, `fallbackIntent`, `records`, `writes`, `dataReads`, `features.goals`), applied by `intentInDomain` in `apps/api/src/domain/domain-pack.ts`, `recordTools` in `domain/records.ts` and `writeSpecs` in `domain/writes.ts` | Data | Partly: the safety floor (`domainFloor`) and the record and write specifications (`recordSpecErrors`, `writeSpecErrors`, run from `platform/tool-bindings.ts`) are checked; the `intents` list is not |
 | R6 | Approval rules: what happens once a reviewer decides | `apps/api/src/approval/service.ts` and `approval/executors.ts` | Code | The server refuses to start if an action the policy sends to a reviewer has no executor (`assertExecutorsCover`); unit tests |
+| R7 | Confirmation-card rules: who may confirm a change to an account, for how long, and what the platform's answer can end as | `apps/api/src/writes/service.ts` (`WriteService.confirm`, `OFFER_TTL_MS`, `STALE_SENDING_MS`, `RETRY_WINDOW_MS`) | Code | Unit and route tests (`writes/*.test.ts`) |
+| R8 | Platform-key rules: which key may call which public API route, and how often | `apps/api/src/platform/authenticate.ts` (`platformAuthenticator`), `platform/keys.ts` (`keyIsLive`), the limit `EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE` in `server.ts` (600 a minute when unset) | Code, plus one setting | Unit tests (`platform/keys.test.ts`) |
+| R9 | Developer-tools switch: whether the developer routes exist at all | `apps/api/src/shared/dev-tools.ts` (`devToolsEnabled`), set by the `devTools` option or `EUNOMIA_DEV_TOOLS` | Code, plus one setting | `route-role-matrix.test.ts` (every developer route answers 404 when off) |
 
 ### R1: intent policy
 
@@ -74,6 +79,8 @@ A tool asked for by the wrong intent is refused. No tool asks for a reviewer at 
 | `write.confirm` | yes | no | "only the customer can confirm their own request" |
 | Seeing a record (`canSeeRecord`) | own only | everyone's | refused by the route that reads it |
 
+A refused role gets 403 with the wording above.
+
 R4 lists five open routes (health and readiness checks, the pre-sign-in settings, and two webhooks that check a signature instead). Every other route must have a sign-in check, or the server does not start.
 
 ### R5: domain packs
@@ -83,6 +90,13 @@ R4 lists five open routes (health and readiness checks, the pre-sign-in settings
 | savings | about, advice, balance, coverage, products, faq, simulation, portfolio, goal, write, unknown | `unknown` (so R1 denies it) | none | `giveNotice` |
 | councils | about, advice, faq, record, write, unknown | `faq` | `getCouncilTaxBalance`, `getBinDay` | `reportMissedBin` |
 
+| Domain | Savings goals (`features.goals`) | Platform data reads (`dataReads`) |
+|--------|----------------------------------|-----------------------------------|
+| savings | on: the goal card, suggestions and commands | `listAccounts`, `listProducts` (both or neither) |
+| councils | off | `listRecentCollections` (for the missed-bin card) |
+
+`features.goals` is a gate: with it off, no goal card, suggestion or command is offered in that domain. `dataReads` names what a platform's own system may send in place of the sample data.
+
 A record or write tool also needs the platform to bind it to its own system (`clients/<id>/tools.json`). An unbound record tool fails closed: the turn ends with "tool unavailable", never a guess.
 
 ### R6: approvals
@@ -90,6 +104,34 @@ A record or write tool also needs the platform to bind it to its own system (`cl
 - Only a pending request is decided; a decision stands once made. A request past its expiry time becomes `expired` when someone tries to decide it.
 - An approved action runs its executor. With no executor, or if the executor fails, it ends `failed` and is never reported as run. `run_projection_simulation` has no real tool yet, so it always ends `failed` on purpose.
 - If R1 asks for a reviewer without naming the approval action, the turn stops with `policy_misconfiguration` (a server error), never runs.
+
+### R7: confirmation cards
+
+A change to an account (giving notice on a savings account, reporting a missed bin) is offered as a card and sent only when the customer presses Confirm. No reviewer is involved (owner decision, 27 November 2026): it is the customer's own account and the press is their consent.
+
+- Only the customer the card was offered to can confirm it; anyone else gets "not found", and nothing is sent. (R3's `write.confirm` already refuses a reviewer with 403.)
+- A card can be confirmed for 15 minutes. After that it is `expired` and nothing is sent.
+- Only an account the card offered, and a part of the balance within the bank's limits, can be confirmed.
+- The platform's answer ends the change `done` or `refused`. No answer, or one the service cannot read, is `unconfirmed`, never `done`. A send with no answer after 30 seconds reads as unconfirmed.
+- An unconfirmed change may be sent again for 24 hours, only as it was (same account, same amount) and with the same key, so the platform makes the change once however often it is asked.
+
+### R8: platform keys
+
+Every public API route needs a key; R4's sign-in guard counts this check as a sign-in.
+
+| Key | On a `runtime` route | On a `config` route |
+|-----|----------------------|---------------------|
+| none, unknown, revoked or expired | 401 | 401 |
+| `runtime` key | allowed | 403 |
+| `config` key | 403 | allowed |
+| any live key over its limit (600 a minute by default) | 429, with how long to wait | 429 |
+| the key store cannot answer | 503, never let through | 503 |
+
+Today all seven public API routes need a `runtime` key; no route asks for `config` yet.
+
+### R9: developer tools
+
+20 routes exist only while developer tools are switched on: 19 under `/v1/dev/` (question sets, test customer records, experiments, labels and similar) and `GET /v1/models`. They check sign-in (R4) but no role, so a signed-in customer can use them while they are on. The switch: `EUNOMIA_DEV_TOOLS=on` or `off` decides; any other value is ignored, and then they are on everywhere except when `NODE_ENV` is `production`. Switched off, the routes do not exist (404). The list is the "developer tool" rows of `ROLE_MATRIX` in `apps/api/src/auth/route-role-matrix.test.ts`.
 
 ## 2. Deny by default: what happens to an action no rule covers
 
@@ -100,10 +142,13 @@ A record or write tool also needs the platform to bind it to its own system (`cl
 | R5 domain | an intent the pack does not list | sent to the pack's fallback, else to `unknown`, which R1 refuses | deny by default (councils answer from the FAQ instead) |
 | R6 approvals | an approval action with no executor | the server will not start; a stored one ends `failed` | deny by default |
 | R4 sign-in | a route with no sign-in check | the server will not start | deny by default |
-| R3 roles | an action name not in `ACTION_ROLES` | refused, but by a crash (a `TypeError`, so a 500 server error), not a 403 with a reason | **refused, not cleanly** (gap G2) |
+| R3 roles | an action name not in `ACTION_ROLES` | the compiler refuses typed code that names one. Only a caller that gets past the types (a cast, or plain JavaScript) reaches it: the lookup then throws a `TypeError`, so a 500, not a 403 with a reason | **refused, not cleanly**, and only reachable from untyped code (gap G2) |
+| R7 cards | a confirmation from someone other than the card's customer | "not found", nothing sent | deny by default |
+| R8 platform keys | a key whose scope the route does not name | 403 | deny by default |
+| R9 developer tools | the switch unset in production | the routes do not exist | off by default in production; **on by default everywhere else**, with no role check (gap G5) |
 | R3 roles | a signed-in route that calls no role check | **allowed** for both customer and reviewer | **allow by default while running**; caught only by `route-role-matrix.test.ts` before merge (gap G2) |
 
-No layer allows an uncovered tool or intent. The one allow-by-default is R3: a new signed-in route with no role check lets in every signed-in role, and only a test, not the running server, notices.
+No layer allows an uncovered tool, intent, key scope or card. The one allow-by-default is R3: a new signed-in route with no role check lets in every signed-in role, and only a test, not the running server, notices. R9's developer routes are the same in kind (no role check), but exist only while the switch is on.
 
 ## 3. Tests added in this PR
 
@@ -114,25 +159,31 @@ All run offline, with no database, in `pnpm --filter @eunomia/api test`.
 | `apps/api/src/agent/action-policy.inventory.test.ts` | R1: every intent's full decision and reason, the reviewer actions, and an uncovered intent refused | 13 |
 | `apps/api/src/agent/tool-authority-policy.inventory.test.ts` | R2: the exact registry, every tool against every intent, and an uncovered tool refused | 10 |
 | `apps/api/src/auth/permissions.inventory.test.ts` | R3: every action against both roles, record visibility, and an uncovered action (today: a `TypeError`, flagged) | 6 |
-| `apps/api/src/domain/domain-pack.inventory.test.ts` | R5: every intent in both packs, their record and write tools, the unchecked `goal` entry, and that every rerouted intent ends denied or as FAQ | 5 |
+| `apps/api/src/domain/domain-pack.inventory.test.ts` | R5: every intent in both packs, their record and write tools, the goals switch and data reads, the unchecked `goal` entry, and that every rerouted intent ends denied or as FAQ | 6 |
+| `apps/api/src/writes/service.inventory.test.ts` | R7: the three time limits, another customer refused, an expired card not sent, and done, refused or unconfirmed | 4 |
+| `apps/api/src/platform/authenticate.inventory.test.ts` | R8: every kind of key on each scope of route, the rate limit, and a key store that cannot answer | 3 |
+| `apps/api/src/shared/dev-tools.inventory.test.ts` | R9: the switch's settings, and a developer route not served when off, even to a reviewer | 2 |
 
-**Mutation check** (does a test fail when the rule changes?): two rules were changed by hand, the tests run, and the files restored from a copy. Making an uncovered intent allowed in `action-policy.ts` failed the R1 deny-by-default test. Letting `coverage` run `getInterestHistory` in `tool-authority-policy.ts` failed two R2 tests.
+The tests that walk every intent take the list from `apps/api/src/agent/test-intents.ts`, which the compiler refuses unless it names every intent, so a new intent cannot be skipped silently.
+
+**Mutation check** (does a test fail when the rule changes?): two rules were changed by hand, the tests run, and the files restored from a copy. Making an uncovered intent allowed in `action-policy.ts` failed the R1 deny-by-default test. Letting `coverage` run `getInterestHistory` in `tool-authority-policy.ts` failed two R2 tests. Turning off the scope check in `platform/authenticate.ts` failed the R8 table test.
 
 ## 4. Gaps
 
 ### Behaviour
 
 - **G1. Some decisions sit outside the rule sets.** Record and write tools (R5) are not in the tool authority registry (R2); they are governed by the pack and the platform's bindings instead. Savings goal commands and hand-offs to a person write a fixed "allow" policy summary in `routes/chat-turn.ts` rather than asking R1. None of these lets something unsafe through today, but the rules are in three places.
-- **G2. Role rules are not deny by default** (section 2): an unknown action crashes instead of answering 403, and a route with no role check admits every signed-in role.
+- **G2. Role rules are not deny by default while running** (section 2). A route with no role check admits every signed-in role; only the hand-written `ROLE_MATRIX` test notices, before merge. An unknown action name crashes instead of answering 403, but the compiler already stops typed code from naming one, so this only matters for untyped callers.
 - **G3. Two places say whether a portfolio needs a reviewer.** R1 says yes, R2 says no; R1 wins today because it runs first. A refusal from R2 also says "reviewer needed", which means nothing on a refusal.
 - **G4. A pack's intent list is not checked.** The savings pack lists `goal`, which is not an intent the policy knows. Harmless today; a typo in a pack would be just as silent.
+- **G5. Developer tools are on unless the environment says production.** A deployment that forgets `NODE_ENV=production` serves 20 developer routes to every signed-in customer. This is documented as intended (showcase deployments turn them on), so it is listed, not proposed for change here.
 
 ### Against the routine list in issue #5
 
 | Item | Today |
 |------|-------|
-| Schema validation (a check that a rule file has the right shape when it loads) | None for R1 to R3 beyond the compiler. Packs (R5) are read with no shape check except the floor and record and write specifications. |
-| Version numbers on rule sets | None on R1, R2, R3 or R5. The deposit protection rule (`domains/savings/protection-rule.json`, `schemeVersion`) and the audit strictness policy (`policy-audit/strict-policy.ts`, `version`) are the only versioned rules. The policy audit record does not say which rule-set version decided. |
+| Schema validation (a check that a rule file has the right shape when it loads) | None for R1 to R4 and R6 to R8 beyond the compiler; a key's scope is checked when it is issued (`scripts/platform-key.ts`). Packs (R5) are read with no shape check except the floor and record and write specifications. |
+| Version numbers on rule sets | None on any of R1 to R9. The deposit protection rule (`domains/savings/protection-rule.json`, `schemeVersion`) and the audit strictness policy (`policy-audit/strict-policy.ts`, `version`) are the only versioned rules. The policy audit record does not say which rule-set version decided. |
 | Reviewer sign-off to change a rule | Only ordinary pull-request review. There is no `CODEOWNERS` file (a GitHub file naming who must approve changes to given paths). |
 | Rollback | Only reverting the commit and releasing again. |
 | Deterministic replay | R1 and R2 are pure functions of the intent and tool, so the same input gives the same answer; but with no version on the audit record, a past decision cannot be tied to the rules that made it. |
@@ -140,10 +191,10 @@ All run offline, with no database, in `pnpm --filter @eunomia/api test`.
 
 ## 5. Next small PRs
 
-1. **Role rules deny by default (G2).** `mayPerform` and `allowedOrRefused` refuse an unknown action with 403 and a reason instead of crashing; the role-matrix test's "signed-in" category is checked against an explicit list. Updates the R3 test that pins today's `TypeError`.
-2. **Version and fingerprint each rule set.** A version string and a short fingerprint (a hash of the rule table, so any edit shows as a new version) for R1, R2, R3 and R5, recorded in `trace/versions.ts` and on the policy audit record. Enables replay.
+1. **Role rules deny by default (G2).** Today `ROLE_MATRIX` is a list in a test: it fails a PR that adds a route nobody categorised, but the running server does not know it. The extra check is a start-up guard like R4's: each signed-in route must either call a role check (an `ACTION_ROLES` action) or be listed in a new `ANY_SIGNED_IN_ROUTES` table in `auth/` with the reason any signed-in person may use it, or the server refuses to start. `ROLE_MATRIX` then reads that table instead of repeating it. Also, `mayPerform` answers false (so a 403) for an unknown action instead of crashing; this updates the R3 test that pins today's `TypeError`.
+2. **Version and fingerprint each rule set.** A version string and a short fingerprint (a hash of the rule table, so any edit shows as a new version) for R1, R2, R3, R5, R7 and R8, recorded in `trace/versions.ts` and on the policy audit record. Enables replay.
 3. **Check pack shape at start-up (G4).** Validate `intents` and `fallbackIntent` against the known intents when the server starts, as the floor already is; fix or remove `goal`.
 4. **One reviewer source and a `CODEOWNERS` entry (G3).** Drop the unused reviewer flag from R2 or check it agrees with R1, and require an owner's review on the rule files.
-5. **Read-only Policy Studio page.** A reviewer-only page listing R1 to R5 with their versions, read from the same tables; no editing.
+5. **Read-only Policy Studio page.** A reviewer-only page listing R1 to R9 with their versions, read from the same tables; no editing.
 
 Each is one focused change with its tests, and none changes how an allowed or denied request is decided except G2's crash becoming a clean refusal.

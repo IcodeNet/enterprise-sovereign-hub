@@ -8,6 +8,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ALL_INTENTS } from "./test-intents.js";
 import type { Intent } from "./intent-classifier.js";
 import {
   evaluateToolAuthority,
@@ -32,20 +33,6 @@ const TODAY: Record<ToolName, { action: string; allowedIntents: Intent[] }> = {
     allowedIntents: ["portfolio"],
   },
 };
-
-const ALL_INTENTS: Intent[] = [
-  "about",
-  "advice",
-  "balance",
-  "coverage",
-  "products",
-  "faq",
-  "simulation",
-  "portfolio",
-  "record",
-  "write",
-  "unknown",
-];
 
 test("tool authority today: the registry holds exactly these tools and actions", () => {
   assert.deepEqual(

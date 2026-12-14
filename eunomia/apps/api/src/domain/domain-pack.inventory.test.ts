@@ -8,25 +8,12 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ALL_INTENTS } from "../agent/test-intents.js";
 import { evaluateIntentPolicy } from "../agent/action-policy.js";
 import type { Intent } from "../agent/intent-classifier.js";
 import { domainPack, intentInDomain } from "./domain-pack.js";
 import { recordTools } from "./records.js";
 import { writeSpecs } from "./writes.js";
-
-const ALL_INTENTS: Intent[] = [
-  "about",
-  "advice",
-  "balance",
-  "coverage",
-  "products",
-  "faq",
-  "simulation",
-  "portfolio",
-  "record",
-  "write",
-  "unknown",
-];
 
 /** What intentInDomain returns for each intent: null means "runs as itself". */
 const TODAY: Record<"savings" | "councils", Record<Intent, Intent | null>> = {
@@ -78,6 +65,20 @@ test("domain rules today: the record and write tools each pack names", () => {
   assert.deepEqual(Object.keys(writeSpecs(savings)), ["giveNotice"]);
   assert.deepEqual(Object.keys(recordTools(councils)), ["getCouncilTaxBalance", "getBinDay"]);
   assert.deepEqual(Object.keys(writeSpecs(councils)), ["reportMissedBin"]);
+});
+
+test("domain rules today: the goals switch and the platform data reads each pack allows", () => {
+  /**
+   * features.goals switches the savings goal (its card, suggestions and
+   * commands) on or off for a whole domain; dataReads names what a platform's
+   * own system may send in place of the sample data.
+   */
+  const savings = domainPack("savings");
+  const councils = domainPack("councils");
+  assert.equal(savings.features.goals, true);
+  assert.equal(councils.features.goals, false);
+  assert.deepEqual(savings.dataReads?.reads, ["listAccounts", "listProducts"]);
+  assert.deepEqual(councils.dataReads?.reads, ["listRecentCollections"]);
 });
 
 test("domain rules today: a pack's intent list is not checked against the policy (gap G4)", () => {
