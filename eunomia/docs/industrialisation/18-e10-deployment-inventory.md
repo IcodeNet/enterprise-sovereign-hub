@@ -1,0 +1,177 @@
+# E10 inventory: how Eunomia is built, configured and checked for deployment today
+
+Date: 14 December 2026. Branch `e10/deployment-inventory`, based on `industrialisation/eunomia` at [`45e9ed6`](https://github.com/IcodeNet/enterprise-sovereign-hub/commit/45e9ed64fcc4765d26abe2847135f0357795ed1e) ("fix(eunomia): E06 logger redaction uses the trace mask's rule (#82) (#101)").
+
+This is the first step of E10, the workstream for production deployment and DevSecOps ([issue #11](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/11), "Production deployment and DevSecOps"). Its controls say "Audit existing code first", so this document only writes down what exists, runs free local checks, and lists the gaps against the issue's acceptance criteria. **It changes no code and no CI.** Nothing here created, changed or read a cloud resource, and no model was called.
+
+Words used below:
+
+- **DevSecOps**: building, checking and deploying software with security checks inside the same automated steps, rather than as a separate review at the end.
+- **Image**: a packaged copy of an app and everything it needs to run, built from a **Dockerfile** (the recipe) and run as a **container**. **Compose file**: a file that starts several containers together on one machine (`docker compose up`).
+- **CI** (continuous integration): the checks GitHub runs on every pull request or push, defined in `.github/workflows/*.yml`.
+- **IaC** (infrastructure as code): the cloud resources (servers, databases, networks) described in files kept in git, so an environment can be created again exactly and every change is reviewed. Common forms are Bicep (Azure's own) and Terraform.
+- **SBOM** (software bill of materials): the full list of every package, with its version and licence, that an app ships. It lets anyone check later whether a newly announced weakness affects a release.
+- **Advisory** or **CVE** (Common Vulnerabilities and Exposures): a published record of a known weakness in a package version. `pnpm audit` compares the installed versions with GitHub's advisory database and sorts what it finds by **severity**: low, moderate, high or critical.
+- **Secret scan**: a search of the files for things that look like passwords, keys or tokens committed by mistake.
+- **Rollback**: putting the previous working release back after a bad deployment.
+- **Liveness** and **readiness**: two questions a hosting platform asks a running server. Liveness: is the process up (if not, restart it)? Readiness: can it serve requests safely right now (if not, send it no traffic)?
+- **Migration**: a change to the database's tables (create a table, add a column) that a new release needs.
+
+## 1. What exists today
+
+### 1.1 Images and compose files
+
+| What | Where | Notes |
+|------|-------|-------|
+| API image | [`apps/api/Dockerfile`](../../apps/api/Dockerfile) | Base `node:22-alpine` (Node.js 22 on Alpine Linux), by tag, not by a fixed digest (the content fingerprint of one exact image), so the base can change under the same tag. Installs the API and the workspace packages it imports with `pnpm install --frozen-lockfile --filter @eunomia/api...` (the lockfile must match exactly). Development packages are installed too: the API runs its TypeScript directly through `tsx` (a devDependency) with `pnpm start`, not from a compiled build. Copies `domains/` and `clients/` (the installation layers read at start-up) and the old-name check in `scripts/`. Listens on port 8787. No `USER` line, so it runs as root inside the container. No `HEALTHCHECK` line. Does not set `NODE_ENV`. |
+| Web image | [`apps/web/Dockerfile`](../../apps/web/Dockerfile) | Same base. Installs the whole workspace (no filter), builds the Next.js app (`pnpm --filter @eunomia/web build`), runs `pnpm start` on port 3000. Single stage, so build tools stay in the image. Runs as root. No `HEALTHCHECK`. |
+| What the images leave out | [`.dockerignore`](../../.dockerignore) | `node_modules`, `.next`, `.git`, every `.env` and `.env.*` except `.env.example` ("Secrets never go into an image"), and the developer view's labels and experiments under `clients/*/`. |
+| Local two-container run | [`docker-compose.yml`](../../docker-compose.yml) | `api` and `web`, built from the two Dockerfiles. Sets the **published demo sign-in tokens** (`EUNOMIA_AUTH_TOKENS_JSON`, from [`auth/demo-tokens.ts`](../../apps/api/src/auth/demo-tokens.ts)) and does not set `NODE_ENV=production`, on purpose: production refuses those tokens (section 1.3). Health checks: the API's `/health`, the web's `/chat`; `web` waits for a healthy `api`. README section "Containerized run". |
+| Local PostgreSQL | [`postgres/docker-compose.yml`](../../postgres/docker-compose.yml) | PostgreSQL 17, bound to 127.0.0.1 only, with a development password written in the file ("Local only"). |
+| Local Langfuse (tracing) | [`langfuse/docker-compose.yml`](../../langfuse/docker-compose.yml) | Langfuse's own stack (its web app, worker, PostgreSQL, ClickHouse, Redis, MinIO). Its defaults are marked `# CHANGEME` by Langfuse; most ports are bound to 127.0.0.1. For development only. |
+| Repository root compose | [`docker-compose.yml`](../../../docker-compose.yml) at the repository root (outside `eunomia/`) | Belongs to the course lessons, not to Eunomia. |
+
+### 1.2 CI workflows
+
+| Workflow | Runs when | What it does for deployment |
+|----------|-----------|-----------------------------|
+| [`eunomia-pr.yml`](../../../.github/workflows/eunomia-pr.yml) ("Eunomia checks") | Every pull request that touches `eunomia/`, every push to `industrialisation/eunomia`, or by hand | Free: GitHub's standard runner, no repository secrets, model keys set empty. Type-check, lint, format check, layer boundary check, build, tests (with a PostgreSQL 17 service), gate-manifest check, answer-check baseline, offline evaluation gate, Playwright browser tests, the .NET end-to-end solution, and **both Docker builds** (tagged `eunomia-api:ci` and `eunomia-web:ci`; the images are built and thrown away, never pushed or scanned). Token permissions limited to `contents: read`. **No dependency audit, no SBOM, no secret scan, no image scan.** |
+| [`ci.yml`](../../../.github/workflows/ci.yml) ("Portfolio Test Harness") | By hand only (budget) | Its `verify-eunomia` job repeats the same Eunomia checks and Docker builds. No `permissions` block, so the token gets the repository's default permissions. |
+| [`ai-eval-gate.yml`](../../../.github/workflows/ai-eval-gate.yml) | By hand only | Paid model evaluations for the course apps; not a Eunomia gate ([11-execution-checkpoint.md](11-execution-checkpoint.md)). No `permissions` block. |
+| [`publish-book.yml`](../../../.github/workflows/publish-book.yml) | Push to `main` touching `book/` | Publishes the course book to GitHub Pages. The only workflow that deploys anything; not Eunomia. |
+
+Every workflow pins its GitHub Actions by version tag (for example `actions/checkout@v4`), not by commit. There is no Dependabot configuration (GitHub's automatic dependency-update pull requests). No workflow builds a release, pushes an image or deploys Eunomia.
+
+### 1.3 How settings and secrets reach the apps
+
+All settings are **environment variables**, read at start-up (a few, such as the invites file, are re-read on each check: `FileInviteSource` in `apps/api/src/spend/spend-guard.ts` reads the file every time, so revoking a code takes effect at once). Nothing reads a secret store directly.
+
+- **Examples, no values**: [`.env.example`](../../.env.example) (model providers, spend guard, alerts, tracing), [`apps/api/.env.example`](../../apps/api/.env.example) (sign-in, allowed web origins, database, installation, channel signing), [`apps/web/.env.example`](../../apps/web/.env.example) (where the API is, organisation sign-in for the web app, the session cookie secret and its rotation). Real `.env` files are git-ignored ([`.gitignore`](../../.gitignore)) and kept out of images (`.dockerignore`).
+- **Old names refused**: [`scripts/legacy-env-guard.mjs`](../../scripts/legacy-env-guard.mjs) stops the API (preloaded by `pnpm start`) and the web build (from [`next.config.mjs`](../../apps/web/next.config.mjs)) if a setting still uses the project's old `JEVES_` names.
+- **Platform signing secrets**: `clients/<installation>/tools.json` holds only the secret's **name**; the value comes from the environment and is never logged or traced ([17-e06-gateway-inventory.md](17-e06-gateway-inventory.md), section 3).
+
+**What refuses to start when `NODE_ENV=production`** (each stops the server at start-up with a message naming the fix: most throw an error; the records server calls `process.exit(1)`):
+
+| Check | Where | Way out on purpose |
+|-------|-------|--------------------|
+| No database: approvals, traces and the policy audit log would sit in local files | `assertDurableStorageForProduction` in [`server.ts`](../../apps/api/src/server.ts) | `EUNOMIA_ALLOW_FILE_STORES=on` |
+| The sign-in token list contains a demo token published in this repository | `assertNoPublishedDemoTokensInProduction` in [`auth/auth.ts`](../../apps/api/src/auth/auth.ts) | `EUNOMIA_ALLOW_DEMO_SIGN_IN=on` (logs a warning) |
+| Organisation sign-in keys fetched over plain HTTP | [`auth/oidc-identity-resolver.ts`](../../apps/api/src/auth/oidc-identity-resolver.ts) | none |
+| Local development tool hosts mapped (`EUNOMIA_TOOLS_LOCAL_HOSTS`) | [`platform/tool-bindings.ts`](../../apps/api/src/platform/tool-bindings.ts) | none |
+| The development records server started | [`scripts/records-server.ts`](../../apps/api/src/scripts/records-server.ts) | none |
+
+In production the spend guard also invites nobody to paid models unless `EUNOMIA_INVITES_PATH` names an invites file ([`spend/spend-config.ts`](../../apps/api/src/spend/spend-config.ts)). Outside tests the API needs `EUNOMIA_ALLOWED_ORIGINS` (the web addresses allowed to call it) and fails closed on a malformed sign-in setting (README, "Auth").
+
+**The developer-tools switch.** On the API, [`shared/dev-tools.ts`](../../apps/api/src/shared/dev-tools.ts): on outside production, off in production, unless `EUNOMIA_DEV_TOOLS` is `on` or `off`. When off, the trace, live-event and model-list routes do not exist and replies leave out developer-only fields. On the web, [`app/chat/model/dev-tools.ts`](../../apps/web/app/chat/model/dev-tools.ts) applies the same rule with `NEXT_PUBLIC_EUNOMIA_DEV_TOOLS`, read **at build time** (Next.js writes `NEXT_PUBLIC_*` values into the built pages), so changing it needs a new web image.
+
+**Important for any deployment:** every check above depends on `NODE_ENV=production` being set by whoever runs the container. Neither Dockerfile sets it for the API, so an API image started without it runs with production checks off and developer tools on. (`next build` and `next start` run the web app as production by themselves.)
+
+### 1.4 Health and readiness
+
+- **`GET /health`** (liveness) in [`server.ts`](../../apps/api/src/server.ts): answers `{"status":"ok"}` while the process runs. Used by the compose file's health check.
+- **`GET /ready`** (readiness), same file, with [`shared/readiness.ts`](../../apps/api/src/shared/readiness.ts) and [`shared/dependency-probes.ts`](../../apps/api/src/shared/dependency-probes.ts): answers 503 (service unavailable) unless the policy audit store, the approval store and the trace store can be read (from PostgreSQL when configured, each result kept for 30 seconds, a failure for 5) and the account data answers; also 503 when the API server lock in PostgreSQL is lost. Optional services (Langfuse, OpenAI, Ollama, the review queue, the goal store, quality alerts) are listed as `dependencies` and can show "degraded" but never fail readiness. The answer is generic; the real error goes to the log only.
+- The web app has no health route of its own; the compose file polls `/chat`.
+
+### 1.5 Database migrations
+
+There is no migration tool and no list of numbered migrations. Each PostgreSQL store creates its own tables at start-up with "create table if not exists" and, where a table gained a column, "alter table ... add column if not exists" (for example `partner_id` in [`platform/postgres-keys.ts`](../../apps/api/src/platform/postgres-keys.ts), [`platform/postgres-conversations.ts`](../../apps/api/src/platform/postgres-conversations.ts) and [`writes/postgres-write-repository.ts`](../../apps/api/src/writes/postgres-write-repository.ts)). [`shared/postgres-migrate.ts`](../../apps/api/src/shared/postgres-migrate.ts) runs each store's statements as one transaction behind a PostgreSQL advisory lock (a lock by agreed number), so two servers starting together do not collide. Changes so far only add tables and columns or relax a rule (`drop not null` in [`goals/postgres-goal-store.ts`](../../apps/api/src/goals/postgres-goal-store.ts)), so an older release can still run against the newer tables; nothing enforces that, and there are no "down" steps. The file-based policy audit log has its own one-off upgrade command, `pnpm --filter @eunomia/api policy-audit:migrate` ([`policy-audit/migrate.ts`](../../apps/api/src/policy-audit/migrate.ts)), which keeps a backup by default.
+
+### 1.6 Logging and trace masking
+
+The API logs with Fastify's built-in logger (pino), wrapped by `withLogRedaction` from [`trace/log-redaction.ts`](../../apps/api/src/trace/log-redaction.ts): any field whose name looks like a credential is written as `[redacted]`, at any depth, using the same name rule as the trace mask in [`trace/trace-mask.ts`](../../apps/api/src/trace/trace-mask.ts). Details and limits (values inside free text are not scanned) are in [17-e06-gateway-inventory.md](17-e06-gateway-inventory.md), section 5, item 4. `/ready` keeps database errors out of its public answer. Logs go to standard output; where they are kept is a deployment choice not yet made.
+
+### 1.7 Release stamping
+
+`EUNOMIA_RELEASE` (for example the git commit an image was built from) is written on every turn's trace as `release`, and reads `dev` when unset ([`trace/versions.ts`](../../apps/api/src/trace/versions.ts)). **Nothing sets it today:** neither Dockerfile takes it as a build argument, the compose file does not set it, and CI tags images `:ci`. So a trace from a container cannot be tied to a commit. (`EUNOMIA_RELEASE_DECISIONS_PATH` is a different setting: where the evaluation gate appends its release decision records.)
+
+### 1.8 Deployment documents
+
+- README, "Containerized run": `docker compose up --build`, local only.
+- [`docs/plan.md`](../plan.md), "Cloud demo and denial of wallet (decided 2026-11-03)": two Azure Container Apps on the Consumption plan (pay only while a request is running), scale to zero, one copy at most, images on GitHub Container Registry, Langfuse Cloud's free plan, Azure budget alerts. [`docs/roadmap.md`](../roadmap.md) item 0b ("Deploy") is not done. That plan keeps counters in Azure Table Storage; since then every store moved to PostgreSQL, and production now refuses to start without a database (section 1.3), so the plan's storage line is out of date.
+- [`docs/evals-operator-playbook.md`](../evals-operator-playbook.md): what to do when the evaluation gate or the online monitor recommends a freeze or rollback. README says "direct deploy rollback actuation" is not built.
+- [10-release-readiness.md](10-release-readiness.md): the release gate (SBOM, deployment instructions, operator runbook, rollback verified, no unresolved high or critical findings); status "not release ready".
+- No infrastructure-as-code files exist (no Bicep, Terraform or similar anywhere in the repository).
+
+## 2. Free local evidence (14 December 2026)
+
+All run in the worktree at the base commit above, after `pnpm install --frozen-lockfile` in `eunomia/` (pnpm 11.13.1).
+
+### 2.1 Dependency audit
+
+| Command | Packages checked | Low | Moderate | High | Critical |
+|---------|------------------|-----|----------|------|----------|
+| `pnpm audit --prod` (what the apps run with) | 247 (190 direct and indirect, 57 optional) | 0 | 0 | 0 | 0 |
+| `pnpm audit` (development packages too) | 339 | 0 | 0 | 0 | 0 |
+
+No high or critical item, so there is nothing to list by package or path. This result rests on two existing **overrides** in [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml), which force fixed versions of packages pulled in by others, each with its reason written beside it: `postcss` (pinned by Next.js 15 at a version with two high advisories) and `fast-uri` (pulled in by Fastify's validator, with spoofing advisories). Both say to drop the override once the parent package ships the fix. There is no ignore list: no advisory is hidden. A clean result is true only for the day it was taken: advisories are published every day, which is why a CI step matters (section 4).
+
+### 2.2 SBOM
+
+pnpm 11 can write an SBOM itself, with no extra tool: `pnpm sbom --sbom-format cyclonedx --prod` writes a CycloneDX 1.7 document (CycloneDX is a standard SBOM format that scanners read).
+
+| Scope | Command (in `eunomia/`) | Components |
+|-------|-------------------------|------------|
+| Whole workspace, runtime packages | `pnpm sbom --sbom-format cyclonedx --prod` | 247 |
+| Whole workspace, development packages too | `pnpm sbom --sbom-format cyclonedx` | 339 |
+| API only, runtime packages | `pnpm --filter @eunomia/api sbom --sbom-format cyclonedx --prod` | 89 |
+| Web only, runtime packages | `pnpm --filter @eunomia/web sbom --sbom-format cyclonedx --prod` | 173 |
+
+Licences in the runtime SBOM: 173 MIT, 29 Apache-2.0, 5 BSD-3-Clause, 5 ISC, one each of 0BSD (a public-domain-like licence with no conditions), CC-BY-4.0 (`caniuse-lite`, browser support data; a Creative Commons licence that only asks for credit) and LGPL-3.0-or-later (`@img/sharp-libvips-linux-x64`, the image library Next.js uses; a licence that lets closed software use the library as long as the library itself, if changed, stays open and can be swapped by the user), and 32 with none recorded (mostly the platform builds of `sharp` and Next.js's compiler for other operating systems, not installed here, so pnpm could not read their licence).
+
+**Not committed.** The file is about 318 KB and **not deterministic**: two runs a few seconds apart gave the same 247 components but a new `serialNumber`, a new `timestamp` and a different component order. A committed copy would change on every run and say nothing about a release. It belongs to a build, as a CI artefact (section 4, PR 1). It also lists packages, not the image's operating-system files (Alpine's own packages); an image SBOM needs an image scanner.
+
+### 2.3 Docker builds
+
+**Not run.** The Docker command-line tool is present and a local Docker engine could be started, but the base image `node:22-alpine` could not be fetched: this workspace's network settings refuse Docker Hub (`registry-1.docker.io`, HTTP 403, "forbidden"). The same limit was recorded in [12-e00-baseline-gates.md](12-e00-baseline-gates.md). Both builds do run in "Eunomia checks" on every pull request, so the latest run of that workflow on this branch is the evidence that they build.
+
+### 2.4 Secret scan
+
+Tool: [secretlint](https://github.com/secretlint/secretlint) 14.1.0 with its recommended rules, installed from npm into a separate folder (not added to the project). Scanned: every file tracked by git in the repository (1,217 tracked; 1,092 scanned, the rest skipped by secretlint as binary or ignored). **Not scanned: the git history**, so a secret committed and later removed would not show; gitleaks (which scans history) could not be fetched here, because the GitHub release lookup was refused in this session.
+
+Findings, by file and type only (no values):
+
+| File | Type | Assessment |
+|------|------|------------|
+| `.github/workflows/eunomia-pr.yml` | PostgreSQL connection string with a password | The throwaway password of CI's own PostgreSQL service, which exists only for the length of a run. Not a secret. |
+| `eunomia/apps/api/.env.example` | same | A commented example pointing at the local development database on 127.0.0.1. Not a secret. |
+| `eunomia/apps/api/src/errors/error-handler.test.ts` | same | A fake connection string a test throws to prove the error handler does not leak it. Not a secret. |
+| `eunomia/apps/api/src/routes/dev-installation.test.ts` (2) | same | The local development database address, to test that the developer view hides the password. Not a secret. |
+
+So **no real secret was found** in the tracked files. Known and deliberate, and not flagged by the tool: the demo sign-in tokens in `docker-compose.yml` and `apps/api/src/auth/demo-tokens.ts` (published on purpose and refused in production, section 1.3), and the development passwords in `postgres/docker-compose.yml` and Langfuse's `CHANGEME` defaults.
+
+## 3. Gaps against issue #11
+
+The issue's acceptance criteria: "Clean deployment and rollback evidenced; no unresolved high/critical findings." Its scope adds IaC, secret handling, SBOM and rollback.
+
+| Area | Today | Gap |
+|------|-------|-----|
+| Clean deployment evidenced | Images build in CI; compose runs locally; health and readiness routes exist; production start-up checks exist. | No deployment target is built and no deployment has been made, so there is nothing to evidence. No image is pushed to a registry. The API image does not set `NODE_ENV=production`, runs as root, carries development packages, and does not pin its base image by digest. No graceful stop: `main()` in `server.ts` does not handle the stop signal (`SIGTERM`), so on a container stop the server's close steps (sending the last trace spans, closing the database pool, releasing the server lock) do not run. |
+| Rollback evidenced | Database changes so far are additive, so an older image can run on newer tables; the evaluation playbook says when to recommend rollback. | No runbook (a written step-by-step procedure), no image tagged by commit to roll back to, `EUNOMIA_RELEASE` never set, no rule that a migration must stay compatible with the release before it, no rollback rehearsal. |
+| No unresolved high or critical findings | `pnpm audit`: zero at every severity today, with two reasoned overrides. | Checked by hand only: nothing fails a pull request when a new high or critical advisory appears. Images (the Alpine base and its system packages) are not scanned at all. |
+| IaC | None. | No description of any environment in code. The written plan targets Azure Container Apps; the issue says "Azure/private deployment". Which target comes first is an owner decision. |
+| Secret handling | Environment variables only; examples without values; `.env` kept out of git and images; signing secrets by name; credential fields masked in logs and traces; production refuses published demo tokens. | No secret store named for a deployment (for example a cloud key vault), no rotation procedure except the web session secret's, no secret scan in CI, git history never scanned. |
+| SBOM | Can be made locally with `pnpm sbom` (section 2.2). | Not produced by CI, not kept with a release, no image-level SBOM. |
+| CI hygiene | "Eunomia checks" limits its token to read. | `ci.yml` and `ai-eval-gate.yml` have no `permissions` block. Actions pinned by tag, not commit. No Dependabot. |
+
+## 4. Next small PRs
+
+Each is one focused change. **Owner decision** marks a PR that creates cloud resources or spends money, chooses a cloud target, or touches an area in [doc 13's "Areas that need an owner review first"](13-e01-extraction-plan.md#areas-that-need-an-owner-review-first).
+
+1. **SBOM step in "Eunomia checks".** Run `pnpm sbom --sbom-format cyclonedx --prod` and upload the file as a run artefact (kept with the run on GitHub, nothing committed). Free, no new tool. No owner decision.
+2. **Dependency audit step.** Run `pnpm audit --prod --audit-level high` (fails on any high or critical advisory) with a reviewed allowlist file: each entry names the advisory, the package, why it is accepted and a review-by date, and an expired or unused entry fails the step, so the list can only be kept short. Starts empty, since today's result is clean. No owner decision; the allowlist's review rule is worth the owner's eye.
+3. **Secret-scan step.** Run secretlint (from npm, pinned in the lockfile) over the tracked files, with a small ignore list for the five known development and test connection strings above, each with its reason. A later step may add a history scan with gitleaks if its download is allowed. No owner decision.
+4. **Image tags and release stamp.** Tag CI images with the commit (`eunomia-api:<sha>` as well as `:ci`), and pass the commit into the API image as `EUNOMIA_RELEASE` through a build argument, so every trace names the commit it came from. Changes both Dockerfiles and the workflow; pushes nothing. No owner decision.
+5. **Production-ready image settings.** In the API Dockerfile: `ENV NODE_ENV=production` (so the start-up checks in section 1.3 are on by default; the compose file then has to set `NODE_ENV=development`, or the showcase switches, to keep the demo tokens working), a non-root `USER`, a `HEALTHCHECK` on `/health`, and the base image pinned by digest. Behaviour of the default image changes, so it needs its own PR and review. No owner decision.
+6. **Graceful stop.** Close the Fastify server on `SIGTERM` (the signal a container platform sends to stop a container) and `SIGINT` so the close steps run, with a test. Check that the signal actually reaches Node: the image starts the app through `pnpm` as process 1, which may not pass signals on, so the fix may also need `exec node ...` in the start command or an init process (`init: true` in compose). Touches `server.ts` and the API Dockerfile. No owner decision.
+7. **Rollback runbook.** A short document: how a release is identified (the image tag and `EUNOMIA_RELEASE` from PR 4), how to put the previous image back, the rule that a release's database changes must work with the release before it (add, never drop or rename, in one release), how to check `/ready` and the policy audit chain (`policy-audit:verify`) afterwards, and how to rehearse it with the compose file. Docs only. No owner decision; its rehearsal on a real environment waits for PR 9.
+8. **Workflow hardening.** Add `permissions: contents: read` to `ci.yml` and `ai-eval-gate.yml`, pin actions by commit, and add a Dependabot configuration for npm and GitHub Actions. No owner decision (Dependabot opens pull requests only).
+9. **Choose the deployment target and write its IaC.** Azure Container Apps as in [plan.md](../plan.md), or a private host, then Bicep or Terraform for it, a registry, a secret store and the database. **Owner decision**: it chooses a cloud target, creates resources and spends money, and the plan's storage line needs updating first (section 1.8).
+10. **Deploy and roll back once, with evidence.** A first deployment from the IaC, then a deliberate rollback following the runbook, with commands, logs and image digests recorded, closing the acceptance criterion. **Owner decision** (cloud resources and cost). Any change to `policy-audit/` storage for a deployment is also an owner-review area under doc 13.
+
+## 5. Checks run for this document
+
+- `pnpm audit --prod` and `pnpm audit` (section 2.1).
+- `pnpm sbom` four ways, twice for the runtime workspace to test determinism (section 2.2).
+- `docker build` for the API image: refused at the base-image download (section 2.3).
+- secretlint over every tracked file (section 2.4).
+- `pnpm format:check`, `pnpm lint` and `pnpm eval:manifest --check` before committing; no file pinned by the gate manifest changed, so the manifest was not regenerated.
