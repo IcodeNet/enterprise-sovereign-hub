@@ -112,6 +112,20 @@ jobs:
       - name: Dependency audit
         run: node scripts/check-audit.mjs
 
+      # Secret scan (E10, docs/industrialisation/18-e10-deployment-inventory.md).
+      # A secret scan searches the files for text that looks like a password,
+      # key or token committed by mistake. This step runs secretlint (pinned in
+      # the lockfile, with its recommended rules from .secretlintrc.json) over
+      # every file git tracks in the repository, and fails on any finding that
+      # scripts/secret-scan-ignore.json does not list. That list holds only
+      # reviewed throwaway values (used in CI, local development or tests),
+      # each by file, line and kind, with a reason and a review-by date; an
+      # entry that no longer matches, or is past its date, fails the step too.
+      # The step prints where a finding is, never the value found. It reads
+      # files only (no network). The git history is not scanned here.
+      - name: Secret scan
+        run: node scripts/check-secrets.mjs
+
       - name: Build
         run: pnpm build
 
