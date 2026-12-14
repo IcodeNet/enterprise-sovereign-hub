@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 238,
-    "combinedSha256": "53f4f77d1b1f551853a7c2d2a8409ddb07b7244f5beff2d77ab3de2cb3c750b0",
+    "count": 239,
+    "combinedSha256": "dd28acf7e6a180a7045be9277745483cfb7a1701fa71e751cddd525519fdd74c",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -582,7 +582,7 @@
       {
         "path": "apps/api/src/routes/realtime.ts",
         "kind": "code",
-        "sha256": "bd63b1f5fa109b651d3dae0e9f2e798201f1abd5b9e837f81103219798ee49c1"
+        "sha256": "ed37888cd009ae7797a2ae4830819deb4391ce257f0967051d544ce5c0e08f8f"
       },
       {
         "path": "apps/api/src/routes/trace.ts",
@@ -637,7 +637,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "8310ca854a323fcda8b57086c73e8a01cad0e17c5259e09e0ea5faf787bf1b18"
+        "sha256": "dd53fc4897f81ea7f5dbbcbb0f266d4f5f01a44fad06530c2de163c434a6555b"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -658,6 +658,11 @@
         "path": "apps/api/src/shared/file-json-record-store.ts",
         "kind": "code",
         "sha256": "32903905034a323b5e39cfcf3992f5c49edbed018dff1d78dbbfcbb1274b0321"
+      },
+      {
+        "path": "apps/api/src/shared/graceful-stop.ts",
+        "kind": "code",
+        "sha256": "c58b30cae87aaffe66355060f89a8eb427afdf259a5af96f1f92aff366e4d78a"
       },
       {
         "path": "apps/api/src/shared/hash.ts",

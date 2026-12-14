@@ -577,6 +577,8 @@ docker compose up --build
 - web: http://localhost:3000/chat
 - api health: http://localhost:8787/health
 
+Stopping (`docker compose stop`, or Ctrl+C) sends each container `SIGTERM`, the operating system's "please stop" signal. The API then stops gracefully: it refuses new requests, lets running ones finish, sends its last trace spans, releases its database lock and closes the database pool, then exits 0. It exits 1 if that fails or takes longer than 25 seconds (`GRACEFUL_STOP_LIMIT_MS` in `apps/api/src/shared/graceful-stop.ts`), and at once on a second signal. Both images start Node directly rather than through `pnpm`, so the signal reaches the app (docs/industrialisation/18-e10-deployment-inventory.md, section 4, item 6).
+
 ## Offline and online (live) model modes
 
 The header pill defaults to **Offline model** (deterministic, mock data, no cloud calls). When a provider has credentials, the pill lists its models; choosing one shows **Live · <model>** and sends `mode`, `model` and the last 6 messages with each chat request. The API still classifies the intent, applies policy and runs the allowed tool; the live model then writes the reply from a per-turn system prompt (tool catalogue plus this turn's tool results). The output guardrail runs on the model's reply.

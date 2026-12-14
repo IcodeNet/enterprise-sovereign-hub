@@ -9,6 +9,13 @@ services:
       EUNOMIA_ALLOWED_ORIGINS: "http://localhost:3000"
     ports:
       - "8787:8787"
+    # How long `docker compose stop` waits after SIGTERM before forcing the stop.
+    # Docker's default is 10 seconds; the API may take up to 25 (a running chat
+    # turn, then its close steps: GRACEFUL_STOP_LIMIT_MS in
+    # apps/api/src/shared/graceful-stop.ts), so give it 30, as Azure Container
+    # Apps and Kubernetes do by default. Must equal PLATFORM_STOP_GRACE_MS in that
+    # file: a test there checks it.
+    stop_grace_period: 30s
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8787/health >/dev/null || exit 1"]
       interval: 10s

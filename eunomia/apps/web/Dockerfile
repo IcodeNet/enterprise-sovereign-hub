@@ -22,4 +22,9 @@ RUN pnpm --filter @eunomia/web build
 
 WORKDIR /app/apps/web
 EXPOSE 3000
-CMD ["pnpm", "start"]
+# Start Next.js with Node directly, not `pnpm start`. As the container's first
+# process, pnpm passes SIGTERM (the platform's "please stop" signal) on but
+# exits at once with code 1, and the container ends with it, cutting Next.js
+# off. Next.js closes on SIGTERM itself. The design tokens that `pnpm start`
+# would rebuild first were already built by the build step above.
+CMD ["node", "node_modules/next/dist/bin/next", "start"]
