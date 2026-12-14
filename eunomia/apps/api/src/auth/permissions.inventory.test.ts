@@ -1,20 +1,25 @@
 /**
  * Pins today's role rules (E04, policy engine, issue #5), from permissions.ts:
  * every role-limited action against every role, and who sees whose records.
- * This test documents the rules; it does not change them.
+ * This test documents the rules; the last two pin the G2 fix (an unknown
+ * action is refused cleanly).
  *
  * The full inventory is in docs/industrialisation/14-e04-policy-inventory.md.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import Fastify, { type FastifyRequest } from "fastify";
 import type { AuthenticatedUser } from "./identity.js";
 import {
   ACTION_ROLES,
   canSeeRecord,
   listScope,
   mayPerform,
+  roleCheck,
+  UNKNOWN_ACTION_REFUSAL,
   type RoleLimitedAction,
 } from "./permissions.js";
+import { markSignInCheck } from "./sign-in-check.js";
 
 const customer: AuthenticatedUser = { customerId: "customer-001", tokenId: "t1", role: "customer" };
 const reviewer: AuthenticatedUser = { customerId: "reviewer-001", tokenId: "t2", role: "reviewer" };
@@ -55,16 +60,39 @@ test("record rules today: own records for a customer, everyone's for a reviewer"
   assert.equal(listScope(reviewer), null);
 });
 
-test("an action no role rule covers: refused by an error, not by a clean 403 (today's behaviour)", () => {
+test("an action no role rule covers: refused cleanly, never an error (gap G2 closed)", () => {
   /**
-   * TODAY'S BEHAVIOUR, FLAGGED (docs/industrialisation/14-e04-policy-inventory.md,
-   * gap G2). TypeScript stops a handler naming an action that is not in
-   * ACTION_ROLES, so this cannot happen in compiled code. At run time the
-   * lookup finds nothing and throws a TypeError, so the request fails with a
-   * server error (500) instead of a 403 with a reason. It is refused, not
-   * allowed, but not cleanly. The first fix PR makes it a plain refusal.
+   * Deny by default (docs/industrialisation/14-e04-policy-inventory.md, gap
+   * G2, closed). TypeScript stops a handler naming an action that is not in
+   * ACTION_ROLES; a cast or plain JavaScript can still pass one. It used to
+   * throw a TypeError (a 500); now it is refused like any other role refusal.
+   * Names every object inherits ("toString", "constructor") are not rules.
    */
-  const missing = "account.close" as RoleLimitedAction;
-  assert.throws(() => mayPerform(customer, missing), TypeError);
-  assert.throws(() => mayPerform(reviewer, missing), TypeError);
+  for (const name of ["account.close", "toString", "constructor", "__proto__", ""]) {
+    const missing = name as RoleLimitedAction;
+    assert.equal(mayPerform(customer, missing), false, `customer: ${JSON.stringify(name)}`);
+    assert.equal(mayPerform(reviewer, missing), false, `reviewer: ${JSON.stringify(name)}`);
+  }
+});
+
+test("an action no role rule covers: a route answers 403 with the same shape as other refusals", async () => {
+  const app = Fastify({ logger: false });
+  const signIn = markSignInCheck(async (request: FastifyRequest) => {
+    request.user = reviewer;
+  });
+  app.post(
+    "/v1/untyped",
+    { preHandler: [signIn, roleCheck("account.close" as RoleLimitedAction)] },
+    async () => ({ ok: true }),
+  );
+  app.post("/v1/known", { preHandler: [signIn, roleCheck("write.confirm")] }, async () => ({
+    ok: true,
+  }));
+  const untyped = await app.inject({ method: "POST", url: "/v1/untyped" });
+  assert.equal(untyped.statusCode, 403);
+  assert.deepEqual(untyped.json(), { error: UNKNOWN_ACTION_REFUSAL });
+  const known = await app.inject({ method: "POST", url: "/v1/known" });
+  assert.equal(known.statusCode, 403);
+  assert.deepEqual(known.json(), { error: "only the customer can confirm their own request" });
+  await app.close();
 });

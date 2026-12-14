@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 233,
-    "combinedSha256": "9f4841330f7aa6798a89c4720b2fbe0ec24e09a34be40769741e562aac9cd2f3",
+    "count": 234,
+    "combinedSha256": "f7084c79169a8728d0369c53a9421bb8fda9787787fd21443dc27d74717c3c9a",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -157,12 +157,17 @@
       {
         "path": "apps/api/src/auth/permissions.ts",
         "kind": "code",
-        "sha256": "6bd4c5fc8598758c55aa038afdef936c6e007dab15b56f9e089c0256cf2d745a"
+        "sha256": "7271128807737be8ec3cdf97d4885eb8f7ae49e9c339f7ff7cf55658473a0549"
+      },
+      {
+        "path": "apps/api/src/auth/role-routes.ts",
+        "kind": "code",
+        "sha256": "8ccaf081f154fe29b4ecf3f57ba3a6c1a978fcdfa21ec248ed8c00b96c7523d0"
       },
       {
         "path": "apps/api/src/auth/sign-in-check.ts",
         "kind": "code",
-        "sha256": "66a1ef9d68fb30a81942952ce063a0ea0c202d61570044b8b40b401251b9b9de"
+        "sha256": "28f51ed57c03eb5505ce946e1293126f3703e5ffe6ad1ae106dc22702bf0dddf"
       },
       {
         "path": "apps/api/src/care/care-signals.ts",
@@ -342,7 +347,7 @@
       {
         "path": "apps/api/src/platform/authenticate.ts",
         "kind": "code",
-        "sha256": "80864abf60c87618faf82d091d2f13a0babef7b8ebd14b9cc8eadbedf9e5784d"
+        "sha256": "474437e2fc3e6cbc1afc1b884795ce3317865f8593c00eba037524fd416d3289"
       },
       {
         "path": "apps/api/src/platform/errors.ts",
@@ -467,12 +472,12 @@
       {
         "path": "apps/api/src/routes/approval.ts",
         "kind": "code",
-        "sha256": "160e63ef4ba559cd692da2c587f33c971c5ab5b3a28a1d16bc78ad285e98b222"
+        "sha256": "4ff78c767dbbaf2f644e8f662ab1ace3649c175836ab8caacf788af6435de631"
       },
       {
         "path": "apps/api/src/routes/challenge.ts",
         "kind": "code",
-        "sha256": "0f4df38e642388ec677ec6a33c2eda1d0d17a08c11b7706c7aadfc02296bea5a"
+        "sha256": "8ab3f4f1cba47df15df731e5542fdf92793f9af820625dc683b1846751b897b5"
       },
       {
         "path": "apps/api/src/routes/chat-support.ts",
@@ -577,7 +582,7 @@
       {
         "path": "apps/api/src/routes/writes.ts",
         "kind": "code",
-        "sha256": "44103a9d0631fbc50ed09878491d881b3f13c2236879911ec91914a195fd8d2c"
+        "sha256": "685ddb2ae1bbaa0a8b1e5eaecd705f3c632e017244fd58ce9274c26a63724782"
       },
       {
         "path": "apps/api/src/scoring/faq-row.ts",
@@ -612,7 +617,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "be6a644332c3c8dd0e52405e4048e217ce8e51a8cae212c2d2432661291dd234"
+        "sha256": "ab03fb861dfc23f5ec173617d49131181f6c396189fa8189f7786894b3c079fb"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",

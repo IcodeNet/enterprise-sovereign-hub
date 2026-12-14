@@ -22,3 +22,24 @@ export function markSignInCheck<T extends (...args: never[]) => unknown>(check: 
 export function isSignInCheck(value: unknown): boolean {
   return typeof value === "function" && signInChecks.has(value);
 }
+
+/**
+ * Platform-key checks (platform/authenticate.ts) are sign-in checks too, but
+ * the caller is another system, not a signed-in person with a role. Marking
+ * them apart lets the role guard (auth/role-routes.ts) ask for a role
+ * decision only on routes a person signs in to. A sign-in check without this
+ * mark counts as a person's, the safe default: its route then needs a role
+ * check or a reason in ANY_SIGNED_IN_ROUTES.
+ */
+const platformKeyChecks = new WeakSet<object>();
+
+/** Marks a platform-key check (also a sign-in check) and returns the same function. */
+export function markPlatformKeyCheck<T extends (...args: never[]) => unknown>(check: T): T {
+  platformKeyChecks.add(check);
+  return markSignInCheck(check);
+}
+
+/** True when the value is a marked sign-in check for a person (not a platform key). */
+export function isPersonSignInCheck(value: unknown): boolean {
+  return isSignInCheck(value) && !platformKeyChecks.has(value as object);
+}
