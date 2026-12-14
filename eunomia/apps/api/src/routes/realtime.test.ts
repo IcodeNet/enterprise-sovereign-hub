@@ -135,22 +135,31 @@ test("closing the server ends open live-event streams, so a graceful stop is not
   await app.listen({ host: "127.0.0.1", port: 0 });
   const address = app.server.address();
   if (!address || typeof address === "string") throw new Error("no test server address");
-  const response = await fetch(`http://127.0.0.1:${address.port}/v1/realtime/stream`, {
-    headers: { authorization: "Bearer demo-customer-001" },
-  });
-  assert.equal(response.status, 200);
-  const reader = response.body!.getReader();
-  await reader.read();
-  // A stream never ends by itself; without the close step app.close() waits for it.
-  const limitMs = 2_000;
-  let timer: NodeJS.Timeout | undefined;
-  const outcome = await Promise.race([
-    app.close().then(() => "closed"),
-    new Promise<string>((resolve) => (timer = setTimeout(() => resolve("still open"), limitMs))),
-  ]);
-  clearTimeout(timer);
-  assert.equal(outcome, "closed");
-  // The client sees the stream end.
-  let done = false;
-  while (!done) done = (await reader.read()).done;
+  const client = new AbortController();
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/v1/realtime/stream`, {
+      headers: { authorization: "Bearer demo-customer-001" },
+      signal: client.signal,
+    });
+    assert.equal(response.status, 200);
+    const reader = response.body!.getReader();
+    await reader.read();
+    // A stream never ends by itself; without the close step app.close() waits for it.
+    const limitMs = 2_000;
+    let timer: NodeJS.Timeout | undefined;
+    const outcome = await Promise.race([
+      app.close().then(() => "closed"),
+      new Promise<string>((resolve) => (timer = setTimeout(() => resolve("still open"), limitMs))),
+    ]);
+    clearTimeout(timer);
+    assert.equal(outcome, "closed");
+    // The client sees the stream end.
+    let done = false;
+    while (!done) done = (await reader.read()).done;
+  } finally {
+    // If the server did not end the stream, the client does, so the test fails
+    // at its assertion instead of hanging the run until it is killed.
+    client.abort();
+    await app.close();
+  }
 });

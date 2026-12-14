@@ -9,6 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import Fastify from "fastify";
 import { DEFAULT_TURN_DEADLINE_MS } from "../routes/chat-turn.js";
@@ -16,6 +17,8 @@ import {
   EXIT_CLEAN,
   EXIT_STOP_FAILED,
   GRACEFUL_STOP_LIMIT_MS,
+  LONGEST_REQUEST_MS,
+  PLATFORM_STOP_GRACE_MS,
   STOP_SIGNALS,
   closeConnectionsWhileStopping,
   stopGracefullyOnSignals,
@@ -189,4 +192,21 @@ test("a second signal while closing forces the exit at once, without a second cl
 
 test("the limit leaves room for the longest normal request, a chat turn", () => {
   assert.ok(GRACEFUL_STOP_LIMIT_MS > DEFAULT_TURN_DEADLINE_MS);
+});
+
+test("the longest request is the chat turn's own deadline, not a copy of it", () => {
+  assert.equal(LONGEST_REQUEST_MS, DEFAULT_TURN_DEADLINE_MS);
+});
+
+test("the limit stays below the platform's wait before it forces the stop", () => {
+  assert.ok(GRACEFUL_STOP_LIMIT_MS < PLATFORM_STOP_GRACE_MS);
+});
+
+test("the compose file gives the API exactly the platform's wait", () => {
+  // eunomia/docker-compose.yml, from apps/api/src/shared/.
+  const compose = readFileSync(new URL("../../../../docker-compose.yml", import.meta.url), "utf8");
+  const api = compose.slice(compose.indexOf("\n  api:"), compose.indexOf("\n  web:"));
+  const match = /\n {4}stop_grace_period: (\d+)s\n/.exec(api);
+  assert.ok(match, "the api service sets stop_grace_period in seconds");
+  assert.equal(Number(match[1]) * 1_000, PLATFORM_STOP_GRACE_MS);
 });

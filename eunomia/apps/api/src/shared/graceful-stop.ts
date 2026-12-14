@@ -19,6 +19,7 @@
  */
 
 import type { FastifyInstance } from "fastify";
+import { DEFAULT_TURN_DEADLINE_MS } from "../routes/chat-turn.js";
 
 /** The signals that ask the API to stop: a platform's stop, and Ctrl+C. */
 export const STOP_SIGNALS = ["SIGTERM", "SIGINT"] as const;
@@ -31,17 +32,22 @@ export const EXIT_STOP_FAILED = 1;
 
 /**
  * The longest normal request is a chat turn, cut off by its own deadline
- * (DEFAULT_TURN_DEADLINE_MS in routes/chat-turn.ts, 20 seconds).
+ * (20 seconds). Imported, not copied, so the two cannot drift apart.
+ * server.ts already imports routes/chat-turn.ts, so this adds no module to
+ * the server and no core-to-domain import (the layer boundary check).
  */
-const LONGEST_REQUEST_MS = 20_000;
+export const LONGEST_REQUEST_MS = DEFAULT_TURN_DEADLINE_MS;
 /** Time for the close steps after the last request: flushing spans, ending the pool. */
 const CLOSE_STEPS_MARGIN_MS = 5_000;
 /**
- * How long a graceful stop may take: 25 seconds. It must stay below the
- * platform's wait before SIGKILL, so the server exits on its own terms:
- * 30 seconds by default on Azure Container Apps and Kubernetes; the compose
- * file sets `stop_grace_period` to match (Docker's own default is 10).
+ * How long a platform waits after SIGTERM before it sends SIGKILL: 30
+ * seconds, the default on Azure Container Apps and Kubernetes, and the
+ * `stop_grace_period` the compose file sets for the API (Docker's own
+ * default is 10). GRACEFUL_STOP_LIMIT_MS must stay below it, so the server
+ * exits on its own terms; a test checks both, and that compose matches.
  */
+export const PLATFORM_STOP_GRACE_MS = 30_000;
+/** How long a graceful stop may take: 25 seconds, below PLATFORM_STOP_GRACE_MS. */
 export const GRACEFUL_STOP_LIMIT_MS = LONGEST_REQUEST_MS + CLOSE_STEPS_MARGIN_MS;
 
 export interface GracefulStopOptions {
