@@ -153,6 +153,15 @@ Two independent, secret-gated GitHub Actions workflows check the repository. The
 
 A fresh clone without the `OPENAI_API_KEY` secret configured skips the AI-dependent steps cleanly instead of failing.
 
+Three more run automatically, all free: `.github/workflows/eunomia-pr.yml` ("Eunomia checks", the Eunomia checks on every pull request that touches `eunomia/` or a workflow), `.github/workflows/secret-scan.yml` ("Secret scan", on every pull request) and `.github/workflows/publish-book.yml` (publishes the book to GitHub Pages from `main`).
+
+How the workflows are hardened (see `eunomia/docs/industrialisation/18-e10-deployment-inventory.md`, section 4, item 8):
+
+- **Read-only token.** Each job gets a short-lived GitHub token for this repository; every workflow except `publish-book.yml` limits it to reading the code (`permissions: contents: read`), so a step cannot change the repository. `publish-book.yml` keeps the Pages permissions it needs to publish.
+- **Actions pinned by commit.** Each action is named by its full commit id with the version in a comment (`actions/checkout@<40-character commit> # v4.4.0`), not by a tag such as `@v4` that its owner could move to other code.
+- **Dependabot** (`.github/dependabot.yml`) opens weekly, grouped pull requests to update the Eunomia npm packages, the pinned actions and the Eunomia Docker base image. It only opens pull requests; each still needs review and green checks.
+- `eunomia/scripts/workflows.test.mjs` (in Eunomia's `pnpm test`) fails if a workflow gains an unpinned action or loses its read-only `permissions` block.
+
 ## End-to-End Testing
 
 `apps/web/tests/e2e/chat-stream.spec.ts` (Playwright) drives the real chat UI in a headless browser: loads `/chat`, types a prompt into the actual composer, clicks send, and asserts a real streamed reply renders. Run it locally with the dev server running:
