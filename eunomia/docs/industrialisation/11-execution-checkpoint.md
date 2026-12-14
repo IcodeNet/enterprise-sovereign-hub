@@ -25,3 +25,5 @@ E06 gateway inventory (how every tool call is authorised, checked, limited and r
 E10 deployment inventory (images, CI, settings and secrets, health, migrations and release stamping today; dependency audit, SBOM and secret-scan results; the gaps and the next small PRs): [18-e10-deployment-inventory.md](18-e10-deployment-inventory.md).
 
 E11 resilience inventory (time limits, retries and idempotency keys, rate limits and the spend guard, readiness, the server lock, the database pool, caching and what happens when a dependency is down; local latency, load and database-fault measurements; the gaps and the next small PRs): [19-e11-resilience-inventory.md](19-e11-resilience-inventory.md).
+
+E11 draft SLOs (proposed targets for offline and online turns, the public API, readiness and recovery, and throughput per copy, each with its measure, window, how it is measured, why that number and its error budget; draft awaiting owner approval, not in force): [20-e11-slo-draft.md](20-e11-slo-draft.md).
