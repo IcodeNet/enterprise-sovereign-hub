@@ -1175,14 +1175,60 @@ test("the Scenario Player plays a question and a series, and marks each turn", a
   ).toHaveCount(await series.locator("[data-kind]").count());
 });
 
+/** The path of the web server route a response came from, without the host or query. */
+function pathOf(response: import("@playwright/test").Response): string {
+  return new URL(response.url()).pathname;
+}
+
+/** The web server route that starts (creates) an experiment. */
+const EXPERIMENTS_PATH = /^\/api\/dev\/experiments$/;
+/** The web server route that adds a played turn to a run of an experiment. */
+const RUN_TURNS_PATH = /^\/api\/dev\/experiments\/[^/]+\/runs\/[^/]+\/turns$/;
+/** The web server route that reads one experiment back, with its runs and comparisons. */
+const EXPERIMENT_PATH = /^\/api\/dev\/experiments\/[^/]+$/;
+/** The web server route that saves a label on a turn. */
+const LABELS_PATH = /^\/api\/dev\/labels$/;
+
 /**
- * The development server builds each server route the first time it is asked
- * for. This test is the first to use the experiment routes added in #40 (start
- * an experiment, start a run, add a turn, read the experiment back, save a
- * label), so those steps can take longer than Playwright's usual 5-second wait
- * for text. Allow 20 seconds there.
+ * Waits for the two server calls that end a step in the experiment panel: a
+ * write (a turn added to the run, or a label saved), then the read-back of the
+ * experiment that the note on screen is built from. Register it before the
+ * click that starts the step.
+ *
+ * Why not a longer wait for the note's text (issue #42): the development
+ * server builds each server route the first time it is asked for, and this
+ * test is the first to use the experiment routes. How long that takes depends
+ * on the machine, so any fixed wait is a guess. The server calls themselves
+ * are the real signal; once both have answered, the note changes at once.
+ *
+ * The read-back must come after the write: "Run again" also reads the
+ * experiment back before it plays, and that earlier read must not count.
+ * Playwright reports responses in the order they arrive, and the player only
+ * asks for the read-back after the write has answered, so the flag holds.
  */
-const FIRST_PLAY_MS = 20_000;
+function writeThenReadBack(
+  page: import("@playwright/test").Page,
+  write: RegExp,
+): Promise<[import("@playwright/test").Response, import("@playwright/test").Response]> {
+  let written = false;
+  const wrote = page.waitForResponse((response) => {
+    const match = response.request().method() === "POST" && write.test(pathOf(response));
+    if (match) written = true;
+    return match;
+  });
+  const readBack = page.waitForResponse(
+    (response) =>
+      written && response.request().method() === "GET" && EXPERIMENT_PATH.test(pathOf(response)),
+  );
+  return Promise.all([wrote, readBack]);
+}
+
+/** Both calls of a step answered without an error, so the note is about to show their result. */
+async function expectStepRecorded(step: ReturnType<typeof writeThenReadBack>): Promise<void> {
+  const [wrote, readBack] = await step;
+  expect(wrote.ok(), `${wrote.url()} answered ${wrote.status()}`).toBe(true);
+  expect(readBack.ok(), `${readBack.url()} answered ${readBack.status()}`).toBe(true);
+}
 
 /**
  * Roadmap 15a (owner ask 2026-11-06): an experiment is started first, plays
@@ -1192,10 +1238,13 @@ const FIRST_PLAY_MS = 20_000;
 test("an experiment records a played question and runs it again, compared", async ({
   page,
 }, testInfo) => {
-  // Several first-use builds in one test: give it three times the usual 30 seconds.
+  // Several first-use route builds in one test: give it three times the usual 30 seconds.
   test.slow();
-  // Experiment ids are the date plus the name, so a retry needs a name of its own.
-  const experimentName = `e2e limit check ${testInfo.retry}`;
+  // Experiment ids are the date plus the name, and every attempt in one test run
+  // shares the same experiments folder. So each attempt needs a name of its own:
+  // Playwright's retry (testInfo.retry) and each copy made by --repeat-each
+  // (testInfo.repeatEachIndex) would otherwise find the name already used today.
+  const experimentName = `e2e limit check ${testInfo.repeatEachIndex}-${testInfo.retry}`;
   await page.goto("/chat");
   await setBearerToken(page, "demo-customer-003");
   await page.getByTestId("scenario-player-button").click();
@@ -1203,7 +1252,16 @@ test("an experiment records a played question and runs it again, compared", asyn
   const lab = player.getByTestId("scenario-experiment");
   await lab.getByText("Start an experiment").click();
   await lab.getByTestId("scenario-experiment-name").fill(experimentName);
+  // The first call to this route waits for the development server to build it
+  // (see writeThenReadBack), so wait for its answer, not a fixed time.
+  const started = page.waitForResponse(
+    (response) => response.request().method() === "POST" && EXPERIMENTS_PATH.test(pathOf(response)),
+  );
   await lab.getByTestId("scenario-experiment-start").click();
+  const startedResponse = await started;
+  expect(startedResponse.ok(), `starting the experiment answered ${startedResponse.status()}`).toBe(
+    true,
+  );
   await expect(lab.getByTestId("scenario-experiment-note")).toHaveText(
     `Recording to: ${experimentName}`,
   );
@@ -1215,25 +1273,27 @@ test("an experiment records a played question and runs it again, compared", asyn
   await expect(item.getByTestId("scenario-written-for")).toContainText(
     /^Written for .+; you are signed in as .+\. Its figures are .+'s\./,
   );
+  const played = writeThenReadBack(page, RUN_TURNS_PATH);
   await item.getByRole("button", { name: "Play" }).click();
-  await expect(lab.getByTestId("scenario-experiment-note")).toHaveText(/^1 run\. /, {
-    timeout: FIRST_PLAY_MS,
-  });
+  await expectStepRecorded(played);
+  await expect(lab.getByTestId("scenario-experiment-note")).toHaveText(/^1 run\. /);
 
   // Step 8: labelling the recorded turn makes it the run's expected value.
   const label = item.getByTestId("scenario-label");
   await label.locator(":scope > summary").click();
   await label.getByTestId("scenario-label-verdict").selectOption("answered_fully");
+  const labelled = writeThenReadBack(page, LABELS_PATH);
   await label.getByTestId("scenario-label-save").click();
+  await expectStepRecorded(labelled);
   await expect(lab.getByTestId("scenario-experiment-note")).toContainText(
     "Labels: 1 of 1 labelled (0 kept from identical replies, 1 answered fully), 0 need a label, 0 not labelled.",
-    { timeout: FIRST_PLAY_MS },
   );
 
+  const playedAgain = writeThenReadBack(page, RUN_TURNS_PATH);
   await lab.getByTestId("scenario-run-again").click();
+  await expectStepRecorded(playedAgain);
   await expect(lab.getByTestId("scenario-experiment-note")).toHaveText(
     "2 runs. 1 question, 0 changed. Same versions. Labels: 1 of 1 labelled (1 kept from identical replies, 1 answered fully), 0 need a label, 0 not labelled. Against the run before: 0 fixed, 0 broken, 0 need a label.",
-    { timeout: 30_000 },
   );
   // The new run's turn showed the same reply, so the label is carried to it, and said so;
   // its control starts unlabelled (a new turn), not "Labelled" from the run before.
