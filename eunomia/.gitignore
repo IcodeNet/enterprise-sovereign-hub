@@ -22,3 +22,5 @@ apps/web/.next-playwright-qa/
 # The SBOM CI writes (pnpm sbom ... --out eunomia-sbom.cdx.json); it changes on every
 # run, so it is kept as a run artefact on GitHub, never committed.
 eunomia-sbom.cdx.json
+# Results of scripts/load-offline.mjs; they hold for one machine, so they are not committed.
+load-results/

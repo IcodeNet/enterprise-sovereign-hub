@@ -15,7 +15,7 @@
     "dev:no-langfuse": "EUNOMIA_DEV_LANGFUSE=off node scripts/dev.mjs",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test && node --test scripts/dev-env.test.mjs scripts/legacy-env.test.mjs scripts/dev-stop.test.mjs scripts/test-globs.test.mjs scripts/check-boundaries.test.mjs scripts/check-audit.test.mjs scripts/check-secrets.test.mjs scripts/dockerfiles.test.mjs scripts/workflows.test.mjs",
+    "test": "pnpm -r test && node --test scripts/dev-env.test.mjs scripts/legacy-env.test.mjs scripts/dev-stop.test.mjs scripts/test-globs.test.mjs scripts/check-boundaries.test.mjs scripts/check-audit.test.mjs scripts/check-secrets.test.mjs scripts/dockerfiles.test.mjs scripts/workflows.test.mjs scripts/load-offline.test.mjs",
     "eval:run": "pnpm --filter @eunomia/evals eval",
     "eval:preflight": "pnpm --filter @eunomia/evals preflight",
     "eval:gate": "pnpm --filter @eunomia/evals gate",
@@ -28,6 +28,7 @@
     "eval:online": "pnpm --filter @eunomia/evals online",
     "eval:online:sanitize": "pnpm --filter @eunomia/evals online:sanitize",
     "eval:online:check": "pnpm --filter @eunomia/evals online:check",
+    "load:offline": "node scripts/load-offline.mjs",
     "e2e:playwright": "playwright test",
     "e2e:playwright:langfuse": "pnpm langfuse:up && EUNOMIA_E2E_LANGFUSE=on playwright test",
     "e2e:playwright:headed": "playwright test --headed",
@@ -39,6 +40,7 @@
   "devDependencies": {
     "@playwright/test": "^1.55.0",
     "@secretlint/secretlint-rule-preset-recommend": "13.1.0",
+    "autocannon": "8.0.0",
     "oxfmt": "^0.71.0",
     "oxlint": "^1.87.0",
     "secretlint": "14.1.0"

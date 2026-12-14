@@ -163,6 +163,31 @@ curl -X POST http://localhost:8787/v1/approvals/<approvalId>/decision \
   -d '{"decision":"approved"}'
 ```
 
+### Offline load test
+
+```sh
+pnpm load:offline                                   # 1, 10 and 50 connections, 20 s each
+pnpm load:offline --connections 1,10 --duration 5   # a quicker look
+pnpm load:offline --help                            # every option and its default
+```
+
+`scripts/load-offline.mjs` measures how fast the API answers chat turns under
+load on this machine (E11). It starts its own throwaway PostgreSQL under the
+system's temporary folder on a free port (or uses `--database-url`, never the
+shared development database on port 5433), starts the API offline with a
+private sign-in token made for the run, sends real chat turns with
+[autocannon](https://github.com/mcollina/autocannon) (a load-testing tool,
+pinned in the lockfile) at each concurrency level (how many requests are in
+flight at once), and writes p50/p95/p99 latency, error rate and turns a second,
+with the commit, CPU count, Node version and durations they hold for, as JSON
+and markdown into `load-results/` (not committed). It refuses to run if
+`OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY` or `ANTHROPIC_API_KEY` is set, so it
+never calls a paid model, and stops everything it started on exit, failure or
+Ctrl+C. CI runs only its unit tests (`scripts/load-offline.test.mjs`), not the
+load: shared runners make the numbers too noisy. On Linux as root it runs
+PostgreSQL's commands as the `postgres` user, because PostgreSQL refuses root.
+See `docs/industrialisation/19-e11-resilience-inventory.md`, section 4, item 2.
+
 ## Auth model (clear mental model)
 
 Eunomia demo uses a simple API-token map, not OAuth and not JWT verification.
