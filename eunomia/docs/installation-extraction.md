@@ -16,6 +16,38 @@ Owner, 2026-11-06: three layers.
 
 Where both apply: a domain default with a platform override.
 
+### What a domain pack may contain
+
+A domain pack (`domains/<domain>/pack.json`) is checked when it loads
+(E04 gap G4, `apps/api/src/domain/pack-shape.ts`): every field it sets when
+any pack is read, and the installation's own pack in full, required fields
+too, as the server starts. A pack with a mistake
+does not load, and the server refuses to start with a message naming the
+file and each field that is wrong, for example:
+
+```
+domains/savings/pack.json is not a valid domain pack, so the server will not start:
+  - intents: "goal" is not a known intent (known: about, advice, balance, …)
+```
+
+| Field | Required | What it may hold |
+|-------|----------|------------------|
+| `domain` | yes | the pack's folder name |
+| `intents` | yes | intents the core knows (the `Intent` type in `agent/intent-classifier.ts`), each once |
+| `fallbackIntent` | no | `null`, or an intent the pack also lists |
+| `router` | no | the name of a router adapter the core has (`agent/intent-router.ts`, `ROUTER_ADAPTERS`); left out, the domain's name. Checked as the server starts, as is a platform's own `router` in `instance.json` |
+| `features` | yes | `goals` (true or false), `suggestions` (`agent` or `starters`), `builtinFaq` (true or false, optional); no other switch |
+| `defaults` | yes | the domain's wording (an object) |
+| `dataReads` | no | `{"reads": [...]}`: one or more distinct tool names (`listAccounts`), none also a record tool or write |
+| `records`, `writes` | no | the domain's own tools by name; only when `intents` lists `record` or `write`, since otherwise they would never be used. Their inner shape is checked where a platform binds them (`clients/<id>/tools.json`) |
+| `floor`, `locale`, `profile`, `questions` | no (`floor` must be complete before the server starts) | objects, checked by their own readers |
+
+Allowed extensions: any key starting with `_` anywhere is a note for
+people and is never read; each domain names its own record tools, writes
+and data reads. Anything else at the top level, or in `features`, is
+refused: a misspelt key (`fallbackIntents`, `features.goal`) used to be
+ignored without a word, which silently changed what an installation did.
+
 The installation is chosen by `EUNOMIA_INSTALLATION` (default `eunomia`),
 and its folder is read from the clients folder: the repository's
 `clients/` unless `EUNOMIA_CLIENTS_DIR` names another (read once, at
@@ -90,7 +122,9 @@ composer lists every savings tool to the model (`agent/online-composer.ts`).
 Currency and locale fixed to GBP, en-GB and UK time (formatters,
 verifiers, goal form); the theme names and switch; savings-only strings on
 savings-only paths; demo tokens and profiles; `pack.json` naming a "goal"
-intent the type does not have.
+intent the type does not have (removed on 14 December 2026 with the pack
+shape check, E04 gap G4: it was dead, see
+[doc 14](industrialisation/14-e04-policy-inventory.md)).
 
 ## Order of work
 

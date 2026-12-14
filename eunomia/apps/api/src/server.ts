@@ -82,8 +82,14 @@ import { registerDevRowRoutes } from "./routes/dev-rows.js";
 import { registerDevErrorAnalysisRoutes } from "./routes/dev-error-analysis.js";
 import { registerInstallationRoutes } from "./routes/installation.js";
 import { registerDevInstallationRoutes } from "./routes/dev-installation.js";
-import { domainFloor, domainPack, installationSettings } from "./domain/domain-pack.js";
-import { installationRouter } from "./agent/intent-router.js";
+import {
+  assertInstallationPack,
+  domainFloor,
+  domainPack,
+  installationRouterErrors,
+  installationSettings,
+} from "./domain/domain-pack.js";
+import { installationRouter, ROUTER_ADAPTERS } from "./agent/intent-router.js";
 import { registerDevLabelRoutes } from "./routes/dev-labels.js";
 import { registerDevQuestionRoutes } from "./routes/dev-questions.js";
 import { authenticateRequest } from "./auth/auth.js";
@@ -600,6 +606,8 @@ function conversationStoreFor(
 }
 
 export function buildApp(options: BuildAppOptions = {}) {
+  // The installation's domain pack, checked in full before anything reads it (E04 gap G4).
+  assertInstallationPack();
   const app = Fastify({ logger: withLogRedaction(options.logger) });
   // Before any route: a route with no sign-in check, and not listed as open, stops the start.
   guardRouteSignIn(app);
@@ -1027,6 +1035,13 @@ export function buildApp(options: BuildAppOptions = {}) {
   // The safety floor's replies are the domain's own: a pack without them stops the start (fix 2).
   domainFloor(pack);
   // So is the router adapter it names (fix 5): an unknown name stops the start, not a turn.
+  // Each router named in the pack or the platform's instance file must have an adapter (E04 G4).
+  const routerErrors = installationRouterErrors(Object.keys(ROUTER_ADAPTERS));
+  if (routerErrors.length > 0) {
+    throw new Error(
+      `The installation names an unknown router, so the server will not start:\n  - ${routerErrors.join("\n  - ")}`,
+    );
+  }
   installationRouter();
   // The savings goal is a domain feature: no goal routes where the domain has none (a council).
   if (pack.features.goals) {
