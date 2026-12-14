@@ -22,7 +22,21 @@ import type { ProfileSpec } from "./profiles.js";
 import type { RecordToolSpec } from "./records.js";
 import type { WriteSpec } from "./writes.js";
 
-export const DOMAINS_DIR = resolve(import.meta.dirname, "../../../../domains");
+/** The repository's own `domains/` folder. */
+export const REPO_DOMAINS_DIR = resolve(import.meta.dirname, "../../../../domains");
+
+/**
+ * Where domain packs are read from: EUNOMIA_DOMAINS_DIR when set (a relative
+ * path is taken from the working directory), else the repository's
+ * `domains/`. Read once, when the API starts; unset, nothing changes. Like
+ * EUNOMIA_CLIENTS_DIR, it lets a test boot the API against packs built in a
+ * temporary folder (the start-up pack checks, E04 gap G4). Only the packs
+ * follow it: question folders and sample data named in a pack are still
+ * read from the repository.
+ */
+export const DOMAINS_DIR = process.env.EUNOMIA_DOMAINS_DIR?.trim()
+  ? resolve(process.env.EUNOMIA_DOMAINS_DIR.trim())
+  : REPO_DOMAINS_DIR;
 
 /** What a customer sees and reads: the domain's defaults, a platform's overrides. */
 export interface Branding {
@@ -207,7 +221,7 @@ export function domainPack(domain: string, dir: string = DOMAINS_DIR): DomainPac
 
 /** How a pack's file is named in a message: from the repository root for the shipped packs. */
 function packFile(dir: string, domain: string): string {
-  return dir === DOMAINS_DIR ? `domains/${domain}/pack.json` : join(dir, domain, "pack.json");
+  return dir === REPO_DOMAINS_DIR ? `domains/${domain}/pack.json` : join(dir, domain, "pack.json");
 }
 
 /**

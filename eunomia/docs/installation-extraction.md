@@ -42,6 +42,11 @@ domains/savings/pack.json is not a valid domain pack, so the server will not sta
 | `records`, `writes` | no | the domain's own tools by name; only when `intents` lists `record` or `write`, since otherwise they would never be used. Their inner shape is checked where a platform binds them (`clients/<id>/tools.json`) |
 | `floor`, `locale`, `profile`, `questions` | no (`floor` must be complete before the server starts) | objects, checked by their own readers |
 
+Packs are read from the repository's `domains/` unless `EUNOMIA_DOMAINS_DIR`
+names another folder (read once, at start-up, like `EUNOMIA_CLIENTS_DIR`;
+added for the start-up pack tests). Only the packs follow it: question
+folders and sample data a pack names are still read from the repository.
+
 Allowed extensions: any key starting with `_` anywhere is a note for
 people and is never read; each domain names its own record tools, writes
 and data reads. Anything else at the top level, or in `features`, is

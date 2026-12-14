@@ -17,6 +17,7 @@ import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import {
   domainPack,
   DOMAINS_DIR,
+  REPO_DOMAINS_DIR,
   installationPlaceholders,
   installationSettings,
 } from "../domain/domain-pack.js";
@@ -143,7 +144,7 @@ export function questionDirs(
 }
 
 /** The repository's root: a question folder inside it is the repository's own, never "local". */
-export const REPO_ROOT = resolve(DOMAINS_DIR, "..");
+export const REPO_ROOT = resolve(REPO_DOMAINS_DIR, "..");
 
 /** Whether a question folder is part of this repository (a domain's, an installation's, the evals'). */
 export function inRepo(folder: string, root: string = REPO_ROOT): boolean {

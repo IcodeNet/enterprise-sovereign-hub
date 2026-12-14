@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 234,
-    "combinedSha256": "060ddbbda2e97698c8c9004682aed57aa97419935c3b85ca86fb2c5287865759",
+    "combinedSha256": "a594338ed2cf94b38cdb889358d18ba0771e615c6f401b487a0e97cf276f64d6",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -232,7 +232,7 @@
       {
         "path": "apps/api/src/dev/question-library.ts",
         "kind": "code",
-        "sha256": "d6a5f3c0cb82513e1f62f4ac3b097915fd5b4d52adcbf76c70f5eb50a91bfa47"
+        "sha256": "4a0b50a83a7bcdabf1e4938a8be9da48e59845f4e54c863b547d6d0a607c468f"
       },
       {
         "path": "apps/api/src/dev/records-server.ts",
@@ -247,7 +247,7 @@
       {
         "path": "apps/api/src/domain/domain-pack.ts",
         "kind": "code",
-        "sha256": "b1c5b5f8aa37fb9ece51523ef9de792f425c8c2a7993d4e8326096a7655560bb"
+        "sha256": "610cfe4f8850328873f2fb4720a61974118d1df9c1450117bf0c5a907649b99b"
       },
       {
         "path": "apps/api/src/domain/goals-feature.ts",
@@ -262,7 +262,7 @@
       {
         "path": "apps/api/src/domain/pack-shape.ts",
         "kind": "code",
-        "sha256": "0060e9d3cbcbdf5a6ba4fdf721f496fb5baf5c2d75b3e7f134049db0ebe9f3bf"
+        "sha256": "d462c4a7dec048f535ab2b0b04019ea8127efbd3fa7cebc2b837d366dafb6788"
       },
       {
         "path": "apps/api/src/domain/platform-logo.ts",
@@ -1585,6 +1585,7 @@
       "EUNOMIA_DATABASE_URL",
       "EUNOMIA_DEMO_TOKENS",
       "EUNOMIA_DEV_TOOLS",
+      "EUNOMIA_DOMAINS_DIR",
       "EUNOMIA_EVAL_BASELINE_VERSION",
       "EUNOMIA_EVAL_CANDIDATE_VERSION",
       "EUNOMIA_EVAL_DASHBOARDS_ARTIFACT_DIR",

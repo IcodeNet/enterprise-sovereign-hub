@@ -104,7 +104,7 @@ function names(section: unknown): string[] {
  * required ones (intents, features.goals and .suggestions, defaults) are
  * there: the loader uses it, so a test may build a pack holding only the
  * part it reads; the server checks its own installation's pack in full as
- * it starts (`installationPackErrors` in domain-pack.ts).
+ * it starts (`assertInstallationPack` in domain-pack.ts).
  */
 export function packShapeErrors(
   raw: unknown,
@@ -147,6 +147,10 @@ export function packShapeErrors(
     if (!isKnownIntent(raw.fallbackIntent)) {
       errors.push(
         `fallbackIntent: ${JSON.stringify(raw.fallbackIntent)} is not a known intent (known: ${known}), or null`,
+      );
+    } else if (!Array.isArray(intents)) {
+      errors.push(
+        `fallbackIntent: "${raw.fallbackIntent}" is set, but the pack has no intents list to allow it; add intents, listing "${raw.fallbackIntent}"`,
       );
     } else if (!listed.includes(raw.fallbackIntent)) {
       errors.push(

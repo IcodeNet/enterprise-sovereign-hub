@@ -67,6 +67,12 @@ test("a fallback that is unknown, or not in the pack's intents, is refused", () 
     savingsWith((pack) => (pack.fallbackIntent = "faqs")).join(),
     /^fallbackIntent: "faqs" is not a known intent/,
   );
+  // With no intents at all, the message says what to add, not that a list is missing faq.
+  const noIntents = shipped("councils");
+  delete noIntents.intents;
+  assert.deepEqual(packShapeErrors(noIntents, "councils", { complete: false }), [
+    'fallbackIntent: "faq" is set, but the pack has no intents list to allow it; add intents, listing "faq"',
+  ]);
   const councils = shipped("councils");
   councils.intents = (councils.intents as string[]).filter((intent) => intent !== "faq");
   assert.deepEqual(packShapeErrors(councils, "councils"), [
