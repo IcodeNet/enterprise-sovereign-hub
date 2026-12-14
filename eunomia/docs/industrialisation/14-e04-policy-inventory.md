@@ -212,7 +212,7 @@ Re-checked on 14 December 2026: all five gaps were still open on the merged code
 | Reviewer sign-off to change a rule | Only ordinary pull-request review. There is no `CODEOWNERS` file (a GitHub file naming who must approve changes to given paths). |
 | Rollback | Only reverting the commit and releasing again. |
 | Deterministic replay | R1 and R2 are pure functions of the intent and tool, so the same input gives the same answer; but with no version on the audit record, a past decision cannot be tied to the rules that made it. |
-| Read-only Policy Studio page | None. The web app shows nothing of these rules. |
+| Read-only Policy Studio page | Done (PR [#96](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/96)): reviewers see today's rules, read from the code's own tables; see "Policy Studio" below. |
 
 ## 5. Next small PRs
 
