@@ -8,7 +8,10 @@
  *   image), the same in both files;
  * - NODE_ENV=production is set, after the install, so pnpm still installs the
  *   development packages the API and the web build need;
- * - USER names a user other than root, before the start command;
+ * - USER is a user number other than root's (0), before the start command:
+ *   a number, so a platform that refuses root containers can check it;
+ * - the app's user owns exactly the folders the app writes to, and no more
+ *   (for the API, not the whole clients/ folder, whose settings it only reads);
  * - HEALTHCHECK asks the app's own address with Node's fetch.
  * It also checks that the local demo in docker-compose.yml sets the API back
  * to development, which its demo sign-in tokens need.
@@ -46,11 +49,50 @@ function read(path) {
 }
 
 const DIGEST = /^node:22-alpine@sha256:[0-9a-f]{64}$/;
-const ROOT_USERS = new Set(["root", "0"]);
+/** `node`, the unprivileged user and group the base image creates. */
+const APP_USER = "1000:1000";
+
+/**
+ * Every folder a `chown` in a RUN line hands over, in order. Commands in one
+ * RUN line are split at `&&` and `;`, so a loop's body counts too.
+ */
+export function chownTargets(steps) {
+  return (
+    steps
+      .filter((step) => step.keyword === "RUN")
+      .flatMap((step) => step.args.split(/&&|;/))
+      // A loop's body starts with `do`, which is not part of the command.
+      .map((command) =>
+        command
+          .trim()
+          .replace(/^do\s+/, "")
+          .split(/\s+/),
+      )
+      .filter((words) => words[0] === "chown")
+      .flatMap((words) =>
+        words
+          .slice(1)
+          .filter((word) => !word.startsWith("-"))
+          .slice(1),
+      )
+  );
+}
 
 const IMAGES = [
-  { file: "apps/api/Dockerfile", healthPath: "/health", lastSetupStep: "pnpm install" },
-  { file: "apps/web/Dockerfile", healthPath: "/chat", lastSetupStep: "build" },
+  {
+    file: "apps/api/Dockerfile",
+    healthPath: "/health",
+    lastSetupStep: "pnpm install",
+    // The loop's "$installation$folder" is clients/<installation>/ followed
+    // by each of labels, experiments and datasets (checked below).
+    writable: ['"$installation$folder"', "apps/api/data"],
+  },
+  {
+    file: "apps/web/Dockerfile",
+    healthPath: "/chat",
+    lastSetupStep: "build",
+    writable: ["apps/web/.next"],
+  },
 ];
 
 test("instructions joins continued lines, drops comments and reads \\r\\n", () => {
@@ -84,9 +126,17 @@ for (const image of IMAGES) {
 
     const users = steps.filter((step) => step.keyword === "USER");
     assert.equal(users.length, 1, "one USER line");
-    const user = users[0].args.split(":")[0];
-    assert.ok(!ROOT_USERS.has(user), `runs as a user other than root, not ${user}`);
+    assert.equal(users[0].args, APP_USER, "runs as node's user and group numbers");
     assert.ok(index("USER") < cmd, "USER comes before the start command");
+
+    assert.deepEqual(
+      chownTargets(steps).toSorted(),
+      image.writable.toSorted(),
+      "the app's user owns exactly the folders the app writes to",
+    );
+    for (const step of steps.filter((s) => s.keyword === "RUN" && s.args.includes("chown"))) {
+      assert.match(step.args, /chown -R node:node /, "folders go to node's user and group");
+    }
 
     const health = steps.find((step) => step.keyword === "HEALTHCHECK");
     assert.ok(health, "has a HEALTHCHECK");
@@ -94,6 +144,25 @@ for (const image of IMAGES) {
     assert.ok(health.args.includes(`'${image.healthPath}'`), `checks ${image.healthPath}`);
   });
 }
+
+test("chownTargets reads every chown in a RUN line, loops included", () => {
+  const steps = instructions(
+    'RUN mkdir -p a && for f in x y; do chown -R node:node "$f"; done && chown node:node b c\n',
+  );
+  assert.deepEqual(chownTargets(steps), ['"$f"', "b", "c"]);
+});
+
+test("the API image hands over only labels, experiments and datasets under clients/", () => {
+  const run = instructions(read("apps/api/Dockerfile")).find(
+    (step) => step.keyword === "RUN" && step.args.includes("chown"),
+  ).args;
+  assert.match(run, /for installation in clients\/\*\/; do/);
+  assert.match(run, /for folder in labels experiments datasets; do/);
+  assert.match(
+    run,
+    /mkdir -p "\$installation\$folder" && chown -R node:node "\$installation\$folder"/,
+  );
+});
 
 test("both images use the same pinned base", () => {
   const bases = IMAGES.map(

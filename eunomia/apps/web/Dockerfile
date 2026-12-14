@@ -50,7 +50,8 @@ USER 1000:1000
 # docker-compose.yml does, with Node's own fetch (no extra package). Timings as
 # in apps/api/Dockerfile: failures in the first 30 seconds do not count, a
 # check every 30 seconds, 5 seconds each. It reads PORT as `next start` does
-# (3000 when unset).
+# (3000 when unset). It only proves the web app answers: /chat is served
+# without asking the API, so whether the API is up is the API's own check.
 HEALTHCHECK --start-period=30s --interval=30s --timeout=5s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/chat').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 

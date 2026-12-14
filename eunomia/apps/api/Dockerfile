@@ -39,20 +39,34 @@ COPY clients clients
 COPY scripts/legacy-env-guard.mjs scripts/legacy-env-guard-preload.mjs scripts/
 
 # The folders the API writes to at run time are the only ones the app's user
-# may change; the code itself stays owned by root, so the running app cannot
-# rewrite it.
+# may change; everything else, code and installation settings alike, stays
+# owned by root, so the running app cannot rewrite it.
 # - apps/api/data: the file stores used when no database is set (approvals,
 #   traces, the policy audit log and its lock, spend ledger and others; see
 #   the DEFAULT_*_PATH values in src/server.ts). Production refuses to start
 #   without a database unless EUNOMIA_ALLOW_FILE_STORES=on, but the compose
 #   demo uses these files.
-# - clients/: the developer view (off in production) saves labels,
-#   experiments and scored rows under clients/<installation>/.
+# - clients/<installation>/labels, experiments and datasets: the only places
+#   under clients/ the API writes to, all from the developer view (off in
+#   production): saved labels, experiments, and rows added to a scored
+#   dataset (src/dev/labels.ts, src/dev/experiments.ts,
+#   src/scoring/rows-from-turns.ts). Each installation's other files
+#   (instance.json, tools.json, corpus/, records/ and the rest) are only read,
+#   so they stay root's. These three are made here for every installation,
+#   empty where the copy had none, and given to the app's user. Chosen over
+#   pointing EUNOMIA_CLIENTS_DIR at a writable folder, because that setting
+#   moves the whole clients/ folder, read-only files included.
 # tsx (which runs the TypeScript) keeps its compile cache in /tmp, which every
 # user may write to, so it needs nothing here.
 # `node` is the unprivileged user and group (id 1000) that the base image
 # creates for exactly this purpose.
-RUN mkdir -p apps/api/data && chown -R node:node apps/api/data clients
+RUN mkdir -p apps/api/data \
+  && for installation in clients/*/; do \
+       for folder in labels experiments datasets; do \
+         mkdir -p "$installation$folder" && chown -R node:node "$installation$folder"; \
+       done; \
+     done \
+  && chown -R node:node apps/api/data
 
 WORKDIR /app/apps/api
 EXPOSE 8787
