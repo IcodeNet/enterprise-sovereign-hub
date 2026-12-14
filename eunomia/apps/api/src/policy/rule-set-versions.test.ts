@@ -32,7 +32,7 @@ function tables(env: NodeJS.ProcessEnv): RuleSetTables {
 const TODAY_SAVINGS = {
   R1: "d81ac5ff6503",
   R2: "47717bd13e1d",
-  R3: "e536567b8840",
+  R3: "d5e25ac28c8b",
   R5: "a66028247a64",
   R7: "bf409a1870d6",
   R8: "4f7e14d69ced",
@@ -116,7 +116,7 @@ test("each turn's versions record the same fingerprints the Studio shows, in one
   assert.equal(turnVersions(SAVINGS).ruleSets, ruleSetsVersion(fingerprints));
   assert.equal(
     ruleSetsVersion(fingerprints),
-    "R1 d81ac5ff6503, R2 47717bd13e1d, R3 e536567b8840, R5 a66028247a64, R7 bf409a1870d6, R8 4f7e14d69ced",
+    "R1 d81ac5ff6503, R2 47717bd13e1d, R3 d5e25ac28c8b, R5 a66028247a64, R7 bf409a1870d6, R8 4f7e14d69ced",
   );
   // A council installation records its own pack's fingerprint.
   assert.match(turnVersions(COUNCIL).ruleSets, /R5 e293594c880b/);

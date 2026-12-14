@@ -109,6 +109,13 @@ const view: PolicyStudioView = {
         route: "POST /v1/chat",
         kind: "signed-in",
         reason: "one chat turn for the signed-in person",
+        devToolsOnly: false,
+      },
+      {
+        route: "GET /v1/traces/:traceId",
+        kind: "signed-in",
+        reason: "the record of one turn",
+        devToolsOnly: true,
       },
     ],
   },
@@ -137,7 +144,7 @@ const view: PolicyStudioView = {
   ruleSetFingerprints: {
     R1: "d81ac5ff6503",
     R2: "47717bd13e1d",
-    R3: "e536567b8840",
+    R3: "d5e25ac28c8b",
     R5: "a66028247a64",
     R7: "bf409a1870d6",
     R8: "4f7e14d69ced",
@@ -166,6 +173,14 @@ test("ids carry their meaning in plain words", async () => {
   assert.match(html, /balance \(asks to see their own balance\): allowed\. Recorded as low risk/);
   assert.match(html, /portfolio_spread: a reviewer approves showing an illustrative spread/);
   assert.match(html, /advice \(asks what they personally should do with their money\): refused/);
+  assert.match(
+    html,
+    /may use:(<!-- -->)? ?2(<!-- -->)?, of which(<!-- -->)? ?1(<!-- -->)? exist only while developer tools/,
+  );
+  assert.match(
+    html,
+    /traces\/:traceId<\/code> \(signed-in(<!-- -->)?, only while developer tools are on/,
+  );
   assert.match(html, /Any other intent: refused: intent is outside the policy matrix/);
   assert.match(html, /getAccountDetails reads the customer's balances\. Only for: balance\./);
   assert.match(html, /policy\.view: read today's rules in this Policy Studio\. Only a reviewer/);
@@ -186,7 +201,7 @@ test("each rule set's fingerprint is shown on its own line, after a plain-Englis
   for (const [ruleSet, fingerprint] of [
     ["R1 (what each kind of question may do)", "d81ac5ff6503"],
     ["R2 (which question may run which tool)", "47717bd13e1d"],
-    ["R3 (who may do what)", "e536567b8840"],
+    ["R3 (who may do what)", "d5e25ac28c8b"],
     ["R5 (what this domain offers)", "a66028247a64"],
     ["R7 (confirmation cards' time limits)", "bf409a1870d6"],
     ["R8 (partner systems' keys (their kinds and the limit a minute))", "4f7e14d69ced"],

@@ -71,7 +71,12 @@ export interface PolicyStudioView {
       customerListIsOwnOnly: boolean;
       reviewerListIsEveryone: boolean;
     };
-    anySignedInRoutes: Array<{ route: string; kind: string; reason: string }>;
+    anySignedInRoutes: Array<{
+      route: string;
+      kind: string;
+      reason: string;
+      devToolsOnly: boolean;
+    }>;
   };
   r5DomainPack: {
     intents: Intent[];
@@ -182,6 +187,7 @@ export function policyStudioView(
         route,
         kind: entry.kind,
         reason: entry.reason,
+        devToolsOnly: entry.devToolsOnly === true,
       })),
     },
     r5DomainPack: {
@@ -214,7 +220,7 @@ export function policyStudioView(
       fromEnvironment: devToolsEnabled(env),
       developerRoutes: [
         ...Object.entries(ANY_SIGNED_IN_ROUTES)
-          .filter(([, entry]) => entry.kind === "developer tool")
+          .filter(([, entry]) => entry.kind === "developer tool" || entry.devToolsOnly === true)
           .map(([route]) => route),
         POLICY_STUDIO_ROUTE,
       ],

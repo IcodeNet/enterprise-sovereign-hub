@@ -267,7 +267,10 @@ test("with developer tools off, the traces and realtime-stream routes answer 404
    * the route table holds neither, so a change that serves them in
    * production fails this test.
    */
-  const devOnly = ["GET /v1/traces/:traceId", "GET /v1/realtime/stream"];
+  const devOnly = Object.entries(ANY_SIGNED_IN_ROUTES)
+    .filter(([, entry]) => entry.devToolsOnly === true)
+    .map(([route]) => route);
+  assert.deepEqual(devOnly, ["GET /v1/traces/:traceId", "GET /v1/realtime/stream"]);
   for (const route of devOnly) assert.equal(ROLE_MATRIX[route], "signed-in", route);
   await withRouteTableApp(
     async (app, routes) => {
