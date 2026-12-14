@@ -354,8 +354,9 @@ test("objects passed as message arguments (%j, %o) are checked too", async () =>
   assert.equal(body.password, "fmt-secret");
 });
 
-// PR #86 broke ordinary log lines once (a logged URL became "[unable to
-// serialize ...]"). This test sends real requests through Fastify, so the
+// Ordinary log lines broke once: PR #81's wildcard header paths made a
+// logged URL come out as "[unable to serialize ...]", and PR #86 fixed it by
+// dropping those paths. This test sends real requests through Fastify, so the
 // request and reply log lines Fastify writes itself are checked as written.
 test("the fields every request log line needs stay readable: msg, reqId, url, statusCode, err.message", async () => {
   const { lines, option } = capture();
