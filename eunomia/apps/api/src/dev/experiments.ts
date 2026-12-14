@@ -15,12 +15,13 @@
  * still shown side by side, with each difference named, so a change is never
  * mistaken for one caused by something else (the rule of run-comparability
  * in the evals). A version an older run did not record yet (verifierSet,
- * before 13 December 2026) is named as unknown, not as a difference.
+ * before 13 December 2026; ruleSets, before 14 December 2026) is named as
+ * unknown, not as a difference.
  */
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SerialQueue } from "../shared/serial-queue.js";
-import { VERSIONS_ADDED_LATER, type RecordedVersions } from "../trace/versions.js";
+import { TURN_VERSIONS_ADDED_LATER, type RecordedVersions } from "../trace/versions.js";
 import type { Split } from "../scoring/registry.js";
 import type { TurnScore } from "../scoring/scored-sets.js";
 import { CLIENTS_DIR, type TurnSeen } from "./labels.js";
@@ -51,7 +52,7 @@ export interface Run {
   runId: string;
   experimentId: string;
   startedAt: string;
-  /** Runs saved before 13 December 2026 lack verifierSet. */
+  /** Runs saved before 13 December 2026 lack verifierSet; before 14 December 2026, ruleSets. */
   versions: RecordedVersions;
   /** The commit it played on, and whether the checkout had uncommitted changes; absent on older runs. */
   code?: { commit: string | null; uncommitted: boolean | null };
@@ -168,13 +169,14 @@ export function experimentId(name: string, createdAt: string): string {
   return `${createdAt.slice(0, 10)}-${slug || "experiment"}`;
 }
 
-const isAddedLater = (key: string) => (VERSIONS_ADDED_LATER as readonly string[]).includes(key);
+const isAddedLater = (key: string) =>
+  (TURN_VERSIONS_ADDED_LATER as readonly string[]).includes(key);
 const recorded = (versions: RecordedVersions, key: string) =>
   (versions as unknown as Record<string, string | undefined>)[key];
 
 /**
  * The versions two runs differ in, named, e.g. ["classifyPrompt: a1b2 -> c3d4"].
- * A version added later (VERSIONS_ADDED_LATER) that one run did not record is
+ * A version added later (TURN_VERSIONS_ADDED_LATER) that one run did not record is
  * not a difference: see unknownVersions.
  */
 export function versionDifferences(a: RecordedVersions, b: RecordedVersions): string[] {
@@ -196,7 +198,7 @@ export function versionDifferences(a: RecordedVersions, b: RecordedVersions): st
  * do not make the runs incomparable.
  */
 export function unknownVersions(a: RecordedVersions, b: RecordedVersions): string[] {
-  return VERSIONS_ADDED_LATER.flatMap((key) => {
+  return TURN_VERSIONS_ADDED_LATER.flatMap((key) => {
     const before = recorded(a, key) === undefined;
     const after = recorded(b, key) === undefined;
     if (!before && !after) return [];

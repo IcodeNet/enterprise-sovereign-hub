@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 236,
-    "combinedSha256": "717206fde76a707c47b2aba5d88c2fe7053fba0ca7b56229ed83800959600cd1",
+    "count": 238,
+    "combinedSha256": "fd5482c126a3acc28380b43a08e923fb08e9bfb7c46ed353c6dbc24c80ebdf8f",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -222,7 +222,7 @@
       {
         "path": "apps/api/src/dev/experiments.ts",
         "kind": "code",
-        "sha256": "83f3c128e5e5ac63d7aa7dfb19d52ada66ea7ad800bf710d27bfcf0e66ceb0ee"
+        "sha256": "1cde4ae185ca0bde905b613c195057967913493a3c317a34d3096b6f631a8ef6"
       },
       {
         "path": "apps/api/src/dev/failure-kinds.ts",
@@ -435,6 +435,16 @@
         "sha256": "1e597f64e1750eeb48b3bce17de753a20a821f4c54ed7ec0e19ef56db08a02c7"
       },
       {
+        "path": "apps/api/src/policy/policy-studio-view.ts",
+        "kind": "code",
+        "sha256": "c925573ad5d47bc4e78c02d1f3f08e07f320e8507edd96c91e4f4e21a6550331"
+      },
+      {
+        "path": "apps/api/src/policy/rule-set-versions.ts",
+        "kind": "code",
+        "sha256": "014ca71da5291123082b140626286ab24f9fc3fa0828027ae25f495898c2eea4"
+      },
+      {
         "path": "apps/api/src/realtime/event-bus.ts",
         "kind": "code",
         "sha256": "bb4a9085934f67f762266cf4ea767a8797c3e354c0cdce03e01c2702e9a43919"
@@ -527,7 +537,7 @@
       {
         "path": "apps/api/src/routes/dev-policy.ts",
         "kind": "code",
-        "sha256": "b520397e4e64bce2775f09b0bd33b3ee233aed43664428182a201be7ef83fc4a"
+        "sha256": "56f1ba15fc361836b147dedede89cefc92424021adc6659a0781350737f07731"
       },
       {
         "path": "apps/api/src/routes/dev-questions.ts",
@@ -772,7 +782,7 @@
       {
         "path": "apps/api/src/trace/run-context.ts",
         "kind": "code",
-        "sha256": "0b4de565baba8c9300abfd26c5a6e44607c2c0d20a5bc98e89907e2cced471be"
+        "sha256": "d2192ab959afa7ee18dbd5a2af42b8961f30a73b11304ec5b03752c5a5dc5a32"
       },
       {
         "path": "apps/api/src/trace/service.ts",
@@ -797,7 +807,7 @@
       {
         "path": "apps/api/src/trace/versions.ts",
         "kind": "code",
-        "sha256": "79178ce71ea94a1c547f1acb213945817a718025b33540426fd4dbe2b752017a"
+        "sha256": "81241e9b8b92bac89659259ed5a5b868d55c923265d48ddef0f0dffc5b713375"
       },
       {
         "path": "apps/api/src/verify/answer-completeness.ts",

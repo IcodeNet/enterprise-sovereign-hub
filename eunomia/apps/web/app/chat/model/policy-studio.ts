@@ -69,6 +69,8 @@ export type PolicyStudioView = {
     fromEnvironment: boolean;
     developerRoutes: string[];
   };
+  /** A short fingerprint of each rule set's table (doc 14, section 5, item 2), by id. */
+  ruleSetFingerprints: Record<"R1" | "R2" | "R3" | "R5" | "R7" | "R8", string>;
 };
 
 /** The inventory these rule sets are numbered in; each section links to its part. */
@@ -84,6 +86,7 @@ export const RULE_SET_LINKS = {
   r7: `${POLICY_INVENTORY_URL}#r7-confirmation-cards`,
   r8: `${POLICY_INVENTORY_URL}#r8-platform-keys`,
   r9: `${POLICY_INVENTORY_URL}#r9-developer-tools`,
+  fingerprints: `${POLICY_INVENTORY_URL}#rule-set-fingerprints-14-december-2026`,
 } as const;
 
 /** What a customer's message is asking for, by intent id (the Intent type in the API). */
@@ -246,6 +249,36 @@ export function devToolsLine(tools: PolicyStudioView["r9DevTools"]): string {
         ? "EUNOMIA_DEV_TOOLS is not set, and NODE_ENV is production (off by default there)"
         : "EUNOMIA_DEV_TOOLS is not set, and NODE_ENV is not production (on by default)";
   return `${state}: ${why}. ${tools.developerRoutes.length} routes exist only while it is on.`;
+}
+
+/** What each fingerprinted rule set is, in the words its heading uses on this page. */
+const RULE_SET_TITLES: Record<keyof PolicyStudioView["ruleSetFingerprints"], string> = {
+  R1: "what each kind of question may do",
+  R2: "which question may run which tool",
+  R3: "who may do what",
+  R5: "what this domain offers",
+  R7: "confirmation cards' time limits",
+  R8: "partner systems' keys (their kinds and the limit a minute)",
+};
+
+/** What a fingerprint is, said once above the list of them. */
+export const FINGERPRINT_EXPLANATION =
+  "A fingerprint is a short code worked out from a rule set's table (the first 12 characters of " +
+  "its SHA-256 hash). The same rules always give the same code, and any change to a rule gives " +
+  "a new one, so it works as that rule set's version. Each answer's trace records these codes, " +
+  "so a past decision can be matched to the rules that made it.";
+
+/**
+ * One line per fingerprinted rule set: the rule set, e.g. "R1 (what each kind
+ * of question may do)", and its fingerprint, e.g. "d81ac5ff6503".
+ */
+export function fingerprintLines(
+  fingerprints: PolicyStudioView["ruleSetFingerprints"],
+): Array<{ ruleSet: string; fingerprint: string }> {
+  return (Object.keys(RULE_SET_TITLES) as Array<keyof typeof RULE_SET_TITLES>).map((id) => ({
+    ruleSet: `${id} (${RULE_SET_TITLES[id]})`,
+    fingerprint: fingerprints[id] ?? "not given by the server",
+  }));
 }
 
 /** The sentence shown when the rules could not be read; a 403 means the signed-in person is not a reviewer. */

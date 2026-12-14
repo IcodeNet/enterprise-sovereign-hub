@@ -52,6 +52,7 @@ test("a customer is refused 403, a reviewer gets today's rules, with every rule 
       "r7CardTimeLimits",
       "r8PlatformKeys",
       "r9DevTools",
+      "ruleSetFingerprints",
     ]);
     // R8 read from the server's own route table: every public route, with its scope.
     assert.deepEqual(
@@ -61,6 +62,12 @@ test("a customer is refused 403, a reviewer gets today's rules, with every rule 
     assert.ok(view.r8PlatformKeys.routes.every((row) => row.scope === "runtime"));
     assert.equal(view.r9DevTools.enabled, true);
     assert.ok(view.r9DevTools.developerRoutes.includes(POLICY_STUDIO_ROUTE));
+    // Each rule set's fingerprint (doc 14, item 2), made from the tables in this answer.
+    assert.deepEqual(Object.keys(view.ruleSetFingerprints), ["R1", "R2", "R3", "R5", "R7", "R8"]);
+    assert.deepEqual(
+      view.ruleSetFingerprints,
+      policyStudioView({ env: { EUNOMIA_INSTALLATION: "eunomia" } }).ruleSetFingerprints,
+    );
   });
 });
 
