@@ -19,3 +19,6 @@ test-results/
 apps/web/next-env.d.ts
 # The separate Next.js build folder the Playwright run uses.
 apps/web/.next-playwright-qa/
+# The SBOM CI writes (pnpm sbom ... --out eunomia-sbom.cdx.json); it changes on every
+# run, so it is kept as a run artefact on GitHub, never committed.
+eunomia-sbom.cdx.json
