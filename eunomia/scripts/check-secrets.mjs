@@ -15,7 +15,12 @@
  * What it does: lists every file git tracks in the repository
  * (`git ls-files`, the whole repository, not only eunomia/), runs secretlint
  * over them and fails on any finding that scripts/secret-scan-ignore.json
- * does not list. secretlint hides the found values in its report, and this
+ * does not list. secretlint leaves out some files by name (under a
+ * node_modules folder, or named .secretlintrc* or .secretlintignore*); the
+ * script passes each of those on standard input so it is scanned too, and
+ * stops if any tracked file is still not read. Binary files (pictures, fonts)
+ * are read but not scanned by secretlint; the script reports how many.
+ * secretlint hides the found values in its report, and this
  * script prints only the file, the line and the kind, never the text found.
  *
  * The ignore list (scripts/secret-scan-ignore.json) is a reviewed list of
@@ -44,6 +49,9 @@
  *                        scripts/secret-scan-ignore.json)
  *   --today <YYYY-MM-DD> the day used for review-by dates (default: today, UTC;
  *                        used by the test)
+ *   --secretlint <file>  another secretlint program to run (default: the one
+ *                        installed in eunomia/; used by the test to stand in
+ *                        a scanner that fails)
  *   Each option also takes the form --name=value.
  *
  * Exit codes:
@@ -65,7 +73,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -103,12 +111,18 @@ function scanUnavailable(message) {
 }
 
 // Arguments.
-const options = { root: undefined, "ignore-list": DEFAULT_IGNORE_LIST, today: undefined };
+const options = {
+  root: undefined,
+  "ignore-list": DEFAULT_IGNORE_LIST,
+  today: undefined,
+  secretlint: undefined,
+};
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
-  const match = /^--(root|ignore-list|today)(?:=(.*))?$/.exec(arg);
-  if (!match) usageError(`unknown argument: ${arg} (expected --root, --ignore-list, --today)`);
+  const match = /^--(root|ignore-list|today|secretlint)(?:=(.*))?$/.exec(arg);
+  if (!match)
+    usageError(`unknown argument: ${arg} (expected --root, --ignore-list, --today, --secretlint)`);
   const value = match[2] ?? args[++i];
   if (!value) usageError(`--${match[1]} needs a value`);
   options[match[1]] = value;
@@ -197,6 +211,12 @@ if (files.length === 0) scanUnavailable(`git lists no files to scan in ${root}`)
 
 // The scan.
 function secretlintBin() {
+  if (options.secretlint) {
+    if (!existsSync(options.secretlint)) {
+      scanUnavailable(`could not start secretlint: ${options.secretlint} does not exist`);
+    }
+    return options.secretlint;
+  }
   try {
     const require = createRequire(join(EUNOMIA, "package.json"));
     const pkgPath = require.resolve("secretlint/package.json");
@@ -209,27 +229,16 @@ function secretlintBin() {
 }
 
 const bin = secretlintBin();
-const findings = [];
-for (let start = 0; start < files.length; start += FILES_PER_BATCH) {
-  const batch = files.slice(start, start + FILES_PER_BATCH);
-  // --no-glob: names such as app/[id]/page.tsx are file names, not patterns.
-  // --no-gitignore: every tracked file is scanned, even one a .gitignore
-  // rule matches. Found values stay masked (secretlint's default).
-  const run = spawnSync(
-    process.execPath,
-    [
-      bin,
-      "--format",
-      "json",
-      "--no-color",
-      "--no-glob",
-      "--no-gitignore",
-      "--secretlintrc",
-      CONFIG,
-      ...batch,
-    ],
-    { cwd: root, encoding: "utf8", maxBuffer: MAX_REPORT_BYTES },
-  );
+const BASE_ARGS = ["--format", "json", "--no-color", "--secretlintrc", CONFIG];
+
+/** Runs secretlint once and returns its report: one result per file it read. */
+function runSecretlint(extraArgs, input) {
+  const run = spawnSync(process.execPath, [bin, ...BASE_ARGS, ...extraArgs], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: MAX_REPORT_BYTES,
+    input,
+  });
   if (run.error) scanUnavailable(`could not start secretlint (${run.error.message})`);
   // secretlint exits 0 when it finds nothing and 1 when it finds something;
   // anything else is its own failure.
@@ -243,26 +252,57 @@ for (let start = 0; start < files.length; start += FILES_PER_BATCH) {
     scanUnavailable(`secretlint's report is not JSON (exit ${run.status}): ${run.stderr.trim()}`);
   }
   if (!Array.isArray(report)) scanUnavailable("secretlint's report is not a list of files");
-  for (const result of report) {
-    for (const message of result?.messages ?? []) {
-      const line = message?.loc?.start?.line;
-      if (!Number.isInteger(line) || typeof message.messageId !== "string") {
-        scanUnavailable(`a finding in ${result?.filePath} has no line or kind`);
-      }
-      findings.push({
-        file: relative(root, result.filePath).split(sep).join("/"),
-        line,
-        kind: message.messageId,
-        rule: message.ruleId ?? "",
-      });
-    }
-  }
   // A secretlint run that finds something must report it; exit 1 with an
   // empty report would mean the report was lost.
   if (run.status === 1 && !report.some((r) => (r?.messages ?? []).length)) {
     scanUnavailable("secretlint exited 1 but reported no finding");
   }
+  return report;
 }
+
+const findings = [];
+/** Repository paths of the files secretlint reported on, as text or binary. */
+const reported = new Map();
+function collect(report) {
+  for (const result of report) {
+    if (typeof result?.filePath !== "string") scanUnavailable("a report entry has no file path");
+    const file = relative(root, resolve(root, result.filePath)).split(sep).join("/");
+    reported.set(file, result.sourceContentType === "binary" ? "binary" : "text");
+    for (const message of result.messages ?? []) {
+      const line = message?.loc?.start?.line;
+      if (!Number.isInteger(line) || typeof message.messageId !== "string") {
+        scanUnavailable(`a finding in ${file} has no line or kind`);
+      }
+      findings.push({ file, line, kind: message.messageId, rule: message.ruleId ?? "" });
+    }
+  }
+}
+
+for (let start = 0; start < files.length; start += FILES_PER_BATCH) {
+  const batch = files.slice(start, start + FILES_PER_BATCH);
+  // --no-glob: names such as app/[id]/page.tsx are file names, not patterns.
+  // --no-gitignore: a tracked file is scanned even when a .gitignore rule
+  // matches it. Found values stay masked (secretlint's default).
+  collect(runSecretlint(["--no-glob", "--no-gitignore", ...batch]));
+}
+
+// secretlint quietly leaves out some files it is given: anything under a
+// node_modules folder, and files named .secretlintrc* or .secretlintignore*
+// (its own config, so also eunomia/.secretlintrc.json). Each such tracked
+// file is scanned again by passing its text on standard input under its own
+// name, which secretlint does not leave out. A file still missing after that
+// stops the check (exit 3): every tracked file must be read.
+const skipped = files.filter((file) => !reported.has(file));
+for (const file of skipped) {
+  collect(runSecretlint(["--stdinFileName", file], readFileSync(join(root, file))));
+}
+const stillMissing = files.filter((file) => !reported.has(file));
+if (stillMissing.length) {
+  scanUnavailable(
+    `secretlint did not read ${stillMissing.length} tracked files, even on standard input: ${stillMissing.slice(0, 5).join(", ")}`,
+  );
+}
+const binaryCount = [...reported.values()].filter((type) => type === "binary").length;
 
 const ignoredKeys = new Map(ignoreList.map((entry, index) => [placeKey(entry), index]));
 const used = new Set();
@@ -318,6 +358,6 @@ if (problems.length) {
 }
 
 console.log(
-  `secret scan ok: ${files.length} tracked files scanned, ${findings.length} findings, all on the ignore list (${ignoreList.length} entries, all in date and used).`,
+  `secret scan ok: ${files.length} tracked files read (${files.length - binaryCount} as text and scanned, ${binaryCount} binary, which secretlint does not scan; ${skipped.length} passed on standard input because secretlint leaves them out by name), ${findings.length} findings, all on the ignore list (${ignoreList.length} entries, all in date and used).`,
 );
 process.exit(0);

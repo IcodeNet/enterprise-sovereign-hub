@@ -556,7 +556,9 @@ calibration workflow depth, and direct deploy rollback actuation are not present
   `eunomia-sbom-cyclonedx`. See
   `docs/industrialisation/18-e10-deployment-inventory.md`, section 4.1.
 - `node scripts/check-secrets.mjs` — the secret scan (E10): searches every
-  file git tracks in the repository for text that looks like a password, key
+  text file git tracks in the repository (files secretlint leaves out by name,
+  such as anything under `node_modules` or its own `.secretlintrc.json`, are
+  passed to it on standard input; binary files are counted, not scanned) for text that looks like a password, key
   or token committed by mistake, using secretlint (pinned in the lockfile)
   with its recommended rules (`.secretlintrc.json`). It fails on any finding
   that `scripts/secret-scan-ignore.json` does not list. That ignore list holds
@@ -565,7 +567,8 @@ calibration workflow depth, and direct deploy rollback actuation are not present
   date (YYYY-MM-DD, at most 180 days ahead); an entry that no longer matches a
   finding (the line moved or the value is gone) or is past its date fails too,
   and so does a `.secretlintignore` file. It prints where a finding is, never
-  the value. The pull-request checks run it as "Secret scan"; its own test
+  the value. The workflow `.github/workflows/secret-scan.yml` runs it as "Secret scan" on
+  every pull request, whatever folder it touches; its own test
   (`scripts/check-secrets.test.mjs`) runs in `pnpm test`. Exit codes: 0 clean,
   1 a rule broken, 2 a usage error or malformed ignore list, 3 the scan could
   not be run. Git history is not scanned by it. See
