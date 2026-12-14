@@ -233,6 +233,7 @@ See:
   calibration, review queues, promotion gates).
 - `docs/evals-operator-playbook.md` for operator actions when eval gates fail,
   freeze, or recommend rollback.
+- `docs/runbooks/rollback.md` for putting the previous release back: how a release is identified, the database rule, and the checks afterwards.
 - `docs/governance-inventory.md` for model/tool controls, validation evidence, and accountability mapping (including who can override or block risky actions).
 
 ## Explainability and challenge channel
