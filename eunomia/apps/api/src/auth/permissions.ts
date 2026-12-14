@@ -99,8 +99,18 @@ const roleChecks = new WeakSet<object>();
  * lets the start-up guard (guardRouteRoles, auth/role-routes.ts) see that the
  * route has one. Only functions made here carry the mark; a wrapped copy
  * does not, and the guard then refuses the route, the safe way to fail.
+ *
+ * Routes are declared while the server starts, so an action ACTION_ROLES does
+ * not list (passed by a cast or plain JavaScript) stops the start here with a
+ * plain message, instead of starting a route that answers 403 to everyone
+ * with nothing in the log but "request completed 403" (issue #93).
  */
 export function roleCheck(action: RoleLimitedAction): preHandlerAsyncHookHandler {
+  if (ruleFor(action) === undefined) {
+    throw new Error(
+      `roleCheck(${JSON.stringify(action)}) names an action no role rule covers: add it to ACTION_ROLES in apps/api/src/auth/permissions.ts with its role and refusal, or name an action listed there`,
+    );
+  }
   const check: preHandlerAsyncHookHandler = async (request, reply) => {
     allowedOrRefused(request, reply, action);
   };

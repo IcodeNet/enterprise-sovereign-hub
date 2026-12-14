@@ -1,6 +1,6 @@
 import type { FastifyInstance, RouteOptions } from "fastify";
 import { isRoleCheck } from "./permissions.js";
-import { isPersonSignInCheck } from "./sign-in-check.js";
+import { isPersonSignInCheck, isPlatformKeyCheck } from "./sign-in-check.js";
 
 /**
  * Who may use a route once signed in (E04, policy engine, issue #5, gap G2 in
@@ -123,19 +123,17 @@ function stepsOf(preHandler: RouteOptions["preHandler"]): unknown[] {
   return Array.isArray(preHandler) ? preHandler : [preHandler];
 }
 
-/**
- * Fastify's own OPTIONS route on "*" (browsers' CORS checks) has no sign-in
- * check, so it never reaches the role rule. A HEAD route beside a GET carries
- * the GET's options, role check included; when the GET is listed as open to
- * any signed-in person, so is its HEAD.
- */
-function listedAsAnySignedIn(
-  method: string,
-  url: string,
-  table: Readonly<Record<string, AnySignedInRoute>>,
-): boolean {
-  if (Object.hasOwn(table, `${method} ${url}`)) return true;
-  return method === "HEAD" && Object.hasOwn(table, `GET ${url}`);
+/** Where the public API for partner systems lives (routes/public-api.ts). */
+export const PUBLIC_API_PREFIX = "/public/v1";
+
+/** True for a path of the public API: /public/v1 itself or a path under it. */
+function isPublicApiPath(url: string): boolean {
+  return url === PUBLIC_API_PREFIX || url.startsWith(`${PUBLIC_API_PREFIX}/`);
+}
+
+/** True when the route declares a constraint (a host, a version, ...) on top of its path. */
+function hasConstraints(constraints: RouteOptions["constraints"]): boolean {
+  return constraints !== undefined && constraints !== null && Object.keys(constraints).length > 0;
 }
 
 /**
@@ -145,11 +143,22 @@ function listedAsAnySignedIn(
  * route, including routes that plugins register later.
  *
  * A route counts as one a person signs in to when one of its preHandlers is a
- * person's sign-in check (the bearer-token check; platform-key routes are
- * for other systems and have no role). It then needs one of:
+ * person's sign-in check (the bearer-token check). It then needs one of:
  * - a role check (roleCheck in permissions.ts) after the sign-in check, or
  * - an entry in ANY_SIGNED_IN_ROUTES with the reason any signed-in person
  *   may use it, and no role check (a route cannot be both).
+ *
+ * Since issue #93 the guard also refuses:
+ * - a platform-key check (markPlatformKeyCheck) on a path outside
+ *   /public/v1: platform keys are for the public API only, so the mark is
+ *   no way round the role rule;
+ * - a listed route that declares a constraint (`constraints`, such as a
+ *   host): the table names a method and a path only, so it cannot say which
+ *   host it meant. Give such a route a role check instead;
+ * - a HEAD route written by hand on a listed GET path. Only the HEAD route
+ *   Fastify adds itself beside a GET (registered straight after it, with the
+ *   same handler and the same preHandler list) shares the GET's entry; a HEAD
+ *   written by hand needs its own "HEAD <path>" entry or a role check.
  *
  * This only decides whether the server starts. It changes no answer a
  * running route gives.
@@ -158,15 +167,38 @@ export function guardRouteRoles(
   app: FastifyInstance,
   table: Readonly<Record<string, AnySignedInRoute>> = ANY_SIGNED_IN_ROUTES,
 ): void {
+  // The GET route seen last, so the HEAD route Fastify adds beside it (it is
+  // registered at once and carries the GET's very own handler and preHandler
+  // list) can be told apart from a HEAD route written by hand.
+  let previousGet: { url: string; handler: unknown; preHandler: unknown } | undefined;
   app.addHook("onRoute", (route) => {
+    const methods = Array.isArray(route.method) ? route.method : [route.method];
+    const automaticHead =
+      methods.length === 1 &&
+      methods[0] === "HEAD" &&
+      previousGet !== undefined &&
+      previousGet.url === route.url &&
+      previousGet.handler === route.handler &&
+      previousGet.preHandler === route.preHandler;
+    previousGet =
+      methods.includes("GET") && !methods.includes("HEAD")
+        ? { url: route.url, handler: route.handler, preHandler: route.preHandler }
+        : undefined;
+
     const steps = stepsOf(route.preHandler);
+    if (steps.some(isPlatformKeyCheck) && !isPublicApiPath(route.url)) {
+      throw new Error(
+        `${methods.join(",")} ${route.url} uses a platform-key check outside ${PUBLIC_API_PREFIX}: platform keys are for the public API only, so sign a person in with authenticateRequest (and add a role decision), or move the route under ${PUBLIC_API_PREFIX}`,
+      );
+    }
     const signIn = steps.findIndex(isPersonSignInCheck);
     if (signIn === -1) return;
     const role = steps.findIndex(isRoleCheck);
-    const methods = Array.isArray(route.method) ? route.method : [route.method];
     for (const method of methods) {
       const key = `${method} ${route.url}`;
-      const listed = listedAsAnySignedIn(method, route.url, table);
+      const listed =
+        Object.hasOwn(table, key) ||
+        (automaticHead && method === "HEAD" && Object.hasOwn(table, `GET ${route.url}`));
       if (role !== -1 && role < signIn) {
         throw new Error(
           `${key} checks the role before the sign-in check: put roleCheck after authenticateRequest in its preHandler list`,
@@ -175,6 +207,11 @@ export function guardRouteRoles(
       if (role !== -1 && listed) {
         throw new Error(
           `${key} has a role check but is also listed in ANY_SIGNED_IN_ROUTES (apps/api/src/auth/role-routes.ts): remove one, so the two cannot disagree`,
+        );
+      }
+      if (role === -1 && listed && hasConstraints(route.constraints)) {
+        throw new Error(
+          `${key} is listed in ANY_SIGNED_IN_ROUTES but also declares a constraint (${Object.keys(route.constraints ?? {}).join(", ")}); the list names a method and a path only, so give this route a role check instead`,
         );
       }
       if (role !== -1 || listed) continue;

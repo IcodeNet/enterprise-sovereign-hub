@@ -259,6 +259,36 @@ test("with developer tools off, the developer-tool routes answer 404 to a signed
   );
 });
 
+test("with developer tools off, the traces and realtime-stream routes answer 404 to a signed-in person (issue #93)", async () => {
+  /**
+   * ANY_SIGNED_IN_ROUTES lists these two as "signed-in", but server.ts
+   * registers them only while developer tools are on (they feed the
+   * observability pane). Their customer and reviewer both get 404 here, and
+   * the route table holds neither, so a change that serves them in
+   * production fails this test.
+   */
+  const devOnly = ["GET /v1/traces/:traceId", "GET /v1/realtime/stream"];
+  for (const route of devOnly) assert.equal(ROLE_MATRIX[route], "signed-in", route);
+  await withRouteTableApp(
+    async (app, routes) => {
+      const problems: string[] = [];
+      for (const route of devOnly) {
+        if (routes.includes(route)) problems.push(`${route} is served`);
+        for (const token of [CUSTOMER_TOKEN, REVIEWER_TOKEN]) {
+          const status = await statusOf(app, route, token);
+          if (status !== 404) problems.push(`${route} answered ${token} ${status}, not 404`);
+        }
+      }
+      assert.deepEqual(problems, []);
+    },
+    { devTools: false },
+  );
+  // With developer tools on they are served (signed-in routes let both roles in, tested above).
+  await withRouteTableApp(async (_app, routes) => {
+    for (const route of devOnly) assert.ok(routes.includes(route), `${route} is not served`);
+  });
+});
+
 test("with developer tools off, the Policy Studio route answers 404 to a customer and a reviewer alike", async () => {
   /**
    * It is a reviewer-only route, so it is not among the "developer tool" rows
