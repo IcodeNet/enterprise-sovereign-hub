@@ -32,19 +32,34 @@ function advisory(id, ghsa, moduleName, severity) {
   };
 }
 
-/** Runs the script on a report (list of advisories) and an allowlist. */
-function check(advisories, accepted = []) {
+/**
+ * A report as pnpm writes it: the advisories, and counts by severity that
+ * match them (pnpm counts every advisory it found). `extraCounts` adds to the
+ * counts, as pnpm's own ignore list does when it hides an advisory.
+ */
+function reportOf(advisories, extraCounts = {}) {
+  const vulnerabilities = { info: 0, low: 0, moderate: 0, high: 0, critical: 0 };
+  for (const a of advisories) {
+    if (a.severity in vulnerabilities) vulnerabilities[a.severity] += 1;
+  }
+  for (const [severity, extra] of Object.entries(extraCounts)) vulnerabilities[severity] += extra;
+  return JSON.stringify({
+    advisories: Object.fromEntries(advisories.map((a) => [String(a.id), a])),
+    metadata: { vulnerabilities },
+  });
+}
+
+/**
+ * Runs the script on a report and an allowlist. `report` is a list of
+ * advisories or the report's exact text; `allowlistText` replaces the
+ * allowlist file's text when given.
+ */
+function check(advisories, accepted = [], { reportText, allowlistText } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "audit-"));
   const report = join(dir, "report.json");
   const allowlist = join(dir, "allowlist.json");
-  writeFileSync(
-    report,
-    JSON.stringify({
-      advisories: Object.fromEntries(advisories.map((a) => [String(a.id), a])),
-      metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 } },
-    }),
-  );
-  writeFileSync(allowlist, JSON.stringify({ accepted }));
+  writeFileSync(report, reportText ?? reportOf(advisories));
+  writeFileSync(allowlist, allowlistText ?? JSON.stringify({ accepted }));
   const run = spawnSync(
     process.execPath,
     [SCRIPT, "--input", report, "--allowlist", allowlist, "--today", TODAY],
@@ -100,6 +115,18 @@ test("an entry for the right advisory but another package does not cover it", ()
   assert.match(run.stderr, /no longer needed.*other-pkg/);
 });
 
+test("an entry for the right package but another advisory does not cover it", () => {
+  const run = check([HIGH], [{ ...entryFor(HIGH), advisory: "GHSA-zzzz-zzzz-zzzz" }]);
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /HIGH finding not on the allowlist: GHSA-AAAA-BBBB-CCCC in left-pad/);
+  assert.match(run.stderr, /no longer needed .*GHSA-zzzz-zzzz-zzzz in left-pad/);
+});
+
+test("an advisory id matches whatever its case", () => {
+  const run = check([HIGH], [{ ...entryFor(HIGH), advisory: "ghsa-AAAA-bbbb-CCCC" }]);
+  assert.equal(run.status, 0, run.stderr);
+});
+
 test("an expired entry fails even though its finding still exists", () => {
   const run = check([HIGH], [entryFor(HIGH, "2026-12-13")]);
   assert.equal(run.status, 1);
@@ -128,6 +155,87 @@ test("an entry for a finding that is only moderate is unused and fails", () => {
   const run = check([moderate], [entryFor(moderate)]);
   assert.equal(run.status, 1);
   assert.match(run.stderr, /no longer needed/);
+});
+
+test("an entry whose review-by date is more than 90 days ahead fails", () => {
+  // 14 December 2026 + 90 days = 14 March 2027, the latest date allowed.
+  assert.equal(check([HIGH], [entryFor(HIGH, "2027-03-14")]).status, 0);
+  const run = check([HIGH], [entryFor(HIGH, "2027-03-15")]);
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /more than 90 days ahead \(latest allowed: 2027-03-14\)/);
+});
+
+test("a high advisory hidden by pnpm's own ignore list fails", () => {
+  // pnpm counts it in metadata.vulnerabilities but leaves it out of the list.
+  const run = check([], [], { reportText: reportOf([], { high: 1 }) });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /pnpm counted 1 high advisories but listed 0/);
+  assert.match(run.stderr, /auditConfig\.ignoreGhsas/);
+});
+
+test("a hidden moderate advisory does not fail", () => {
+  const run = check([], [], { reportText: reportOf([], { moderate: 2 }) });
+  assert.equal(run.status, 0, run.stderr);
+});
+
+test("an advisory with an unknown severity fails with exit 3", () => {
+  const odd = { ...HIGH, severity: "HIGH" };
+  const run = check([], [], {
+    reportText: JSON.stringify({
+      advisories: { 1: odd },
+      metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 } },
+    }),
+  });
+  assert.equal(run.status, 3);
+  assert.match(run.stderr, /missing or unknown severity: "HIGH"/);
+});
+
+test("an advisory with no severity fails with exit 3", () => {
+  const { severity: _severity, ...noSeverity } = HIGH;
+  const run = check([], [], {
+    reportText: JSON.stringify({
+      advisories: { 1: noSeverity },
+      metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 } },
+    }),
+  });
+  assert.equal(run.status, 3);
+  assert.match(run.stderr, /missing or unknown severity/);
+});
+
+test("a report that is not JSON fails with exit 3", () => {
+  const run = check([], [], { reportText: "<html>Service Unavailable</html>" });
+  assert.equal(run.status, 3);
+  assert.match(run.stderr, /the report is not JSON/);
+});
+
+test("a report without severity counts fails with exit 3", () => {
+  const run = check([], [], { reportText: JSON.stringify({ advisories: {} }) });
+  assert.equal(run.status, 3);
+  assert.match(run.stderr, /no "metadata\.vulnerabilities" counts/);
+});
+
+test("an allowlist that is not valid JSON is a usage error", () => {
+  const run = check([], [], { allowlistText: "{ accepted: [" });
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /allowlist is not valid JSON/);
+});
+
+test("an allowlist entry with an unknown field is a usage error", () => {
+  const run = check([HIGH], [{ ...entryFor(HIGH), owner: "someone" }]);
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /unknown fields: owner/);
+});
+
+test("a repeated allowlist entry is a usage error", () => {
+  const run = check([HIGH], [entryFor(HIGH), entryFor(HIGH)]);
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /allowlist entry 2 repeats GHSA-aaaa-bbbb-cccc for left-pad/);
+});
+
+test("an advisory that is not a GHSA id is a usage error", () => {
+  const run = check([HIGH], [{ ...entryFor(HIGH), advisory: "CVE-2026-0001" }]);
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /"advisory" must be a GHSA id/);
 });
 
 test("an entry missing its reason is a usage error", () => {

@@ -25,7 +25,13 @@
  *   reviewBy  a date, YYYY-MM-DD: the entry is honoured up to and including
  *             that day (UTC) and fails the check from the next day
  * An entry also fails the check when nothing in today's audit matches it
- * (unused), so the list can only hold findings that still exist.
+ * (unused), so the list can only hold findings that still exist, and when its
+ * review-by date is more than MAX_REVIEW_DAYS (90) days after the run date.
+ *
+ * pnpm has an ignore list of its own (auditConfig.ignoreGhsas in
+ * pnpm-workspace.yaml) that drops advisories with no reason or date. The
+ * check fails if anything was dropped that way (see "Hidden advisories"
+ * below), so the allowlist here is the only way to accept a finding.
  *
  * Usage (from eunomia/):
  *   node scripts/check-audit.mjs                   run pnpm audit and check it
@@ -40,11 +46,13 @@
  * Exit codes:
  *   0  no unaccepted high or critical finding, and every allowlist entry is
  *      in date and used
- *   1  a rule broken: an unaccepted finding, an expired entry or an unused one
+ *   1  a rule broken: an unaccepted finding, an expired, unused or too-far
+ *      entry, or high or critical advisories hidden by pnpm's ignore list
  *   2  a usage error: an unknown argument, a missing value, or an allowlist
  *      file that is missing or malformed
  *   3  the audit could not be run or read, e.g. the registry's audit service
- *      is down. This fails the check on purpose instead of passing quietly:
+ *      is down, the report is not JSON, or an advisory has a missing or
+ *      unknown severity. This fails the check on purpose instead of passing quietly:
  *      a pass must mean "audited and clean", never "not audited". Re-run the
  *      job later; if the service stays down, say so in the pull request.
  *
@@ -62,6 +70,15 @@ const DOC = "docs/industrialisation/18-e10-deployment-inventory.md";
 
 /** Severities that fail the check, as pnpm names them. */
 const FAILING_SEVERITIES = new Set(["high", "critical"]);
+/** Every severity pnpm writes, exactly as it writes them (lower case). */
+const KNOWN_SEVERITIES = new Set(["info", "low", "moderate", "high", "critical"]);
+/**
+ * The furthest ahead a review-by date may be, in days after the run date.
+ * Ninety days (about one quarter) keeps each accepted finding in front of a
+ * reviewer a few times a year: long enough for a parent package to ship its
+ * fix, short enough that an "accept for now" cannot quietly become forever.
+ */
+const MAX_REVIEW_DAYS = 90;
 const ENTRY_FIELDS = ["advisory", "package", "reason", "reviewBy"];
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -173,6 +190,19 @@ function readReport() {
   if (!report || typeof report.advisories !== "object" || report.advisories === null) {
     auditUnavailable('the report has no "advisories" object');
   }
+  const counts = report.metadata?.vulnerabilities;
+  if (!counts || [...FAILING_SEVERITIES].some((s) => !Number.isInteger(counts[s]))) {
+    auditUnavailable('the report has no "metadata.vulnerabilities" counts for high and critical');
+  }
+  // A severity this script does not know would otherwise be skipped as "not
+  // high", so an odd report could pass. Refuse to read it instead.
+  for (const [key, advisory] of Object.entries(report.advisories)) {
+    if (!KNOWN_SEVERITIES.has(advisory?.severity)) {
+      auditUnavailable(
+        `advisory ${advisory?.github_advisory_id || key} has a missing or unknown severity: ${JSON.stringify(advisory?.severity)} (expected one of ${[...KNOWN_SEVERITIES].join(", ")})`,
+      );
+    }
+  }
   return report;
 }
 
@@ -204,12 +234,42 @@ for (const finding of findings) {
   else used.add(index);
 }
 const expired = allowlist.filter((entry) => entry.reviewBy < today);
+const latestReviewBy = new Date(Date.parse(`${today}T00:00:00Z`) + MAX_REVIEW_DAYS * 86_400_000)
+  .toISOString()
+  .slice(0, 10);
+const tooFar = allowlist.filter((entry) => entry.reviewBy > latestReviewBy);
+
+// Hidden advisories. pnpm counts every advisory in metadata.vulnerabilities
+// before it applies its own ignore list (auditConfig.ignoreGhsas), and
+// --audit-level high drops only low and moderate ones from the list. So the
+// high and critical counts must equal the high and critical advisories listed.
+// This was chosen over refusing any auditConfig.ignoreGhsas setting because
+// it checks what pnpm actually did, wherever the setting came from (the
+// workspace file, a user or global config), with no YAML parsing here, and
+// it fails only when an ignore entry really hid a high or critical finding.
+const listed = { high: 0, critical: 0 };
+for (const advisory of Object.values(report.advisories)) {
+  if (advisory.severity in listed) listed[advisory.severity] += 1;
+}
+const hidden = [...FAILING_SEVERITIES].filter(
+  (severity) => report.metadata.vulnerabilities[severity] !== listed[severity],
+);
 const unused = allowlist.filter((_, index) => !used.has(index));
 
 const problems = [];
 for (const finding of unaccepted) {
   problems.push(
     `${finding.severity.toUpperCase()} finding not on the allowlist: ${finding.ids.join(", ") || "(no GHSA id)"} in ${finding.package}: ${finding.title} ${finding.url}`.trim(),
+  );
+}
+for (const severity of hidden) {
+  problems.push(
+    `pnpm counted ${report.metadata.vulnerabilities[severity]} ${severity} advisories but listed ${listed[severity]}: some were hidden, most likely by auditConfig.ignoreGhsas (pnpm's own ignore list, in pnpm-workspace.yaml). Remove them there and accept them in scripts/audit-allowlist.json instead, with a reason and a review-by date.`,
+  );
+}
+for (const entry of tooFar) {
+  problems.push(
+    `allowlist entry's review-by date (${entry.reviewBy}) is more than ${MAX_REVIEW_DAYS} days ahead (latest allowed: ${latestReviewBy}): ${entry.advisory} in ${entry.package}. Set an earlier date.`,
   );
 }
 for (const entry of expired) {

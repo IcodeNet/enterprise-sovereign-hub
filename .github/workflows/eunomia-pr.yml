@@ -103,8 +103,9 @@ jobs:
       # registry's audit service, and fails on any high or critical finding
       # that scripts/audit-allowlist.json does not accept. Each accepted entry
       # names the advisory, the package, the reason and a review-by date; an
-      # entry past its date, or one that no finding matches, fails the step too,
-      # so the list stays short and reviewed. Low and moderate findings never
+      # entry past its date, more than 90 days ahead, or one that no finding
+      # matches fails the step too, so the list stays short and reviewed; so do
+      # high or critical advisories hidden by pnpm's own ignore list. Low and moderate findings never
       # fail it. If the registry's audit service is down, the step fails
       # (exit 3) with a message saying so, instead of passing: a green step
       # must mean "audited and clean", never "not audited". Re-run the job.
@@ -167,7 +168,7 @@ jobs:
 
       # SBOM (E10, docs/industrialisation/18-e10-deployment-inventory.md).
       # An SBOM (software bill of materials) is the full list of every package,
-      # with its version and licence, that the apps ship, so anyone can check
+      # with its version (and licence, where one is recorded), that the apps ship, so anyone can check
       # later whether a newly announced weakness affects this build. pnpm
       # writes it itself (no extra tool) in CycloneDX, a standard SBOM format
       # that scanners read. Runtime packages only (--prod). The file changes on
