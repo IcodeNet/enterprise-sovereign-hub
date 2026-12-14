@@ -71,6 +71,33 @@ RUN mkdir -p apps/api/data \
 WORKDIR /app/apps/api
 EXPOSE 8787
 
+# The release stamp: which commit this image was built from. A build argument
+# (ARG) is a value handed to `docker build` with `--build-arg NAME=value`; it
+# exists only while the image is built, so ENV copies it into the image's
+# settings, where the running API reads it. src/trace/versions.ts writes
+# EUNOMIA_RELEASE on every turn's trace as `release`, so any trace names the
+# commit that answered it. CI passes the full git commit id; a build without
+# the argument (a plain `docker build`) gets "dev", the same value the API
+# uses when the setting is unset. docker-compose.yml passes the shell's
+# EUNOMIA_RELEASE, or "dev". Whoever runs the image can still override it with
+# an ordinary environment variable. Declared this late on purpose: Docker
+# rebuilds every step after the first one that uses a build argument whose
+# value changed, so the install and copies above stay cached between commits.
+ARG EUNOMIA_RELEASE=dev
+# When the image was built, as an RFC 3339 time (for example
+# 2026-12-14T09:30:00Z); CI passes it, a local build leaves it empty.
+ARG EUNOMIA_CREATED=""
+ENV EUNOMIA_RELEASE=${EUNOMIA_RELEASE}
+
+# OCI image labels: name=value notes stored in the image itself, under names
+# from the Open Container Initiative's shared standard, so registries and
+# scanners can read them (`docker image inspect` shows them). revision: the
+# commit (the same value as EUNOMIA_RELEASE); source: where the code lives;
+# created: when the image was built. Labels change nothing at run time.
+LABEL org.opencontainers.image.revision="${EUNOMIA_RELEASE}" \
+  org.opencontainers.image.source="https://github.com/IcodeNet/enterprise-sovereign-hub" \
+  org.opencontainers.image.created="${EUNOMIA_CREATED}"
+
 # Production by default. This turns on the start-up checks that refuse unsafe
 # settings (no database, the published demo sign-in tokens, and others:
 # docs/industrialisation/18-e10-deployment-inventory.md, section 1.3) and turns

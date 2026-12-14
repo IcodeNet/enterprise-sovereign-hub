@@ -160,11 +160,43 @@ jobs:
       - name: Test .NET end-to-end solution
         run: dotnet test e2e/Eunomia.E2E.sln --configuration Release --no-build
 
+      # Each image gets two tags: `ci`, and the full git commit id this run
+      # built (github.sha: on a pull request, the test merge of the branch into
+      # its base that GitHub checks out; on a push, the pushed commit). The
+      # commit also goes in as the build argument EUNOMIA_RELEASE (a value
+      # handed to the build), which the API image keeps as a setting and
+      # writes on every trace, and as the OCI labels (standard name=value
+      # notes in the image) with the build time. Nothing is pushed.
+      # docs/industrialisation/18-e10-deployment-inventory.md, section 4, item 4.
       - name: Build API image
-        run: docker build -f apps/api/Dockerfile -t eunomia-api:ci .
+        env:
+          COMMIT: ${{ github.sha }}
+        run: >-
+          docker build -f apps/api/Dockerfile
+          --build-arg "EUNOMIA_RELEASE=$COMMIT"
+          --build-arg "EUNOMIA_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          -t eunomia-api:ci -t "eunomia-api:$COMMIT" .
 
       - name: Build web image
-        run: docker build -f apps/web/Dockerfile -t eunomia-web:ci .
+        env:
+          COMMIT: ${{ github.sha }}
+        run: >-
+          docker build -f apps/web/Dockerfile
+          --build-arg "EUNOMIA_RELEASE=$COMMIT"
+          --build-arg "EUNOMIA_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          -t eunomia-web:ci -t "eunomia-web:$COMMIT" .
+
+      # The API image's own code reads the stamp: runs the image's
+      # src/trace/versions.ts (what every trace records) and fails unless
+      # its `release` is this commit. Also prints both images' labels.
+      - name: Check the image release stamp
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          docker image inspect --format '{{json .Config.Labels}}' "eunomia-api:$COMMIT" "eunomia-web:$COMMIT"
+          docker run --rm --entrypoint node "eunomia-api:$COMMIT" --import tsx --input-type=module -e \
+            "const { turnVersions } = await import('./src/trace/versions.ts'); const release = turnVersions().release; console.log('release', release); process.exit(release === process.argv[1] ? 0 : 1)" \
+            "$COMMIT"
 
       # SBOM (E10, docs/industrialisation/18-e10-deployment-inventory.md).
       # An SBOM (software bill of materials) is the full list of every package,
