@@ -81,18 +81,21 @@ test("domain rules today: the goals switch and the platform data reads each pack
   assert.deepEqual(councils.dataReads?.reads, ["listRecentCollections"]);
 });
 
-test("domain rules today: a pack's intent list is not checked against the policy (gap G4)", () => {
+test("domain rules: every pack lists only intents the policy knows (gap G4, closed)", () => {
   /**
-   * TODAY'S BEHAVIOUR, FLAGGED (gap G4 in the inventory doc): the savings pack
-   * lists "goal", which is not an intent the classifier returns or the policy
-   * has a rule for. Nothing checks a pack's list when it loads. It is harmless
-   * today (savings goals are answered before the policy step), and the policy
-   * would refuse it anyway, as this shows.
+   * Gap G4 in the inventory doc, now closed: the savings pack used to list
+   * "goal", which no classifier returns and no policy rule covers; nothing
+   * checked a pack's list when it loaded. "goal" was dead (savings goal
+   * commands are answered by the goals feature before any domain or policy
+   * step, and features.goals is their switch) and has been removed. A pack's
+   * intents are now checked as it loads (pack-shape.ts), so an unknown one
+   * stops the server from starting; pack-shape.test.ts covers each error.
    */
-  const savings = domainPack("savings");
-  const unknownToPolicy = savings.intents.filter((intent) => !ALL_INTENTS.includes(intent));
-  assert.deepEqual(unknownToPolicy, ["goal"]);
-  assert.equal(evaluateIntentPolicy("goal" as Intent).allowed, false);
+  for (const domain of ["savings", "councils"] as const) {
+    const pack = domainPack(domain);
+    const unknownToPolicy = pack.intents.filter((intent) => !ALL_INTENTS.includes(intent));
+    assert.deepEqual(unknownToPolicy, [], domain);
+  }
 });
 
 test("deny by default: every intent a domain sends elsewhere ends allowed only as faq, or denied", () => {

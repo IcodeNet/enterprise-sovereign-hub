@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 234,
-    "combinedSha256": "093f66346431e6f50f809cc4fd521f39d512b9c8a2426eceb05e19285db10fd6",
+    "count": 235,
+    "combinedSha256": "0e8a69d4d1344f969cf10ef7ba6770129267932f2c174cd519cda74de64b2425",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -237,7 +237,7 @@
       {
         "path": "apps/api/src/dev/question-library.ts",
         "kind": "code",
-        "sha256": "d6a5f3c0cb82513e1f62f4ac3b097915fd5b4d52adcbf76c70f5eb50a91bfa47"
+        "sha256": "4a0b50a83a7bcdabf1e4938a8be9da48e59845f4e54c863b547d6d0a607c468f"
       },
       {
         "path": "apps/api/src/dev/records-server.ts",
@@ -252,7 +252,7 @@
       {
         "path": "apps/api/src/domain/domain-pack.ts",
         "kind": "code",
-        "sha256": "9a1f4844008c36136858f28e90a60afa006777c21c8d6f862c7c3793639f8f33"
+        "sha256": "610cfe4f8850328873f2fb4720a61974118d1df9c1450117bf0c5a907649b99b"
       },
       {
         "path": "apps/api/src/domain/goals-feature.ts",
@@ -263,6 +263,11 @@
         "path": "apps/api/src/domain/locale.ts",
         "kind": "code",
         "sha256": "25d6404f26a59ec45b16f53109f54047395359185c3991f747662adb6cb5f664"
+      },
+      {
+        "path": "apps/api/src/domain/pack-shape.ts",
+        "kind": "code",
+        "sha256": "d462c4a7dec048f535ab2b0b04019ea8127efbd3fa7cebc2b837d366dafb6788"
       },
       {
         "path": "apps/api/src/domain/platform-logo.ts",
@@ -617,7 +622,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "ab03fb861dfc23f5ec173617d49131181f6c396189fa8189f7786894b3c079fb"
+        "sha256": "1a21e9d742154293a4b54cb282c0d436baddc145fa5c1ad0940ce36b3d39783a"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -838,7 +843,7 @@
       {
         "path": "domains/savings/pack.json",
         "kind": "data",
-        "sha256": "ad8e758493a43f49a7946a48348879270c4be27d7d0d6a7d3b9c9d00df787b4d",
+        "sha256": "043aa903252f1fce97e5b5ffeaf1525738b5eeefbf3082055c8e7effeaf85d3d",
         "reason": "the savings domain pack: intents (the kinds of question it recognises), tools and wording the cases are answered with"
       },
       {
@@ -1585,6 +1590,7 @@
       "EUNOMIA_DATABASE_URL",
       "EUNOMIA_DEMO_TOKENS",
       "EUNOMIA_DEV_TOOLS",
+      "EUNOMIA_DOMAINS_DIR",
       "EUNOMIA_EVAL_BASELINE_VERSION",
       "EUNOMIA_EVAL_CANDIDATE_VERSION",
       "EUNOMIA_EVAL_DASHBOARDS_ARTIFACT_DIR",

@@ -17,11 +17,26 @@ import { join, resolve } from "node:path";
 import type { Intent } from "../agent/intent-classifier.js";
 import { CLIENTS_DIR, installationId } from "../dev/labels.js";
 import { resolveLocale, type InstallationLocale, type LocaleSource } from "./locale.js";
+import { packRouterErrors, packShapeErrors, packShapeMessage } from "./pack-shape.js";
 import type { ProfileSpec } from "./profiles.js";
 import type { RecordToolSpec } from "./records.js";
 import type { WriteSpec } from "./writes.js";
 
-export const DOMAINS_DIR = resolve(import.meta.dirname, "../../../../domains");
+/** The repository's own `domains/` folder. */
+export const REPO_DOMAINS_DIR = resolve(import.meta.dirname, "../../../../domains");
+
+/**
+ * Where domain packs are read from: EUNOMIA_DOMAINS_DIR when set (a relative
+ * path is taken from the working directory), else the repository's
+ * `domains/`. Read once, when the API starts; unset, nothing changes. Like
+ * EUNOMIA_CLIENTS_DIR, it lets a test boot the API against packs built in a
+ * temporary folder (the start-up pack checks, E04 gap G4). Only the packs
+ * follow it: question folders and sample data named in a pack are still
+ * read from the repository.
+ */
+export const DOMAINS_DIR = process.env.EUNOMIA_DOMAINS_DIR?.trim()
+  ? resolve(process.env.EUNOMIA_DOMAINS_DIR.trim())
+  : REPO_DOMAINS_DIR;
 
 /** What a customer sees and reads: the domain's defaults, a platform's overrides. */
 export interface Branding {
@@ -198,10 +213,78 @@ export function domainPack(domain: string, dir: string = DOMAINS_DIR): DomainPac
   const key = `${dir}:${domain}`;
   let pack = packs.get(key);
   if (!pack) {
-    pack = JSON.parse(readFileSync(join(dir, domain, "pack.json"), "utf8")) as DomainPack;
+    pack = readPack(dir, domain);
     packs.set(key, pack);
   }
   return pack;
+}
+
+/** How a pack's file is named in a message: from the repository root for the shipped packs. */
+function packFile(dir: string, domain: string): string {
+  return dir === REPO_DOMAINS_DIR ? `domains/${domain}/pack.json` : join(dir, domain, "pack.json");
+}
+
+/**
+ * Reads a pack and checks the fields it sets (E04 gap G4, pack-shape.ts): a
+ * pack with an unknown intent, feature or field does not load, so the server
+ * refuses to start with a message naming the file and the field, instead of
+ * running with the mistake silently ignored. That the required fields are
+ * there is checked as the server starts (`assertInstallationPack`).
+ */
+function readPack(dir: string, domain: string): DomainPack {
+  const file = packFile(dir, domain);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(join(dir, domain, "pack.json"), "utf8"));
+  } catch (error) {
+    throw new Error(
+      `${file} could not be read as JSON, so the server will not start: ${(error as Error).message}`,
+      { cause: error },
+    );
+  }
+  const errors = packShapeErrors(raw, domain, { complete: false });
+  if (errors.length > 0) throw new Error(packShapeMessage(file, errors));
+  return raw as DomainPack;
+}
+
+/**
+ * The installation's own pack, checked in full (required fields too): the
+ * server runs this first as it starts, so a pack missing its intents,
+ * features or wording stops the start with the file named, not a turn.
+ */
+export function assertInstallationPack(
+  env: NodeJS.ProcessEnv = process.env,
+  clientsDir: string = CLIENTS_DIR,
+  domainsDir: string = DOMAINS_DIR,
+): void {
+  const { domain } = installationSettings(env, clientsDir);
+  const errors = packShapeErrors(domainPack(domain, domainsDir), domain);
+  if (errors.length > 0) throw new Error(packShapeMessage(packFile(domainsDir, domain), errors));
+}
+
+/**
+ * The router names this installation uses that have no adapter, each naming
+ * its file (the pack's `router`, the platform's instance.json `router`).
+ * The server checks this as it starts, with the router service's adapters.
+ */
+export function installationRouterErrors(
+  adapters: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+  clientsDir: string = CLIENTS_DIR,
+  domainsDir: string = DOMAINS_DIR,
+): string[] {
+  const settings = installationSettings(env, clientsDir);
+  const pack = domainPack(settings.domain, domainsDir);
+  return packRouterErrors(
+    [
+      { file: packFile(domainsDir, settings.domain), router: pack.router },
+      {
+        file: join(clientsDir, settings.installation, "instance.json"),
+        router: readInstance(env, clientsDir).router,
+      },
+    ],
+    adapters,
+  );
 }
 
 function readInstance(env: NodeJS.ProcessEnv, clientsDir: string): Instance {
