@@ -17,7 +17,7 @@ export interface TurnContext {
   fallbackReason: string | null;
   /** The classifier that routed the turn ("rule", a model id, "rule+follow-up"). */
   classifier: string;
-  /** turnVersions() when the turn ran; a turn stored before 13 December 2026 lacks verifierSet. */
+  /** turnVersions() when the turn ran; a turn stored before 13 December 2026 lacks verifierSet, one before 14 December 2026 lacks ruleSets. */
   versions: RecordedVersions;
   /** The code that ran: the git commit, when it can be read; null otherwise. */
   commit: string | null;

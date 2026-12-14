@@ -134,6 +134,14 @@ const view: PolicyStudioView = {
     fromEnvironment: true,
     developerRoutes: ["GET /v1/dev/policy"],
   },
+  ruleSetFingerprints: {
+    R1: "d81ac5ff6503",
+    R2: "47717bd13e1d",
+    R3: "e536567b8840",
+    R5: "a66028247a64",
+    R7: "bf409a1870d6",
+    R8: "4f7e14d69ced",
+  },
 };
 
 async function render(): Promise<string> {
@@ -168,6 +176,23 @@ test("ids carry their meaning in plain words", async () => {
   assert.match(html, /A card can be confirmed for 15 minutes/);
   assert.match(html, /600 calls a minute \(the default/);
   assert.match(html, /On: EUNOMIA_DEV_TOOLS is not set, and NODE_ENV is not production/);
+});
+
+test("each rule set's fingerprint is shown on its own line, after a plain-English explanation", async () => {
+  const html = await render();
+  assert.match(html, /A fingerprint is a short code worked out from a rule set's table/);
+  assert.match(html, /14-e04-policy-inventory\.md#rule-set-fingerprints-14-december-2026/);
+  const list = html.slice(html.indexOf('data-testid="policy-fingerprints"'));
+  for (const [ruleSet, fingerprint] of [
+    ["R1 (what each kind of question may do)", "d81ac5ff6503"],
+    ["R2 (which question may run which tool)", "47717bd13e1d"],
+    ["R3 (who may do what)", "e536567b8840"],
+    ["R5 (what this domain offers)", "a66028247a64"],
+    ["R7 (confirmation cards' time limits)", "bf409a1870d6"],
+    ["R8 (partner systems' keys (their kinds and the limit a minute))", "4f7e14d69ced"],
+  ]) {
+    assert.ok(list.includes(`<li>${ruleSet}: <code>${fingerprint}</code></li>`), ruleSet);
+  }
 });
 
 test("an id the page has no words for points to the inventory instead of showing a bare name", async () => {

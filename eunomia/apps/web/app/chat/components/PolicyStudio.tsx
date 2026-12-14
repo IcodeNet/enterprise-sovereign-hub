@@ -5,6 +5,8 @@ import {
   dataReadMeaning,
   devToolsLine,
   fallbackLine,
+  FINGERPRINT_EXPLANATION,
+  fingerprintLines,
   intentDecisionLine,
   intentLabel,
   keyLimitLine,
@@ -156,6 +158,20 @@ export function PolicyStudioRules({ view }: { view: PolicyStudioView }) {
 
       <RuleSetHeading id="R9" title="Developer tools switch" href={RULE_SET_LINKS.r9} />
       <p data-testid="policy-r9">{devToolsLine(view.r9DevTools)}</p>
+
+      <h4 className={styles.recordHeading}>
+        <a href={RULE_SET_LINKS.fingerprints} target="_blank" rel="noreferrer">
+          Rule set fingerprints
+        </a>
+      </h4>
+      <p className={styles.metaText}>{FINGERPRINT_EXPLANATION}</p>
+      <ul className={styles.recordList} data-testid="policy-fingerprints">
+        {fingerprintLines(view.ruleSetFingerprints).map((line) => (
+          <li key={line.ruleSet}>
+            {line.ruleSet}: <code>{line.fingerprint}</code>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
