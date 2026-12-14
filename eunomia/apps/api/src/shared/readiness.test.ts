@@ -307,3 +307,33 @@ test("a pool error does not shorten a cached failure", async () => {
   await check();
   assert.equal(queries, 1, "the 5-second failure cache stands");
 });
+
+test("the once-a-second limit on error-driven checks ends exactly one second after the last one", async () => {
+  const { databaseStoreCheck } = await import("../server.js");
+  let queries = 0;
+  let now = 0;
+  const pool = fakePool(async () => {
+    queries += 1;
+    return { rows: [] };
+  });
+  const check = databaseStoreCheck(
+    pool,
+    { ready: async () => undefined },
+    "traces",
+    { warn: () => {} },
+    () => now,
+  );
+  await check();
+  now = 100;
+  pool.emit("error", new Error("connection lost"));
+  await check();
+  assert.equal(queries, 2);
+  now = 200;
+  pool.emit("error", new Error("connection lost"));
+  now = 1_099;
+  await check();
+  assert.equal(queries, 2, "999 ms after the last error-driven check: still waiting");
+  now = 1_100;
+  await check();
+  assert.equal(queries, 3, "exactly 1 second after it: checked again");
+});
