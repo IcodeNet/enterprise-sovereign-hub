@@ -27,3 +27,5 @@ E10 deployment inventory (images, CI, settings and secrets, health, migrations a
 E11 resilience inventory (time limits, retries and idempotency keys, rate limits and the spend guard, readiness, the server lock, the database pool, caching and what happens when a dependency is down; local latency, load and database-fault measurements; the gaps and the next small PRs): [19-e11-resilience-inventory.md](19-e11-resilience-inventory.md).
 
 E11 draft SLOs (proposed targets for offline and online turns, the public API, readiness and recovery, and throughput per copy, each with its measure, window, how it is measured, why that number and its error budget; draft awaiting owner approval, not in force): [20-e11-slo-draft.md](20-e11-slo-draft.md).
+
+E11 throughput profile (where the API's time goes at 50 parallel connections: CPU profile, event loop, database round trips and wait events, and experiments testing the serialised-writes guess; the next PRs): [21-e11-throughput-profile.md](21-e11-throughput-profile.md).

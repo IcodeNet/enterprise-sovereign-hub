@@ -5,6 +5,7 @@
  *   node scripts/load-offline.mjs                       # 1, 10 and 50 connections, 20 s each
  *   node scripts/load-offline.mjs --connections 1,10 --duration 5
  *   node scripts/load-offline.mjs --database-url postgres://user@127.0.0.1:55432/db
+ *   node scripts/load-offline.mjs --connections 50 --api-node-options "--cpu-prof --cpu-prof-dir=/tmp/prof"
  *   node scripts/load-offline.mjs --help
  *
  * What it does, in order:
@@ -121,6 +122,10 @@ export const USAGE = `Usage: node scripts/load-offline.mjs [options]
                          (never the shared development database on port ${SHARED_DEV_DATABASE_PORT})
   --out <dir>            Folder for the JSON and markdown results (default ${DEFAULT_OUT_DIR}/)
   --pg-bin <dir>         Folder holding initdb and pg_ctl (default: pg_config --bindir)
+  --api-node-options <flags>
+                         Node.js flags for the API process only, given to it as NODE_OPTIONS,
+                         for example "--cpu-prof --cpu-prof-dir=/tmp/prof" to profile it
+                         (default: none). The value may start with --.
   --help                 Show this text
 
 Model keys (${MODEL_KEY_NAMES.join(", ")}) must be empty; the script refuses to run otherwise.`;
@@ -133,7 +138,11 @@ const VALUE_FLAGS = [
   "--database-url",
   "--out",
   "--pg-bin",
+  "--api-node-options",
 ];
+
+/** Options whose value is itself a list of flags, so it may start with "--". */
+const FLAG_LIST_VALUES = ["--api-node-options"];
 
 function positiveInteger(name, raw, { allowZero = false } = {}) {
   const value = Number(raw);
@@ -153,6 +162,7 @@ export function parseArgs(argv) {
     databaseUrl: null,
     outDir: DEFAULT_OUT_DIR,
     pgBinDir: null,
+    apiNodeOptions: null,
     help: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
@@ -165,7 +175,11 @@ export function parseArgs(argv) {
       throw new Error(`unknown option ${flag}`);
     }
     const value = argv[index + 1];
-    if (value === undefined || value.startsWith("--")) {
+    if (
+      value === undefined ||
+      value.trim() === "" ||
+      (value.startsWith("--") && !FLAG_LIST_VALUES.includes(flag))
+    ) {
       throw new Error(`${flag} needs a value`);
     }
     index += 1;
@@ -190,6 +204,9 @@ export function parseArgs(argv) {
         break;
       case "--pg-bin":
         options.pgBinDir = value;
+        break;
+      case "--api-node-options":
+        options.apiNodeOptions = value.trim();
         break;
       default:
         throw new Error(`unknown option ${flag}`); // unreachable: VALUE_FLAGS is checked above
@@ -498,7 +515,13 @@ async function startThrowawayDatabase(pgBinDir) {
  * model key is set empty on top, so the API cannot switch online even if the
  * guard above were skipped. Only PATH and HOME are taken from `sourceEnv`.
  */
-export function apiEnvironment({ databaseUrl, port, token, sourceEnv = process.env }) {
+export function apiEnvironment({
+  databaseUrl,
+  port,
+  token,
+  nodeOptions = null,
+  sourceEnv = process.env,
+}) {
   const env = {
     PATH: sourceEnv.PATH ?? "",
     HOME: sourceEnv.HOME ?? os.tmpdir(),
@@ -518,6 +541,8 @@ export function apiEnvironment({ databaseUrl, port, token, sourceEnv = process.e
     LANGFUSE_HOST: "",
   };
   for (const name of MODEL_KEY_NAMES) env[name] = "";
+  // Only from --api-node-options (for example a CPU profile); never from the shell's NODE_OPTIONS.
+  if (nodeOptions) env.NODE_OPTIONS = nodeOptions;
   return env;
 }
 
@@ -537,7 +562,7 @@ async function waitForReady(baseUrl, child) {
   throw new Error(`the API was not ready after ${API_READY_TIMEOUT_MS / 1000} s`);
 }
 
-async function startApi(databaseUrl) {
+async function startApi(databaseUrl, nodeOptions) {
   const port = await freePort();
   const token = `load-${randomBytes(18).toString("hex")}`;
   const child = spawn(
@@ -545,7 +570,7 @@ async function startApi(databaseUrl) {
     ["--import", "../../scripts/legacy-env-guard-preload.mjs", "--import", "tsx", "src/server.ts"],
     {
       cwd: API_DIR,
-      env: apiEnvironment({ databaseUrl, port, token }),
+      env: apiEnvironment({ databaseUrl, port, token, nodeOptions }),
       stdio: ["ignore", "ignore", "pipe"],
     },
   );
@@ -660,7 +685,7 @@ async function main() {
         description: `given by --database-url (${describeDatabaseUrl(options.databaseUrl)})`,
       }
     : await startThrowawayDatabase(options.pgBinDir);
-  const api = await startApi(database.url);
+  const api = await startApi(database.url, options.apiNodeOptions);
 
   if (options.warmupSeconds > 0) {
     console.log(`Warm-up: ${options.warmupSeconds} s at 1 connection (not recorded)`);
@@ -691,6 +716,7 @@ async function main() {
       ).version,
       postgres: database.description,
       durationSeconds: options.durationSeconds,
+      apiNodeOptions: options.apiNodeOptions,
       warmupSeconds: options.warmupSeconds,
       requestTimeoutSeconds: REQUEST_TIMEOUT_SECONDS,
       rateLimitPerMinute: LOAD_RATE_LIMIT_PER_MINUTE,

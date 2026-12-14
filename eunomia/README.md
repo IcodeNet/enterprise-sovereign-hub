@@ -169,6 +169,8 @@ curl -X POST http://localhost:8787/v1/approvals/<approvalId>/decision \
 pnpm load:offline                                   # 1, 10 and 50 connections, 20 s each
 pnpm load:offline --connections 1,10 --duration 5   # a quicker look
 pnpm load:offline --help                            # every option and its default
+pnpm load:offline --connections 50 --api-node-options "--cpu-prof --cpu-prof-dir=/tmp/prof"
+                                                    # also profile the API (see below)
 ```
 
 `scripts/load-offline.mjs` measures how fast the API answers chat turns under
@@ -188,7 +190,12 @@ sorting every turn's time from fastest to slowest:
 - **p99**: 99 in every 100 were faster, leaving out only the slowest 1 in 100.
 
 A p95 says more about what people feel than an average, which hides the slow
-few. It refuses to run if
+few. `--api-node-options` passes Node.js flags to the API process only (as its
+`NODE_OPTIONS`; the shell's own `NODE_OPTIONS` never reaches the API). With
+`--cpu-prof` Node writes a CPU profile (a record, taken about once a
+millisecond, of which function was running) when the API stops; open it in
+Chrome DevTools' Performance panel to see a flame chart. How it was used, and
+what it found: [21-e11-throughput-profile.md](docs/industrialisation/21-e11-throughput-profile.md). It refuses to run if
 `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY` or `ANTHROPIC_API_KEY` is set, so it
 never calls a paid model, and stops everything it started on exit, failure or
 Ctrl+C. CI runs only its unit tests (`scripts/load-offline.test.mjs`), not the
