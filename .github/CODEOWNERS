@@ -9,6 +9,9 @@
 # the files doc 13 marks "owner review first" (they decide policy, check
 # evidence or gate evaluations):
 # eunomia/docs/industrialisation/13-e01-extraction-plan.md.
+# server.ts is left out: it holds two rule pieces (the platform-key limit's
+# default and the start-up check that every approval has an executor), but
+# owning it would ask for a review on almost every change.
 # eunomia/apps/api/src/auth/codeowners.test.ts fails when a path here no
 # longer exists, so a rename cannot quietly drop a rule file.
 
@@ -28,6 +31,9 @@
 /eunomia/domains/ @IcodeNet
 /eunomia/apps/api/src/domain/domain-pack.ts @IcodeNet
 /eunomia/apps/api/src/domain/pack-shape.ts @IcodeNet
+/eunomia/apps/api/src/domain/records.ts @IcodeNet
+/eunomia/apps/api/src/domain/writes.ts @IcodeNet
+/eunomia/apps/api/src/platform/tool-bindings.ts @IcodeNet
 
 # R6 approval rules.
 /eunomia/apps/api/src/approval/service.ts @IcodeNet
@@ -40,6 +46,7 @@
 /eunomia/apps/api/src/platform/authenticate.ts @IcodeNet
 /eunomia/apps/api/src/platform/keys.ts @IcodeNet
 /eunomia/apps/api/src/platform/customer-grants.ts @IcodeNet
+/eunomia/apps/api/src/routes/public-api.ts @IcodeNet
 
 # R9 developer-tools switch.
 /eunomia/apps/api/src/shared/dev-tools.ts @IcodeNet

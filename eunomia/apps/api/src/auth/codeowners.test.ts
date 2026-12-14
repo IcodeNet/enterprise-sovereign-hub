@@ -41,7 +41,26 @@ test("the rule-set files from doc 14 and the owner-review files from doc 13 are 
     "/eunomia/apps/api/src/writes/service.ts", // R7
     "/eunomia/apps/api/src/platform/authenticate.ts", // R8
     "/eunomia/apps/api/src/shared/dev-tools.ts", // R9
-    "/eunomia/apps/api/src/policy-audit/", // doc 13
+    "/eunomia/apps/api/src/domain/domain-pack.ts", // R5
+    "/eunomia/apps/api/src/domain/records.ts", // R5
+    "/eunomia/apps/api/src/domain/writes.ts", // R5
+    "/eunomia/apps/api/src/platform/tool-bindings.ts", // R5
+    "/eunomia/apps/api/src/approval/executors.ts", // R6
+    "/eunomia/apps/api/src/platform/keys.ts", // R8
+    "/eunomia/apps/api/src/platform/customer-grants.ts", // R8
+    "/eunomia/apps/api/src/routes/public-api.ts", // R8
+    // Doc 13, "Areas that need an owner review first".
+    "/eunomia/apps/api/src/agent/intent-classifier.ts",
+    "/eunomia/apps/api/src/agent/intent-router.ts",
+    "/eunomia/apps/api/src/verify/grounding.ts",
+    "/eunomia/apps/api/src/verify/live-grounding.ts",
+    "/eunomia/apps/api/src/verify/answer-completeness.ts",
+    "/eunomia/apps/api/src/policy-audit/",
+    "/eunomia/packages/evals/src/fscs-grounding-runner.ts",
+    "/eunomia/packages/evals/src/jev-paradigm-compare-core.ts",
+    "/eunomia/packages/evals/src/degradation-suite.ts",
+    "/eunomia/packages/evals/src/adversarial-suite.ts",
+    "/eunomia/packages/evals/src/preflight-probe.ts",
     "/.github/CODEOWNERS",
   ];
   assert.deepEqual(
