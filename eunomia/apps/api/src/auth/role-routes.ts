@@ -21,6 +21,11 @@ import { isPersonSignInCheck, isPlatformKeyCheck } from "./sign-in-check.js";
  * (shared/dev-tools.ts); they are listed so the guard knows they were
  * decided, not because every deployment serves them.
  *
+ * A few `signed-in` routes are also served only while developer tools are on
+ * (server.ts registers them inside its developer-tools branch); they carry
+ * `devToolsOnly: true` so the Policy Studio (R9) counts them with the
+ * developer routes. route-role-matrix.test.ts checks they answer 404 when off.
+ *
  * Adding a route here is a security decision: say why in its reason.
  */
 export type AnySignedInKind = "signed-in" | "developer tool";
@@ -28,6 +33,8 @@ export type AnySignedInKind = "signed-in" | "developer tool";
 export interface AnySignedInRoute {
   kind: AnySignedInKind;
   reason: string;
+  /** True when server.ts registers the route only while developer tools are on. */
+  devToolsOnly?: true;
 }
 
 const DEVELOPER_TOOL: AnySignedInRoute = {
@@ -69,10 +76,12 @@ export const ANY_SIGNED_IN_ROUTES: Readonly<Record<string, AnySignedInRoute>> = 
   },
   "GET /v1/traces/:traceId": {
     kind: "signed-in",
+    devToolsOnly: true,
     reason: "the record of one turn, shown only to its customer or a reviewer (canSeeRecord)",
   },
   "GET /v1/realtime/stream": {
     kind: "signed-in",
+    devToolsOnly: true,
     reason: "live events for the signed-in person's own id only",
   },
   "POST /v1/feedback": {

@@ -40,7 +40,12 @@ export type PolicyStudioView = {
       customerListIsOwnOnly: boolean;
       reviewerListIsEveryone: boolean;
     };
-    anySignedInRoutes: Array<{ route: string; kind: string; reason: string }>;
+    anySignedInRoutes: Array<{
+      route: string;
+      kind: string;
+      reason: string;
+      devToolsOnly: boolean;
+    }>;
   };
   r5DomainPack: {
     intents: string[];
@@ -187,6 +192,13 @@ export function roleActionLine(row: PolicyStudioView["r3Roles"]["actions"][numbe
 }
 
 /** Who sees whose records (R3), in two sentences. */
+/** How many routes open to any signed-in person exist only while developer tools are on. */
+export function devToolRouteCount(
+  routes: PolicyStudioView["r3Roles"]["anySignedInRoutes"],
+): number {
+  return routes.filter((row) => row.kind === "developer tool" || row.devToolsOnly).length;
+}
+
 export function recordsLine(records: PolicyStudioView["r3Roles"]["records"]): string {
   const customer =
     records.customerSeesOwn && !records.customerSeesOthers && records.customerListIsOwnOnly
