@@ -293,15 +293,23 @@ export function installationRouterErrors(
  * Read once per process (E11, docs/industrialisation/21-e11-throughput-profile.md,
  * next PR 1): it was read and parsed with readFileSync several times per
  * turn, about 8% of the API thread's busy time at 50 connections. An edit
- * to instance.json therefore needs a restart, the same as the domain packs
- * above, the platform's tools.json and the FAQ corpus, which are also read
- * once. Nothing promised a live edit: in the API image `clients/` is
+ * to instance.json therefore needs an API restart, the same as the domain
+ * packs above, the platform's tools.json and the FAQ corpus, which are also
+ * read once. Nothing promised a live edit: in the API image `clients/` is
  * read-only (doc 18, section 4, item 5), so a change there is a new image
  * and a restart anyway. Re-reading when the file's modification time
  * changes was measured and not chosen: one stat call per read still costs
  * about a quarter of a read and parse (0.7 against 2.9 microseconds on the
- * shared workspace), and it would make instance.json the only installation
- * file that reloads.
+ * shared workspace).
+ *
+ * The installation's files are therefore in a mixed state. Read once, so an
+ * edit needs a restart: instance.json (its branding, placeholders, locale,
+ * allowances, router and domain), whether it has a corpus, the corpus
+ * itself, tools.json and the domain packs. Still read on every call, so an
+ * edit is seen at once: theme.json (platform-theme.ts), logo.json
+ * (platform-logo.ts) and the test profiles file (profiles.ts). The developer
+ * view's installation panel (`/v1/dev/installation`) can thus show an edited
+ * theme or logo next to the branding and locale from before the edit.
  *
  * Keyed by the resolved path, so two installations, or the same installation
  * id under two clients folders (tests use a fresh temporary folder each),

@@ -131,3 +131,25 @@ test("the corpus answer is kept per installation and per clients folder", () => 
   rmSync(join(withCorpus, "acme", "corpus"), { recursive: true });
   assert.equal(hasCorpus("acme", withCorpus), true);
 });
+
+test("an installation with no corpus folder is checked once, and stays 'no' until a restart", () => {
+  const clients = clientsWith({ plain: {} });
+  const checks = countCalls("existsSync", clients);
+  try {
+    for (let call = 0; call < 50; call++) assert.equal(hasCorpus("plain", clients), false);
+    // Only the corpus folder is looked for: with none, instance.json is not checked.
+    assert.equal(checks.count(), 1);
+  } finally {
+    checks.restore();
+  }
+  mkdirSync(join(clients, "plain", "corpus"));
+  assert.equal(hasCorpus("plain", clients), false);
+});
+
+test("a 'no' caused only by a missing instance.json is not kept: once written, the corpus is seen", () => {
+  const clients = clientsWith({ acme: null }, ["acme"]);
+  assert.equal(hasCorpus("acme", clients), false);
+  assert.equal(hasCorpus("acme", clients), false);
+  writeFileSync(join(clients, "acme", "instance.json"), JSON.stringify({}));
+  assert.equal(hasCorpus("acme", clients), true);
+});

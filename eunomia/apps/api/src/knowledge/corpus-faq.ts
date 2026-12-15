@@ -40,21 +40,26 @@ export type FaqSource = "builtin" | "corpus" | "none";
  * the life of the process (E11, docs/industrialisation/21-e11-throughput-profile.md,
  * next PR 1): it was two existsSync calls on every turn. Like the corpus
  * itself (`corpusFaqSearch`, loaded once) and instance.json
- * (domain/domain-pack.ts), adding or removing a corpus needs a restart.
- * Both answers are kept, "no" included: an installation without a corpus,
- * the usual case, is asked on every turn.
+ * (domain/domain-pack.ts), adding or removing a corpus needs an API restart.
+ * "No corpus folder" is kept too: an installation without a corpus, the
+ * usual case, is asked on every turn. A "no" whose only cause is a missing
+ * instance.json is not kept, the same as a failed read of instance.json in
+ * domain-pack.ts: once that file is there, the next call sees the corpus.
  */
 const corpusPresent = new Map<string, boolean>();
 
 /** Whether an installation keeps its own FAQ corpus (`clients/<id>/corpus`). */
 export function hasCorpus(client: string, clientsDir: string = CLIENTS_DIR): boolean {
   const folder = resolve(clientsDir, client);
-  let present = corpusPresent.get(folder);
-  if (present === undefined) {
-    present = existsSync(join(folder, "corpus")) && existsSync(join(folder, "instance.json"));
-    corpusPresent.set(folder, present);
+  const kept = corpusPresent.get(folder);
+  if (kept !== undefined) return kept;
+  if (!existsSync(join(folder, "corpus"))) {
+    corpusPresent.set(folder, false);
+    return false;
   }
-  return present;
+  if (!existsSync(join(folder, "instance.json"))) return false;
+  corpusPresent.set(folder, true);
+  return true;
 }
 
 /**
