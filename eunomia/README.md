@@ -108,14 +108,50 @@ While open, classification uses deterministic rules only and skips upstream call
 
 ## Run it
 
+Install first:
+
+- **Node.js 22**, the version CI and the images use.
+- **pnpm 11.13.1**, the version pinned in `package.json` (`packageManager`). If you do
+  not have it, run `corepack enable` once: corepack ships with Node.js and then
+  supplies the pinned pnpm whenever you type `pnpm` in this folder.
+- **Docker**, only for the optional local Langfuse (traces) and `pnpm db:up` (a local
+  PostgreSQL). Chat works without it.
+
 ```sh
 cd eunomia
-pnpm install
-pnpm approve-builds esbuild     # one-time if pnpm asks to approve build scripts
+pnpm install --frozen-lockfile   # installs exactly what pnpm-lock.yaml lists, and never changes it
 
 pnpm dev                         # local Langfuse (needs Docker), then API on :8787 and web on :3000
 pnpm dev -- --no-langfuse        # same, without Langfuse or Docker (also: pnpm dev:no-langfuse)
+pnpm dev:stop                    # stop what pnpm dev started (anything on ports 8787 and 3000)
 ```
+
+pnpm does not ask to approve build scripts: `pnpm-workspace.yaml` already allows
+esbuild's (`allowBuilds`), so there is no `approve-builds` step.
+
+**Start this way, not with `pnpm dev:api` or `pnpm dev:web`.** Those start one app on
+its own and skip the launcher, which is what fills in the sign-in settings. Alone,
+`pnpm dev:api` stops at start with "Missing auth token map", and then with "Missing
+EUNOMIA_ALLOWED_ORIGINS". To run only the API, set both first in the same shell
+(`pnpm dev:api` does not read `.env`):
+
+```sh
+export EUNOMIA_AUTH_TOKENS_JSON='{"demo-customer-001":{"customerId":"customer-001","role":"customer"}}'
+export EUNOMIA_ALLOWED_ORIGINS=http://localhost:3000
+pnpm dev:api
+```
+
+`EUNOMIA_AUTH_TOKENS_JSON` lists which sign-in tokens the API accepts and whose they
+are (here one published demo customer; the full demo list is in
+[Auth model](#auth-model-clear-mental-model)). `EUNOMIA_ALLOWED_ORIGINS` is the web
+address allowed to call the API from a browser. Neither has a default, on purpose: the
+API (outside tests) refuses to start rather than guess who may sign in.
+
+Without a database, development keeps records in files and memory (a warning says
+goals are lost on restart). To keep them in PostgreSQL, and for the partner API
+(`/public/v1`), which needs one, set `EUNOMIA_DATABASE_URL` to its address before
+starting. `pnpm db:up` starts one in Docker (`postgres/docker-compose.yml`, on port
+5433); any PostgreSQL you can reach works.
 
 `pnpm dev` starts the local Langfuse first and waits until it answers (see
 [Local Langfuse telemetry](#local-langfuse-telemetry-optional)). If Docker is missing or

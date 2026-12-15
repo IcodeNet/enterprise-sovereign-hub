@@ -55,6 +55,8 @@
  *
  * The secret is printed once, by create and rotate, and cannot be read again.
  * Needs the database (EUNOMIA_DATABASE_URL): a key must survive a restart.
+ * The one exception is --help (or -h): it prints the usage below and exits 0
+ * without touching a database, so the commands can be read before one is set up.
  */
 import pg from "pg";
 import { API_PRESENCE_LOCK } from "../shared/postgres-api-presence.js";
@@ -69,7 +71,46 @@ import {
   quoteCustomerId,
 } from "../platform/customer-grants.js";
 
+/** Printed by --help and -h. Kept in step with the comment at the top of this file. */
+const PLATFORM_KEY_USAGE = `Usage: pnpm --filter @eunomia/api platform-key <command> [options]
+
+Manages the platform keys a partner's server uses to call the public API
+(/public/v1), and which customers each partner may act for.
+
+Commands:
+  create --name=<who> --partner=<partner id> [--join-legacy] [--scope=runtime|config] [--days=<n>]
+      Make a key. Its secret is printed once and cannot be read again.
+      --scope is runtime (the default; every public API route today needs it) or config.
+      --days makes the key expire after that many days; without it, it never expires.
+      --join-legacy allows the partner "legacy" (data made before partners existed).
+  list
+      List every key, with its partner, expiry and when it was last used.
+  rotate --key=<id> [--overlap-hours=<n>]
+      Make a new key (new id and secret) in place of this one, for the same partner;
+      the old key keeps working for the overlap (default 24 hours), then expires.
+  revoke --key=<id>
+      Stop a key working.
+  move-legacy --partner=<partner id>
+      Give everything made before partners existed (partner "legacy") to the named
+      partner. Stop every API server first.
+  grant-customer --partner=<partner id> --customer=<customer id>
+  grant-customer --partner=<partner id> --from-conversations
+      Allow a partner to act for one customer, or for every customer it already
+      has a conversation with.
+  revoke-customer --partner=<partner id> --customer=<customer id>
+      Take that permission back from the next request on.
+  list-customers --partner=<partner id>
+      List the customers a partner may act for.
+
+Every command needs EUNOMIA_DATABASE_URL (the PostgreSQL address): keys live in the
+database only. --help and -h need nothing. Details: docs/public-api.md.`;
+
 const [command] = process.argv.slice(2);
+// Before the database check, so the usage can be read without a database.
+if (process.argv.slice(2).some((a) => a === "--help" || a === "-h")) {
+  console.log(PLATFORM_KEY_USAGE);
+  process.exit(0);
+}
 const arg = (name: string) => {
   const joined = process.argv.find((a) => a.startsWith(`--${name}=`));
   if (joined) return joined.slice(name.length + 3);
@@ -277,7 +318,7 @@ try {
     for (const line of await customerListLines(grants, partnerId)) console.log(line);
   } else {
     fail(
-      "Use: create, list, rotate, revoke, move-legacy, grant-customer, revoke-customer or list-customers",
+      "Use: create, list, rotate, revoke, move-legacy, grant-customer, revoke-customer or list-customers (--help for the details)",
     );
   }
 } finally {
