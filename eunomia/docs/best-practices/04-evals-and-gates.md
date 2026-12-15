@@ -43,7 +43,7 @@ Per suite, zero tolerance on critical. Floors are proposals, tuned from measured
 
 ## Tooling
 
-- Eunomia uses the npm package `@icodenet/eval-dashboards` (0.10.0 since 2026-11-02) for reports, gates and history (`eval-report/v1` artifacts, suite gates, baselines, waivers). It accepts row provenance `incident` and suite `riskArea: groundedness`.
+- Eunomia uses the npm package `@icodenet/eval-dashboards` (0.11.0 since 2026-12-15; 0.10.0 from 2026-11-02) for reports, gates and history (`eval-report/v1` artifacts, suite gates, baselines, waivers). It accepts row provenance `incident` and suite `riskArea: groundedness`.
 - **Use the gate's own names, and check they are enforced.** The upgrade found a suite threshold named `maxHighRiskFailures`: never a name the tool knew, so that gate enforced nothing, silently, until 0.10.0 began rejecting unknown names. Lesson: after writing a gate, make a run that must fail and confirm it is blocked.
 - **Severity means failure severity.** `--zero-critical` counts every row marked `critical`, passed or not; a passing row must carry `severity: none`. Marking every row of a critical suite as critical blocked a run in which every trial passed.
 - **FSCS gate:** `pnpm --filter @eunomia/evals eval:fscs-gate` runs the three-model panel, writes one report per model, and runs `eval-dashboards check --zero-critical` on that run (any failed trial blocks). `eval:fscs-gate-red` withholds the protection limit, joint-account and banking-group evidence and passes only if the gate blocks the run for every model: a standing test that the eval and gate can still see the original failure.

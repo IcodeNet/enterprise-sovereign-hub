@@ -8,7 +8,7 @@
  * have write endpoints (`POST /api/public/v2/datasets`, `POST
  * /api/public/dataset-items`); dataset runs ("experiments") do NOT. An
  * experiment item is a trace whose span carries the `langfuse.experiment.*`
- * attributes (the names the installed @langfuse/core 6.1.0 uses), sent over
+ * attributes (the names @langfuse/core uses; checked on 6.1.0, unchanged in 6.2.0), sent over
  * the OpenTelemetry endpoint (`POST /api/public/otel/v1/traces`, OTLP JSON);
  * Langfuse then lists it under `GET /api/public/experiments`.
  *
