@@ -351,10 +351,22 @@ test("a stricter sign-in is breaking", () => {
     in: "header",
     name: "X-Key",
   };
-  assert.deepEqual(problems(otherMethod), [
-    `GET ${PATH}: the sign-in it needs is stricter: a caller using platformKey is now refused (it now needs platformKey)`,
-    `POST ${PATH}: the sign-in it needs is stricter: a caller using platformKey is now refused (it now needs platformKey)`,
-  ]);
+  // Said plainly, naming the method, and with no false "looser" note: the
+  // same method under a new definition is not a new way in.
+  const redefinedNotes = [];
+  const redefined = compareSpecs(FIXTURE, otherMethod, redefinedNotes).map(
+    ({ where, message }) => `${where}: ${message}`,
+  );
+  const because =
+    "the definition of the sign-in method platformKey changed in components.securitySchemes " +
+    "(the spec's list of sign-in methods), so a caller signing in the way v1 described is now " +
+    "refused (v1: scheme=bearer type=http; now: in=header name=X-Key type=apiKey)";
+  assert.deepEqual(redefined, [`GET ${PATH}: ${because}`, `POST ${PATH}: ${because}`]);
+  assert.deepEqual(redefinedNotes, []);
+  const redefinedRun = run(FIXTURE, otherMethod);
+  assert.equal(redefinedRun.status, 1);
+  assert.doesNotMatch(redefinedRun.stdout, /Note:/);
+  assert.doesNotMatch(redefinedRun.stderr, /stricter/);
   // An operation anyone could call now needs a sign-in.
   const open = changed((item) => {
     item.get.security = [];
@@ -394,12 +406,43 @@ test("a looser sign-in passes, with a note for the reviewer", () => {
       `POST ${PATH}: the sign-in it needs is looser: a caller using no sign-in is now accepted (v1 needed platformKey). This does not break partners, but check that opening it up was meant`,
     ],
   );
-  const result = run(FIXTURE, after);
+  // Run locally (not in GitHub Actions): the plain note only.
+  const result = run(FIXTURE, after, [], { GITHUB_ACTIONS: "" });
   assert.equal(result.status, 0, result.stderr);
   assert.match(
     result.stdout,
     new RegExp(`Note: GET ${escape(PATH)}: the sign-in it needs is looser`),
   );
+  assert.doesNotMatch(result.stdout, /::warning/);
+});
+
+test("in GitHub Actions a looser sign-in is also a warning on the checks page", () => {
+  const after = changed((item) => {
+    item.get.security = [];
+  });
+  const result = run(FIXTURE, after, [], { GITHUB_ACTIONS: "true" });
+  // Still a pass: the warning does not change the exit code.
+  assert.equal(result.status, 0, result.stderr);
+  const lines = result.stdout.split("\n");
+  assert.ok(
+    lines.some((line) => line.startsWith(`Note: GET ${PATH}: the sign-in it needs is looser`)),
+  );
+  assert.ok(
+    lines.includes(
+      `::warning title=Looser sign-in on the partner API::GET ${PATH}: the sign-in it needs is ` +
+        "looser: a caller using no sign-in is now accepted (v1 needed platformKey). This does " +
+        "not break partners, but check that opening it up was meant.",
+    ),
+    result.stdout,
+  );
+  // A breaking change still fails in GitHub Actions, with exit code 1.
+  const broken = run(
+    FIXTURE,
+    changed((item) => delete item.post),
+    [],
+    { GITHUB_ACTIONS: "true" },
+  );
+  assert.equal(broken.status, 1);
 });
 
 // Rule 7: fewer allowed key names (propertyNames) in a request.
@@ -511,7 +554,7 @@ test("an OpenAPI key the check does not read stops it instead of passing", () =>
 });
 
 /** Runs the command line on two specs written to a temporary folder. */
-function run(before, after, extra = []) {
+function run(before, after, extra = [], env = {}) {
   const dir = mkdtempSync(join(tmpdir(), "api-compat-"));
   try {
     const baseline = join(dir, "baseline.json");
@@ -521,7 +564,7 @@ function run(before, after, extra = []) {
     return spawnSync(
       process.execPath,
       [SCRIPT, "--baseline", baseline, `--current=${current}`, ...extra],
-      { encoding: "utf8" },
+      { encoding: "utf8", env: { ...process.env, ...env } },
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

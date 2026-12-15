@@ -31,11 +31,14 @@ partner's working code from working. These count as breaking:
 - a response status code removed;
 - a stricter sign-in: an operation's `security` changed so that a caller
   signed in the way the baseline allowed is refused (a new scope, a second
-  sign-in method, or a changed definition of the method).
+  sign-in method, or a changed definition of the method; a changed definition
+  is reported as such, naming the method with its old and new definition).
 
 A looser sign-in (an operation that now lets in a caller the baseline refused,
 or anyone) passes, since no partner's code breaks, but the check prints it as
 a "Note:" line for the reviewer: opening a route up is a security decision.
+In GitHub Actions the note is also a warning (a `::warning` line), so it shows
+on the pull request's checks page.
 
 The check reads only the OpenAPI keys and schema keywords this spec uses. Any
 other one, such as `$ref`, `oneOf`, a response's `headers` or an operation's

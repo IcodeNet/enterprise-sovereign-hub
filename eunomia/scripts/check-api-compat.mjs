@@ -25,7 +25,8 @@
  *   - a response status code or a content type removed;
  *   - a stricter sign-in (security): a caller signed in the way v1 allowed
  *     can no longer call the operation, because a sign-in method, a scope or
- *     a second method is now needed, or a method's definition changed.
+ *     a second method is now needed, or a method's definition changed (said
+ *     as such, naming the method, with its old and new definition).
  * Additive changes pass: new paths, methods, status codes, optional request
  * fields, response fields, and new enum values in responses (partners ignore
  * what they do not know: docs/public-api.md, "Versioning").
@@ -33,7 +34,9 @@
  * A looser sign-in (an operation that now accepts a caller v1 refused, or no
  * sign-in at all) does not break a partner's code, so it passes, but it is
  * printed as a note to review: opening a route up is a security decision the
- * pull request's reviewer should see.
+ * pull request's reviewer should see. In GitHub Actions (GITHUB_ACTIONS=true)
+ * each note is also written as a "::warning" line, which GitHub shows on the
+ * pull request's checks page; the exit code is the same either way.
  *
  * Scope: only the OpenAPI and JSON Schema features this spec uses: the
  * schema keywords in SCHEMA_KEYWORDS and the keys in OPENAPI_KEYS. Anything
@@ -506,29 +509,79 @@ function describeSignIn(alternatives) {
 }
 
 /**
+ * The sign-in methods named in `alternative` that are defined, under the same
+ * name, both in the baseline and in the current spec, but differently: what a
+ * caller must send for them has changed.
+ */
+function redefinedMethods(alternative, context) {
+  return alternative
+    .map(({ name }) => name)
+    .filter(
+      (name) =>
+        context.baselineMethods.has(name) &&
+        context.currentMethods.has(name) &&
+        context.baselineMethods.get(name) !== context.currentMethods.get(name),
+    );
+}
+
+/**
+ * A sign-in method's definition in plain key=value words, such as
+ * "type=http scheme=bearer", leaving out words for people.
+ */
+function describeDefinition(spec, name) {
+  const {
+    description: _description,
+    bearerFormat: _bearerFormat,
+    ...rest
+  } = spec.components.securitySchemes[name];
+  return Object.keys(rest)
+    .sort()
+    .map((key) => `${key}=${typeof rest[key] === "string" ? rest[key] : stableText(rest[key])}`)
+    .join(" ");
+}
+
+/**
  * Sign-in (the operation's security). Stricter is breaking: a caller who
  * signed in the way v1 allowed is refused. Looser goes to `note` only: see
- * the file comment.
+ * the file comment. When a sign-in method keeps its name but its definition
+ * changes, that is said plainly, once per method, instead of as a stricter
+ * and a looser sign-in at the same time (both would name the same method).
  */
 function compareSignIn(before, after, context, where, say, note) {
   const old = signInAlternatives(context.baseline, before, context.baselineMethods, where);
   const now = signInAlternatives(context.current, after, context.currentMethods, where);
+  const redefinedSaid = new Set();
   for (const held of old) {
-    if (!now.some((needed) => meets(held, needed))) {
+    if (now.some((needed) => meets(held, needed))) continue;
+    const redefined = redefinedMethods(held, context);
+    if (redefined.length === 0) {
       say(
         `the sign-in it needs is stricter: a caller using ${describeAlternative(held)} is now ` +
           `refused (it now needs ${describeSignIn(now)})`,
       );
+      continue;
+    }
+    for (const name of redefined) {
+      if (redefinedSaid.has(name)) continue;
+      redefinedSaid.add(name);
+      say(
+        `the definition of the sign-in method ${name} changed in components.securitySchemes ` +
+          "(the spec's list of sign-in methods), so a caller signing in the way v1 described " +
+          `is now refused (v1: ${describeDefinition(context.baseline, name)}; ` +
+          `now: ${describeDefinition(context.current, name)})`,
+      );
     }
   }
   for (const held of now) {
-    if (!old.some((needed) => meets(held, needed))) {
-      note(
-        `the sign-in it needs is looser: a caller using ${describeAlternative(held)} is now ` +
-          `accepted (v1 needed ${describeSignIn(old)}). This does not break partners, but ` +
-          "check that opening it up was meant",
-      );
-    }
+    if (old.some((needed) => meets(held, needed))) continue;
+    // A caller using a redefined method is "new" only because the method
+    // changed, which is reported above as breaking; it is not a looser sign-in.
+    if (redefinedMethods(held, context).length > 0) continue;
+    note(
+      `the sign-in it needs is looser: a caller using ${describeAlternative(held)} is now ` +
+        `accepted (v1 needed ${describeSignIn(old)}). This does not break partners, but ` +
+        "check that opening it up was meant",
+    );
   }
 }
 
@@ -653,6 +706,22 @@ export function compareSpecs(baseline, current, notes = []) {
   return problems;
 }
 
+/** The title of a note's GitHub Actions warning. */
+const NOTE_TITLE = "Looser sign-in on the partner API";
+
+/**
+ * GitHub Actions reads "::warning title=...::message" lines as warnings. The
+ * message must not contain %, a carriage return or a line break unescaped; a
+ * property such as the title must not contain a colon or a comma either.
+ */
+function actionsData(text) {
+  return text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+}
+
+function actionsProperty(text) {
+  return actionsData(text).replaceAll(":", "%3A").replaceAll(",", "%2C");
+}
+
 function countOperations(spec) {
   return Object.values(spec.paths).reduce(
     (sum, item) => sum + METHODS.filter((method) => item[method]).length,
@@ -705,7 +774,17 @@ function main(argv) {
     process.exit(2);
   }
 
-  for (const { where, message } of notes) console.log(`Note: ${where}: ${message}.`);
+  // In GitHub Actions each note is also written as a warning command, so it
+  // shows on the pull request's checks page and not only inside a green log.
+  const inActions = process.env.GITHUB_ACTIONS === "true";
+  for (const { where, message } of notes) {
+    console.log(`Note: ${where}: ${message}.`);
+    if (inActions) {
+      console.log(
+        `::warning title=${actionsProperty(NOTE_TITLE)}::${actionsData(`${where}: ${message}.`)}`,
+      );
+    }
+  }
   if (problems.length === 0) {
     console.log(
       `API compatibility check passed: ${show(currentPath)} keeps every promise of ` +
