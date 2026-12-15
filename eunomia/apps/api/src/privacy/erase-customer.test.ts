@@ -104,7 +104,10 @@ test(
       );
       assert.equal(orphans.rows[0].checks, 0);
       // The other customer is untouched.
-      assert.equal((await eraseCustomer(pool, other, { dryRun: true })).rows.conversations, 1);
+      const untouched = await eraseCustomer(pool, other, { dryRun: true });
+      assert.equal(untouched.rows.conversations, 1);
+      // Their kept Idempotency-Key reply survives too.
+      assert.equal(untouched.rows.idempotent_replies, 1);
     } finally {
       await eraseCustomer(pool, other, { dryRun: false });
       await eraseCustomer(pool, me, { dryRun: false });

@@ -11,6 +11,7 @@ import type { ApprovalService } from "../approval/service.js";
 import { composeOutputGuard, type GuardrailResult } from "../guardrails/guardrails.js";
 import type { PolicyAuditRecord } from "../policy-audit/contracts.js";
 import type { PolicyAuditService } from "../policy-audit/service.js";
+import { isDatabaseUnavailableError } from "../shared/database-unavailable.js";
 import { isSha256Hex } from "../shared/hash.js";
 import type { TraceService } from "../trace/service.js";
 import {
@@ -301,11 +302,18 @@ export function registerInboundRoutes(
       firstSeen = await replayGuard.claim(replayKey, nowMs, maxAgeSeconds * 1000);
     } catch (error: unknown) {
       /*
-       * Fail closed: with the store unreachable the server cannot tell a
-       * replay from a new message, so the message is not run. Nothing has
-       * been done yet, so the same 503 and Retry-After as a turn whose trace
-       * could not be written invite a safe retry.
+       * Fail closed: without an answer from the store the server cannot tell
+       * a replay from a new message, so the message is not run. When the
+       * database cannot be reached (isDatabaseUnavailableError, doc 19 item
+       * 4), nothing has been done yet, so the same 503 and Retry-After as a
+       * turn whose trace could not be written invite a safe retry. Any other
+       * store error (a bug, a broken table) is not fixed by a retry: it is
+       * thrown and answered as the generic 500.
        */
+      if (!isDatabaseUnavailableError(error)) {
+        request.log.error({ traceId, err: error }, "inbound replay check failed; not run");
+        throw error;
+      }
       request.log.error({ traceId, err: error }, "inbound replay check unavailable; not run");
       return reply
         .status(503)
