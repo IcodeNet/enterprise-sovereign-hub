@@ -209,8 +209,11 @@ moment it has an answer, whatever the answer was: a **hammering** caller.
 `--respect-retry-after` uses the script's own small client instead, a
 **polite** caller: after a 503 it waits as long as the reply's `Retry-After`
 asks (1 s if it says nothing) before sending again on that connection, as
-the web app does. The two can behave very differently under overload (doc
-19, section 4, item 8). Each level also reports the time of 2xx replies
+the web app does (only a 503 is waited out, never a 429, at most 10 s, and
+never past the end of the level). The two can behave very differently under
+overload (doc 19, section 4, item 8). **Reply times leave the waits out**:
+the clock starts when each request is sent and stops at its answer, for both
+clients, and the results say so under each table. Each level also reports the time of 2xx replies
 alone ("Served p95") and the number and time of 503 replies, so quick
 refusals cannot hide slow turns.
 

@@ -305,12 +305,22 @@ export function renderMarkdown(report) {
       `${conditions.durationSeconds} s per level after ${conditions.warmupSeconds} s warm-up; ` +
       `model keys empty (offline turns only); load tool on the same machine as the API and database` +
       `${conditions.client ? `; client: ${conditions.client}` : ""}.`,
+    "",
+    REPLY_TIME_NOTE,
   );
   return `${lines.join("\n")}\n`;
 }
 
+/**
+ * What every reply time in the results measures, written under each table:
+ * a polite client's waits after a 503 are not reply time.
+ */
+export const REPLY_TIME_NOTE =
+  "Reply times run from sending each request to its full answer; the waits a polite client " +
+  "(--respect-retry-after) makes after a 503 are left out, as is any time between requests.";
+
 /** Longest wait a polite client honours, so a bad header cannot stall a level. */
-const MAX_POLITE_WAIT_MS = 10_000;
+export const MAX_POLITE_WAIT_MS = 10_000;
 
 /**
  * How long a polite client waits before sending again on this connection:
@@ -526,6 +536,7 @@ async function main() {
       postgres: database.description,
       durationSeconds: options.durationSeconds,
       apiNodeOptions: options.apiNodeOptions,
+      replyTime: REPLY_TIME_NOTE,
       client: options.respectRetryAfter
         ? "polite: waits out a 503's Retry-After (--respect-retry-after)"
         : "autocannon: sends again at once, whatever the reply",
