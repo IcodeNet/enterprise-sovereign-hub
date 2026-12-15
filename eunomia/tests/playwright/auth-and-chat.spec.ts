@@ -312,6 +312,17 @@ test("hint click sends exactly one follow-up turn", async ({ page }) => {
   ).toHaveCount(2);
 });
 
+/**
+ * A goal date the API will always accept: the last day of next year. The goal
+ * API refuses a date in the past, so a fixed date would make these tests fail
+ * once it passed (issue #119). The API uses the real clock, so this does too.
+ */
+const GOAL_YEAR = new Date().getUTCFullYear() + 1;
+const GOAL_DATE = `${GOAL_YEAR}-12-31`;
+/** A second goal, half a year later, for the home-deposit test. */
+const LATER_GOAL_YEAR = GOAL_YEAR + 1;
+const LATER_GOAL_DATE = `${LATER_GOAL_YEAR}-06-30`;
+
 const COMPARE_HOLDINGS = "How do my savings compare with products listed on the platform?";
 
 /**
@@ -1103,17 +1114,17 @@ test("a customer states, changes and removes their savings goal on the goal card
 
   await card.getByLabel("A home deposit").check();
   await card.getByLabel("Amount (£)").fill("£30,000");
-  await card.getByLabel("By").fill("2028-06-30");
+  await card.getByLabel("By").fill(LATER_GOAL_DATE);
   await card.getByLabel("When might you need the money?").selectOption("not_before_target");
   await card.getByLabel(/Balanced/).check();
   await card.getByRole("button", { name: "Save my goal" }).click();
-  await expect(button).toHaveText("Your goal: A home deposit: £30,000 by June 2028");
+  await expect(button).toHaveText(`Your goal: A home deposit: £30,000 by June ${LATER_GOAL_YEAR}`);
   await expect(page.getByTestId("goal-panel")).toBeHidden();
 
   // Saved on the server: a reload shows the same goal.
   await page.reload();
   await setBearerToken(page, "demo-customer-006");
-  await expect(button).toHaveText("Your goal: A home deposit: £30,000 by June 2028");
+  await expect(button).toHaveText(`Your goal: A home deposit: £30,000 by June ${LATER_GOAL_YEAR}`);
 
   await button.click();
   const panel = page.getByTestId("goal-panel");
@@ -1121,7 +1132,7 @@ test("a customer states, changes and removes their savings goal on the goal card
   await expect(card.getByLabel("Amount (£)")).toHaveValue("30000");
   await card.getByLabel("Amount (£)").fill("25000");
   await card.getByRole("button", { name: "Save my goal" }).click();
-  await expect(button).toContainText("£25,000 by June 2028");
+  await expect(button).toContainText(`£25,000 by June ${LATER_GOAL_YEAR}`);
 
   await button.click();
   await panel.getByRole("button", { name: "Remove" }).click();
@@ -1473,11 +1484,11 @@ test("changing or forgetting the goal in chat opens the goal card, and only the 
   await expect(card).toBeVisible();
   await card.getByLabel("A rainy-day fund").check();
   await card.getByLabel("Amount (£)").fill("6000");
-  await card.getByLabel("By").fill("2027-12-31");
+  await card.getByLabel("By").fill(GOAL_DATE);
   await card.getByLabel("When might you need the money?").selectOption("any_time");
   await card.getByLabel(/Conservative/).check();
   await card.getByRole("button", { name: "Save my goal" }).click();
-  await expect(button).toHaveText("Your goal: A rainy-day fund: £6,000 by December 2027");
+  await expect(button).toHaveText(`Your goal: A rainy-day fund: £6,000 by December ${GOAL_YEAR}`);
 
   await sendTurn(page, "My goal has changed");
   await expect(card.getByLabel("Amount (£)")).toHaveValue("6000");
@@ -1504,7 +1515,7 @@ test("the customer record shows the goal's versions and the conversation just he
   const goal = {
     purpose: "emergency_fund",
     targetMinorUnits: 500_000,
-    targetDate: "2027-12-31",
+    targetDate: GOAL_DATE,
     accessNeed: "any_time",
     riskProfile: "conservative",
     includeIsa: false,
@@ -1529,7 +1540,7 @@ test("the customer record shows the goal's versions and the conversation just he
   const versions = record.getByTestId("record-goal-versions").locator("li");
   await expect(versions).toHaveCount(2);
   await expect(versions.first()).toContainText("in force since");
-  await expect(versions.first()).toContainText("A rainy-day fund: £8,000 by December 2027");
+  await expect(versions.first()).toContainText(`A rainy-day fund: £8,000 by December ${GOAL_YEAR}`);
   await expect(versions.nth(1)).toContainText("changed: A rainy-day fund: £5,000");
 
   // The conversation this page just held; other tests may sign in as 002 at the same time.
