@@ -65,6 +65,9 @@ async function stream(
       // so the chat page can still tell a sign-in problem from an outage.
       const contentType = upstream.headers.get("content-type");
       if (contentType) responseHeaders.set("content-type", contentType);
+      // A refusal over the API's stream caps (429) says how long to wait.
+      const retryAfter = upstream.headers.get("retry-after");
+      if (retryAfter) responseHeaders.set("retry-after", retryAfter);
     }
     // "no-transform" stops proxies compressing or re-chunking the events;
     // "x-accel-buffering: no" tells nginx-style proxies not to hold them back.

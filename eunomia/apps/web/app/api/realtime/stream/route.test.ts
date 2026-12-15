@@ -123,6 +123,17 @@ test("the API's status and error body come back unchanged (401, 403, 500)", asyn
   }
 });
 
+test("a refusal over the stream caps keeps its 429 and Retry-After, so the page knows how long to wait", async () => {
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ errorClass: "stream_limited", retryable: true }), {
+      status: 429,
+      headers: { "content-type": "application/json", "retry-after": "5" },
+    })) as typeof fetch;
+  const response = await GET(call({ headers: { authorization: "Bearer demo-customer-001" } }));
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get("retry-after"), "5");
+});
+
 test("an unreachable API gives 502 with upstreamUnavailable", async () => {
   globalThis.fetch = (async () => {
     throw new TypeError("fetch failed");

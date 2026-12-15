@@ -15,6 +15,7 @@ import type { PolicyAuditOutcome } from "../policy-audit/contracts.js";
 export const ERROR_CLASSES = [
   "input_invalid",
   "rate_limited",
+  "stream_limited",
   "auth_unavailable",
   "auth_invalid",
   "maintenance",
@@ -58,6 +59,21 @@ export const ERROR_CATALOGUE = {
     httpStatus: 429,
     retry: "after_wait",
     customerMessage: "You're sending messages quickly. Please wait a moment.",
+    auditOutcome: null,
+    alert: false,
+  },
+  /**
+   * The developer view's live-event stream is over one of its caps (open
+   * streams per customer, or in all; realtime/live-stream.ts). 429, not 503:
+   * the server is healthy and the caller only needs to come back after
+   * Retry-After. Its own entry because `rate_limited` speaks of sending
+   * messages, which a stream does not do.
+   */
+  stream_limited: {
+    httpStatus: 429,
+    retry: "after_wait",
+    customerMessage:
+      "Too many live-event streams are open. The developer view reconnects by itself in a few seconds.",
     auditOutcome: null,
     alert: false,
   },

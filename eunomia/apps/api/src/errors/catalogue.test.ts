@@ -12,7 +12,7 @@ import {
 
 test("every error class from the design review has exactly one entry", () => {
   assert.deepEqual(Object.keys(ERROR_CATALOGUE).sort(), [...ERROR_CLASSES].sort());
-  assert.equal(ERROR_CLASSES.length, 14);
+  assert.equal(ERROR_CLASSES.length, 15);
 });
 
 test("every class decides status, retry and wording; only model fallbacks stay silent", () => {
