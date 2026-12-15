@@ -142,6 +142,16 @@ test("a failure slower than the fast-fail limit is 'fail slowly'; no reply in ti
   assert.equal(hung.errorRate, 1);
 });
 
+test("'fail fast' is judged on the slowest failure, not the fastest", () => {
+  const mixed = summariseTurns([turn(0, 5, 500), turn(0, FAST_FAIL_MS + 500, 500)]);
+  assert.equal(mixed.behaviour, "fail slowly");
+  assert.deepEqual(mixed.failedDurationMs, {
+    p50: 5,
+    p95: FAST_FAIL_MS + 500,
+    max: FAST_FAIL_MS + 500,
+  });
+});
+
 test("turns all served, but held longer than the limit, are 'served slowly'", () => {
   assert.equal(summariseTurns([turn(0, 5_000, 200)]).behaviour, "served slowly");
   assert.equal(summariseTurns([turn(0, 5, 200)]).behaviour, "no failures");
@@ -186,6 +196,22 @@ test("a fault's detection, recovery and first good turn are timed from the right
     tookMs: 8300,
     sentBeforeRestore: true,
   });
+});
+
+test("only a 503 counts as detection: no answer, or another code, does not", () => {
+  const result = analyseFault({
+    fault: "freeze",
+    faultAt: 1_000,
+    restoredAt: 30_000,
+    readyChecks: [
+      { sentAt: 1_000, endedAt: 3_000, status: null, failing: [] },
+      { sentAt: 3_100, endedAt: 3_200, status: 500, failing: [] },
+      { sentAt: 3_300, endedAt: 7_000, status: 503, failing: ["serverLock"] },
+    ],
+    turns: [],
+  });
+  assert.equal(result.detection.seconds, 6);
+  assert.equal(result.detection.firstNoAnswerSeconds, 2);
 });
 
 test("a fault that /ready never noticed, or never recovered from, reports nothing rather than a guess", () => {

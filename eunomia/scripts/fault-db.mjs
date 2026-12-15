@@ -2,7 +2,7 @@
  * A database fault test of the Eunomia API (E11, item 3 of section 4 in
  * docs/industrialisation/19-e11-resilience-inventory.md).
  *
- *   node scripts/fault-db.mjs                    # both faults, each held for 20 s
+ *   node scripts/fault-db.mjs                    # both faults, each held for 40 s
  *   node scripts/fault-db.mjs --faults freeze --hold 30
  *   node scripts/fault-db.mjs --help
  *
@@ -65,8 +65,13 @@ import {
 
 /** The two faults, in the order they run. */
 export const FAULTS = ["stop", "freeze"];
-/** How long each fault is held, in seconds: long enough for the server lock's heartbeat (every 5 s, 2 s to answer) to notice. */
-export const DEFAULT_HOLD_SECONDS = 20;
+/**
+ * How long each fault is held, in seconds. Longer than TURN_TIMEOUT_MS (25 s),
+ * so a turn the database holds for the whole fault shows as hung rather than
+ * as merely slow: a shorter hold caps every held turn's time at the hold
+ * itself, which once made a 20 s hold look like a 20 s limit in the API.
+ */
+export const DEFAULT_HOLD_SECONDS = 40;
 /** Seconds of normal traffic before each fault, so every fault starts from a working service. */
 export const BASELINE_SECONDS = 5;
 /** Seconds of traffic kept up after recovery, to see that it holds. */
