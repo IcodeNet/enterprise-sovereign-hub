@@ -25,6 +25,7 @@ import { noopTurnTelemetry, type TurnTelemetry } from "../trace/turn-telemetry.j
 import { unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
 import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
 import { turnRecordRef } from "../shared/turn-facts.js";
+import { MemoryInboundReplayGuard, type InboundReplayGuard } from "./inbound-replay.js";
 
 const InboundBody = z.object({
   customerId: z.string().min(1).max(128),
@@ -72,6 +73,12 @@ export interface InboundRouteDeps {
   goals?: GoalReader;
   /** Langfuse alerts that pause live models; none in route tests. */
   alertGuard?: AlertGuard;
+  /**
+   * Where seen message ids are kept. The server passes the PostgreSQL one
+   * whenever it has a database, so every API copy refuses the same replays;
+   * without one, a list in this process's memory.
+   */
+  replayGuard?: InboundReplayGuard;
 }
 
 function allowedChannelIds(raw: string | undefined): Set<string> {
@@ -183,46 +190,13 @@ function isFreshTimestamp(timestampSeconds: number, nowMs: number, maxAgeSeconds
   return ageMs >= 0 && ageMs <= maxAgeSeconds * 1000;
 }
 
-const replayCache = new Map<string, number>();
-
-function pruneReplayCache(nowMs: number): void {
-  for (const [key, expiresAt] of replayCache.entries()) {
-    if (expiresAt <= nowMs) {
-      replayCache.delete(key);
-    }
-  }
-}
-
-/**
- * Forgets a message id whose turn was not served (the "audit persistence
- * unavailable" 503), so the retry that its Retry-After invites is accepted
- * instead of refused as a duplicate. Safe: that turn wrote no policy audit
- * record and sent no reply, so running the same signed message again is
- * what the sender is asking for, exactly as a web chat retry after a 503
- * runs again (a 5xx reply is not kept for its Idempotency-Key). Approvals it
- * may have asked for are keyed per request, so a retry finds the same one.
- */
-function forgetReplayKey(key: string): void {
-  replayCache.delete(key);
-}
-
-function rememberReplayKey(key: string, nowMs: number, maxAgeSeconds: number): boolean {
-  pruneReplayCache(nowMs);
-  const existingExpiry = replayCache.get(key);
-  if (existingExpiry !== undefined && existingExpiry > nowMs) {
-    return false;
-  }
-
-  replayCache.set(key, nowMs + maxAgeSeconds * 1000);
-  return true;
-}
-
 export function registerInboundRoutes(
   app: FastifyInstance,
   deps: InboundRouteDeps,
   config: InboundRouteConfig = {},
 ): void {
   const outputGuardCheck = composeOutputGuard(deps.outputGuardCheck);
+  const replayGuard = deps.replayGuard ?? new MemoryInboundReplayGuard();
   const turnBreakers = new BreakerRegistry(breakersFromEnv());
   const turnDeps = (log: ChatTurnDeps["log"]): ChatTurnDeps => ({
     ...sharedTurnPorts(),
@@ -319,12 +293,29 @@ export function registerInboundRoutes(
       return reply.status(401).send({ error: "invalid signature" });
     }
 
+    const traceId = randomUUID();
     const replayKey = `${params.data.channel}:${channelId}:${body.data.customerId}:${body.data.externalMessageId}`;
-    if (rememberReplayKey(replayKey, nowMs, maxAgeSeconds) === false) {
+    // A message id is kept as long as its signature would pass the freshness check.
+    let firstSeen: boolean;
+    try {
+      firstSeen = await replayGuard.claim(replayKey, nowMs, maxAgeSeconds * 1000);
+    } catch (error: unknown) {
+      /*
+       * Fail closed: with the store unreachable the server cannot tell a
+       * replay from a new message, so the message is not run. Nothing has
+       * been done yet, so the same 503 and Retry-After as a turn whose trace
+       * could not be written invite a safe retry.
+       */
+      request.log.error({ traceId, err: error }, "inbound replay check unavailable; not run");
+      return reply
+        .status(503)
+        .header("retry-after", String(AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS))
+        .send({ error: "replay check unavailable", traceId });
+    }
+    if (firstSeen === false) {
       return reply.status(409).send({ error: "duplicate external message" });
     }
 
-    const traceId = randomUUID();
     const turnStartedAt = Date.now();
     const customerId = body.data.customerId;
     const auditUnavailable = () =>
@@ -413,7 +404,20 @@ export function registerInboundRoutes(
       goal: turnRecordRef(goal),
     });
     if (persisted === false) {
-      forgetReplayKey(replayKey);
+      /*
+       * Forget the message id, so the retry that the 503's Retry-After invites
+       * is accepted: this turn wrote no policy audit record and sent no reply,
+       * so running it again is what the sender asks for (as a web chat retry
+       * after a 503 runs again; an approval it asked for is keyed by the
+       * message, so a retry finds the same one). Not awaited, so a hanging
+       * database cannot hold the reply; if the delete fails, a retry is
+       * refused as a duplicate until the id runs out with its signature.
+       */
+      replayGuard
+        .forget(replayKey)
+        .catch((error: unknown) =>
+          request.log.error({ traceId, err: error }, "inbound message id could not be forgotten"),
+        );
       return auditUnavailable();
     }
     if (turnReply.kind === "error") {
