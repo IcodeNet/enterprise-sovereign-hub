@@ -95,6 +95,7 @@ There is no response cache and no shared cache (no Redis or similar). What is ke
 - readiness results and dependency probes (section 1.6);
 - the platform tool bindings read from `tools.json`, loaded once ([`platform/tool-bindings.ts`](../../apps/api/src/platform/tool-bindings.ts));
 - the FAQ corpus, loaded once; a failed load is not kept, so the next turn tries again ([`knowledge/corpus-faq.ts`](../../apps/api/src/knowledge/corpus-faq.ts));
+- each installation's `instance.json`, read once per process (a missing or unreadable file is not kept), and whether it has a FAQ corpus, checked once ([`domain/domain-pack.ts`](../../apps/api/src/domain/domain-pack.ts), `hasCorpus` in `knowledge/corpus-faq.ts`; E11, [doc 21](21-e11-throughput-profile.md), section 4, item 1). Editing either needs a restart, as for the domain packs, `tools.json` and the corpus;
 - organisation sign-in signing keys, fetched and kept by the token checker ([`auth/oidc-identity-resolver.ts`](../../apps/api/src/auth/oidc-identity-resolver.ts));
 - the review queue ids ([`review/review-queues.ts`](../../apps/api/src/review/review-queues.ts));
 - idempotent replies and the inbound replay check (section 1.2);

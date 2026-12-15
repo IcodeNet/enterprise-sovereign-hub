@@ -287,14 +287,50 @@ export function installationRouterErrors(
   );
 }
 
+/**
+ * Each installation's instance file, parsed, by its absolute path.
+ *
+ * Read once per process (E11, docs/industrialisation/21-e11-throughput-profile.md,
+ * next PR 1): it was read and parsed with readFileSync several times per
+ * turn, about 8% of the API thread's busy time at 50 connections. An edit
+ * to instance.json therefore needs a restart, the same as the domain packs
+ * above, the platform's tools.json and the FAQ corpus, which are also read
+ * once. Nothing promised a live edit: in the API image `clients/` is
+ * read-only (doc 18, section 4, item 5), so a change there is a new image
+ * and a restart anyway. Re-reading when the file's modification time
+ * changes was measured and not chosen: one stat call per read still costs
+ * about a quarter of a read and parse (0.7 against 2.9 microseconds on the
+ * shared workspace), and it would make instance.json the only installation
+ * file that reloads.
+ *
+ * Keyed by the resolved path, so two installations, or the same installation
+ * id under two clients folders (tests use a fresh temporary folder each),
+ * never share an entry. A missing or broken file is not kept: the next call
+ * tries again, as the FAQ corpus does. The kept value is frozen, so no
+ * caller can change what the next caller reads.
+ */
+const instances = new Map<string, Instance>();
+
 function readInstance(env: NodeJS.ProcessEnv, clientsDir: string): Instance {
+  const file = resolve(clientsDir, installationId(env), "instance.json");
+  const kept = instances.get(file);
+  if (kept) return kept;
+  let instance: Instance;
   try {
-    return JSON.parse(
-      readFileSync(join(clientsDir, installationId(env), "instance.json"), "utf8"),
-    ) as Instance;
+    instance = deepFreeze(JSON.parse(readFileSync(file, "utf8")) as Instance);
   } catch {
     return {};
   }
+  instances.set(file, instance);
+  return instance;
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const inner of Object.values(value)) deepFreeze(inner);
+  }
+  return value;
 }
 
 /** The installation's domain and customer type, from its instance file; savings and personal when it has none. */
