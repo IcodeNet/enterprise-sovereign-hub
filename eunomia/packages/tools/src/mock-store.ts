@@ -1,4 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { interestBetween, monthBounds, type RatePeriod } from "@eunomia/savings-engine";
 import { z } from "zod";
 
@@ -86,7 +88,13 @@ export interface FaqEntry {
  * notes for people.
  */
 export const SAMPLE_DATA_DIR = new URL("../../../domains/savings/sample-data/", import.meta.url);
-export const CLIENTS_DIR = new URL("../../../clients/", import.meta.url);
+/**
+ * The installations' folder: EUNOMIA_CLIENTS_DIR when set (the same setting
+ * the API reads, apps/api/src/dev/labels.ts), else the repo's `clients/`.
+ */
+export const CLIENTS_DIR = process.env.EUNOMIA_CLIENTS_DIR?.trim()
+  ? pathToFileURL(`${resolve(process.env.EUNOMIA_CLIENTS_DIR.trim())}/`)
+  : new URL("../../../clients/", import.meta.url);
 const SAMPLE_FILES = ["accounts", "products", "faqs"] as const;
 type SampleFile = (typeof SAMPLE_FILES)[number];
 

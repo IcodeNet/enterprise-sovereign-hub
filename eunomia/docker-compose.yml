@@ -3,12 +3,32 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+      # The release stamp (a build argument: a value handed to the image build).
+      # The API writes it on every trace as `release`. Compose cannot run git,
+      # so it takes EUNOMIA_RELEASE from your shell, or "dev" when unset:
+      #   EUNOMIA_RELEASE=$(git rev-parse HEAD) docker compose up --build
+      args:
+        EUNOMIA_RELEASE: ${EUNOMIA_RELEASE:-dev}
     environment:
+      # The API image defaults to NODE_ENV=production, where the start-up
+      # checks refuse the published demo sign-in tokens below and the file
+      # stores this demo uses (no database). This local demo is development
+      # on purpose: never copy it to a real deployment.
+      NODE_ENV: development
       PORT: "8787"
       EUNOMIA_AUTH_TOKENS_JSON: '{"demo-customer-001":{"customerId":"customer-001","role":"customer"},"demo-customer-002":{"customerId":"customer-002","role":"customer"},"demo-customer-003":{"customerId":"customer-003","role":"customer"},"demo-customer-004":{"customerId":"customer-004","role":"customer"},"demo-customer-005":{"customerId":"customer-005","role":"customer"},"demo-customer-006":{"customerId":"customer-006","role":"customer"},"demo-reviewer-001":{"customerId":"reviewer-001","role":"reviewer"}}'
       EUNOMIA_ALLOWED_ORIGINS: "http://localhost:3000"
     ports:
       - "8787:8787"
+    # How long `docker compose stop` waits after SIGTERM before forcing the stop.
+    # Docker's default is 10 seconds; the API may take up to 25 (a running chat
+    # turn, then its close steps: GRACEFUL_STOP_LIMIT_MS in
+    # apps/api/src/shared/graceful-stop.ts), so give it 30, as Azure Container
+    # Apps and Kubernetes do by default. Must equal PLATFORM_STOP_GRACE_MS in that
+    # file: a test there checks it.
+    stop_grace_period: 30s
+    # The image has its own HEALTHCHECK (every 30 seconds); this one replaces
+    # it here and checks every 10 seconds, so `web` can start sooner.
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8787/health >/dev/null || exit 1"]
       interval: 10s
@@ -19,6 +39,9 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      # The same commit, for the web image's labels only (it shows no version).
+      args:
+        EUNOMIA_RELEASE: ${EUNOMIA_RELEASE:-dev}
     environment:
       NEXT_PUBLIC_EUNOMIA_API_URL: http://api:8787
       NEXT_PUBLIC_EUNOMIA_BEARER_TOKEN: demo-customer-001
@@ -28,6 +51,7 @@ services:
         condition: service_healthy
     ports:
       - "3000:3000"
+    # Replaces the image's own HEALTHCHECK with a faster one, as for `api`.
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/chat >/dev/null || exit 1"]
       interval: 10s

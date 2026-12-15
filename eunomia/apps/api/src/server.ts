@@ -1,3 +1,4 @@
+import { ApiPresenceHolder } from "./shared/postgres-api-presence.js";
 import {
   FileHandoffChannel,
   memoryHandoffChannel,
@@ -13,7 +14,9 @@ import { registerAlertRoutes } from "./routes/alerts.js";
 import type { LabelFileStore } from "./dev/labels.js";
 import { registerProfileRoutes } from "./routes/profiles.js";
 import { devToolsEnabled } from "./shared/dev-tools.js";
-import { DependencyProbes, httpProbe, type Probe } from "./shared/dependency-probes.js";
+import { guardRouteSignIn } from "./auth/open-routes.js";
+import { guardRouteRoles } from "./auth/role-routes.js";
+import { DependencyProbes, httpProbe } from "./shared/dependency-probes.js";
 import { getAvailableProducts } from "@eunomia/tools";
 import { alertActionsFromEnv, LangfuseAlertGuard, type AlertGuard } from "./alerts/alert-guard.js";
 import { registerApprovalRoutes } from "./routes/approval.js";
@@ -29,16 +32,28 @@ import {
 } from "./platform/tool-bindings.js";
 import type { SavingsSourceFor } from "./approval/executors.js";
 import { registerRealtimeRoutes } from "./routes/realtime.js";
+import type { LiveStreamLimits } from "./realtime/live-stream.js";
 import {
   registerInboundRoutes,
   type InboundRouteConfig,
   type InboundRouteDeps,
 } from "./routes/inbound.js";
+import {
+  MemoryInboundReplayGuard,
+  PostgresInboundReplayGuard,
+  type InboundReplayGuard,
+} from "./routes/inbound-replay.js";
+import {
+  MemoryIdempotentReplies,
+  PostgresIdempotentReplies,
+  type IdempotentReplyStore,
+} from "./shared/idempotent-replies.js";
 import { registerTraceRoutes } from "./routes/trace.js";
 import { registerPublicApiRoutes, type PublicApiDeps } from "./routes/public-api.js";
 import { publicErrorFromCatalogue } from "./platform/errors.js";
 import { PostgresPlatformKeyStore } from "./platform/postgres-keys.js";
 import { PostgresPublicConversationStore } from "./platform/postgres-conversations.js";
+import { PostgresCustomerGrantStore } from "./platform/postgres-customer-grants.js";
 import type { GuardrailResult } from "./guardrails/guardrails.js";
 import type { Intent } from "./agent/intent-classifier.js";
 import type { IntentPolicyDecision } from "./agent/action-policy.js";
@@ -79,15 +94,27 @@ import { registerDevRowRoutes } from "./routes/dev-rows.js";
 import { registerDevErrorAnalysisRoutes } from "./routes/dev-error-analysis.js";
 import { registerInstallationRoutes } from "./routes/installation.js";
 import { registerDevInstallationRoutes } from "./routes/dev-installation.js";
-import { domainFloor, domainPack, installationSettings } from "./domain/domain-pack.js";
-import { installationRouter } from "./agent/intent-router.js";
+import { collectPlatformKeyRoutes, registerDevPolicyRoutes } from "./routes/dev-policy.js";
+import { publicKeyLimitPerMinute } from "./platform/authenticate.js";
+import {
+  assertInstallationPack,
+  domainFloor,
+  domainPack,
+  installationRouterErrors,
+  installationSettings,
+} from "./domain/domain-pack.js";
+import { installationRouter, ROUTER_ADAPTERS } from "./agent/intent-router.js";
 import { registerDevLabelRoutes } from "./routes/dev-labels.js";
 import { registerDevQuestionRoutes } from "./routes/dev-questions.js";
-import { registerGoalRoutes } from "./routes/goal.js";
+import { authenticateRequest } from "./auth/auth.js";
+import {
+  goalsFeature,
+  NO_GOALS_FEATURE,
+  type GoalReader,
+  type OpenGoals,
+} from "./domain/goals-feature.js";
 import pg from "pg";
-import { MemoryGoalStore, type GoalStore } from "./goals/goal-store.js";
 import { PostgresConversationStore } from "./conversation/postgres-conversation-store.js";
-import { PostgresGoalStore } from "./goals/postgres-goal-store.js";
 import { FileJsonRecordStore } from "./shared/file-json-record-store.js";
 import { TraceService } from "./trace/service.js";
 import { LangfuseSink, langfuseConfigFromEnv, type TraceSink } from "./trace/langfuse-sink.js";
@@ -96,19 +123,26 @@ import { noopTurnTelemetry, type TurnTelemetry } from "./trace/turn-telemetry.js
 import type { SpendGuard } from "./spend/spend-guard.js";
 import { DEFAULT_SPEND_LEDGER_PATH, spendGuardFromEnv } from "./spend/spend-config.js";
 import { FileTraceStore } from "./trace/store.js";
+import { withLogRedaction } from "./trace/log-redaction.js";
 import { PolicyAuditService } from "./policy-audit/service.js";
 import { JsonlPolicyAuditStore } from "./policy-audit/store.js";
 import type { PolicyAuditRecord } from "./policy-audit/contracts.js";
 import type { OnlineComposer } from "./agent/online-composer.js";
 import { POLICY_AUDIT_OUTCOMES, POLICY_AUDIT_STRICT_POLICY } from "./policy-audit/strict-policy.js";
-import type { ChatTurnDeps } from "./routes/chat-turn.js";
+import { breakersFromEnv, type ChatTurnDeps } from "./routes/chat-turn.js";
+import { SharedBreakers, type DependencyBreakers } from "./shared/circuit-breaker.js";
 import { ERROR_CATALOGUE, errorReplyBody, TurnError } from "./errors/catalogue.js";
 import {
   CustomerRateLimiter,
+  PostgresRateLimiter,
   rateLimitFromEnv,
   type RateLimitConfig,
+  type RateLimiter,
+  type RateLimitScope,
 } from "./shared/rate-limit.js";
 import { maintenanceResponse, readMaintenance } from "./shared/maintenance.js";
+import { closeConnectionsWhileStopping, stopGracefullyOnSignals } from "./shared/graceful-stop.js";
+import { watchPoolErrors } from "./shared/pg-pool-errors.js";
 import { readiness } from "./shared/readiness.js";
 
 const DEFAULT_APPROVAL_STORE_PATH = "./data/approvals.json";
@@ -126,6 +160,12 @@ const DEFAULT_API_PORT = 8787;
 const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:3000"];
 
 export interface BuildAppOptions {
+  /**
+   * How often, in milliseconds, the "API server running" lock is checked (database mode).
+   * Tests shorten it; a running server uses the default, PRESENCE_HEARTBEAT_MS (5 seconds),
+   * which is also used for 0 or less.
+   */
+  presenceHeartbeatMs?: number;
   /** Developer tools on the server (roadmap 18). Default: on outside production, off in production. */
   devTools?: boolean;
   /** Where labelled turns are written; tests point it at a temporary folder. */
@@ -145,7 +185,7 @@ export interface BuildAppOptions {
   /** Complaints and customers who need care, handed to a person (roadmap 13). */
   handoffStorePath?: string;
   /** Customer goals; default from EUNOMIA_DATABASE_URL (Postgres), else in memory. */
-  goalStore?: GoalStore;
+  goalStore?: GoalReader;
   /** Test seam: Langfuse alerts Eunomia acts on. Default: built from the environment. */
   alertGuard?: AlertGuard;
   /** Test seam: the alert webhook's secret. Default: EUNOMIA_LANGFUSE_WEBHOOK_SECRET. */
@@ -161,6 +201,8 @@ export interface BuildAppOptions {
   turnDeadlineMs?: number;
   /** Per-customer turn limit; default EUNOMIA_RATE_LIMIT_PER_MINUTE (30) per minute. */
   rateLimit?: RateLimitConfig;
+  /** The per-customer limiter itself (tests); otherwise built from `rateLimit` as below. */
+  rateLimiter?: RateLimiter;
   /** Maintenance switch file; default EUNOMIA_MAINTENANCE_FILE or ./data/maintenance.json. */
   maintenanceFile?: string;
   /** What runs after a reviewer approves, per action type; defaults to the production set. */
@@ -184,10 +226,18 @@ export interface BuildAppOptions {
   /** Backward-compat alias while callers migrate to outputGuardCheck. */
   outputGuardOverride?: (reply: string) => GuardrailResult;
   inboundRouteConfig?: InboundRouteConfig;
+  /** Test seam: where inbound message ids are kept. Default: Postgres with a database, else memory. */
+  inboundReplayGuard?: InboundReplayGuard;
+  /** Test seam: where Idempotency-Key replies are kept. Default: Postgres with a database, else memory. */
+  idempotentReplies?: IdempotentReplyStore;
+  /** Test seam: the model and tool breakers. Default: Postgres with a database (no trace file), else memory. */
+  breakers?: DependencyBreakers;
   /** Test seam: the public API's stores. Default: Postgres, or no public API without a database. */
-  publicApi?: Pick<PublicApiDeps, "keys" | "publicConversations">;
+  publicApi?: Pick<PublicApiDeps, "keys" | "publicConversations" | "customerGrants">;
   inboundPolicyEvaluator?: (intent: Intent) => IntentPolicyDecision;
   allowedCorsOrigins?: string[];
+  /** Test seam: the live-event stream's limits (realtime/live-stream.ts). Default: LIVE_STREAM_LIMITS. */
+  realtimeStreamLimits?: Partial<LiveStreamLimits>;
 }
 
 interface AppServices {
@@ -209,15 +259,18 @@ interface ChatRouteDeps {
   onlineComposer?: OnlineComposer;
   turnDepsOverride?: Partial<ChatTurnDeps>;
   turnDeadlineMs?: number;
-  rateLimiter: CustomerRateLimiter;
+  rateLimiter: RateLimiter;
   turnTelemetry: TurnTelemetry;
   spendGuard: SpendGuard;
   alertGuard: AlertGuard;
   conversations: ConversationStore;
   handoff: HandoffChannel;
-  goals: GoalStore;
+  goals: GoalReader;
   devTools: boolean;
   writes: WriteService;
+  realtimeStreamLimits?: Partial<LiveStreamLimits>;
+  idempotentReplies: IdempotentReplyStore;
+  breakers?: DependencyBreakers;
 }
 
 export function resolveExposeGuardrailVerdict(optionValue?: boolean, envValue?: string): boolean {
@@ -396,6 +449,8 @@ function registerRoutes(
       devTools: chatDeps.devTools,
       flaggedTurns: services.reviewOutbox ?? null,
       writes: chatDeps.writes,
+      idempotentReplies: chatDeps.idempotentReplies,
+      ...(chatDeps.breakers ? { breakers: chatDeps.breakers } : {}),
     },
   );
   registerApprovalRoutes(app, services.approvalService);
@@ -409,64 +464,144 @@ function registerRoutes(
   // Trace JSON and the live event stream feed the observability pane: developer tools only.
   if (chatDeps.devTools) {
     registerTraceRoutes(app, services.traceService);
-    registerRealtimeRoutes(app, allowedCorsOrigins);
+    registerRealtimeRoutes(app, allowedCorsOrigins, chatDeps.realtimeStreamLimits);
   }
   registerInboundRoutes(app, inboundDeps, inboundRouteConfig);
 }
 
 /**
- * Goals in Postgres when EUNOMIA_DATABASE_URL is set (decision 0001): the
- * table is created on start, and the pool closes with the server. Without
- * it, goals are kept in memory and lost on restart: fine for tests, said
- * loudly in development, and reported by /ready.
+ * Readiness for a store kept in Postgres: its table exists (the store's own
+ * ready(), an idempotent "create table if not exists" run at most once) and a
+ * bounded read of that table answers. The read only selects; the pool's time
+ * limits (3 s to connect, 5 s per statement, 6 s client wait) stop it hanging
+ * on a slow database. /ready is public, so its answer stays generic and the
+ * database's own error (host, port, role, database name) goes to the log
+ * only. A result is reused for 30 seconds (a failure for 5), as the
+ * dependency probes are, so frequent load-balancer polls never pile onto a
+ * slow database or take the pool's few connections from real turns.
+ *
+ * The cached "ok" follows the pool: when the pool reports a lost connection
+ * (its "error" event, for example when the database restarts or is stopped),
+ * the next check asks the database again instead of trusting an "ok" up to
+ * 30 seconds old. So /ready notices a lost database by itself, not only
+ * through the server lock. To avoid flapping, those error-driven checks run at
+ * most once a second per store: a database that drops several connections at
+ * once (one error each), or keeps dropping them, costs one extra small read a
+ * second, not one per error or per poll. An error is never forgotten: one that
+ * arrives inside that second is checked as soon as the second is over. A
+ * cached failure is left alone; it already expires after 5 seconds.
  */
+const DATABASE_STORE_CHECK_CACHE_MS = 30_000;
+/** A failure is reused for less time, so a recovered database takes traffic again sooner. */
+const DATABASE_STORE_FAILURE_CACHE_MS = 5_000;
+/** The least time between two checks that a pool error asks for (see above). */
+const DATABASE_STORE_ERROR_RECHECK_MS = 1_000;
+
+export function databaseStoreCheck(
+  pool: pg.Pool,
+  store: { ready(): Promise<void> },
+  table: "policy_audit" | "approvals" | "traces",
+  log: { warn(details: object, message: string): void },
+  now: () => number = Date.now,
+): () => Promise<string> {
+  let last: { at: number; result: Promise<string>; failed: boolean } | null = null;
+  /** When the pool last reported a lost connection. */
+  let poolErrorAt: number | null = null;
+  /** When a pool error last made a check run early. */
+  let errorRecheckAt: number | null = null;
+  pool.on("error", () => {
+    poolErrorAt = now();
+  });
+  const run = async () => {
+    try {
+      await store.ready();
+      await pool.query(`select 1 from ${table} limit 1`);
+      return "ok (database)";
+    } catch (error) {
+      log.warn({ err: error, table }, "readiness: database store unavailable");
+      return "unavailable: database not reachable or table not ready";
+    }
+  };
+  const start = () => {
+    const entry = { at: now(), result: run(), failed: false };
+    void entry.result.then((answer) => {
+      entry.failed = !answer.startsWith("ok");
+    });
+    last = entry;
+    return entry.result;
+  };
+  return () => {
+    if (last === null) return start();
+    const keepFor = last.failed ? DATABASE_STORE_FAILURE_CACHE_MS : DATABASE_STORE_CHECK_CACHE_MS;
+    const errorSinceLastCheck = !last.failed && poolErrorAt !== null && poolErrorAt >= last.at;
+    const errorRecheckAllowed =
+      errorRecheckAt === null || now() - errorRecheckAt >= DATABASE_STORE_ERROR_RECHECK_MS;
+    if (errorSinceLastCheck && errorRecheckAllowed) {
+      errorRecheckAt = now();
+      return start();
+    }
+    if (now() - last.at >= keepFor) return start();
+    return last.result;
+  };
+}
+
+/**
+ * In production the records the API keeps (approvals, traces, the policy
+ * audit log, conversations, spend counts) must live in the database. Without
+ * EUNOMIA_DATABASE_URL those stores fall back to JSON files on the server's
+ * own disk (and goals to memory): lost when a container restarts, split
+ * between copies of the server, and outside any backup, which breaks the
+ * audit log's guarantees. So production refuses to start instead. A
+ * deployment that wants files on purpose (a single-machine showcase) says so
+ * with EUNOMIA_ALLOW_FILE_STORES=on, exactly that word.
+ */
+export function assertDurableStorageForProduction(
+  env: NodeJS.ProcessEnv = process.env,
+): "not production" | "database" | "files allowed" {
+  if (env.NODE_ENV !== "production") return "not production";
+  if ((env.EUNOMIA_DATABASE_URL ?? "").trim() !== "") return "database";
+  if (env.EUNOMIA_ALLOW_FILE_STORES === "on") return "files allowed";
+  throw new Error(
+    "EUNOMIA_DATABASE_URL is not set: in production the API refuses to keep approvals, traces and the policy audit log in local files. Set EUNOMIA_DATABASE_URL to the PostgreSQL address, or set EUNOMIA_ALLOW_FILE_STORES=on to keep files on purpose.",
+  );
+}
+
 /**
  * One Postgres pool per server when EUNOMIA_DATABASE_URL is set, shared by
  * every store that lives there (goals, conversations), closed with the
  * server. Null without the setting.
  */
-function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
+export function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
   const url = process.env.EUNOMIA_DATABASE_URL;
   if (!url) return null;
   const pool = new pg.Pool({ connectionString: url, max: 5, ...POSTGRES_TIME_LIMITS });
+  // A connection the database ends, idle or checked out by a store, is logged rather
+  // than stopping the whole server (shared/pg-pool-errors.ts says why).
+  watchPoolErrors(pool, app.log);
   app.addHook("onClose", async () => pool.end());
   return pool;
 }
 
-function goalStoreFor(
-  given: GoalStore | undefined,
+/**
+ * The goal store through the goals feature hook (domain/goals-feature.ts):
+ * the domain's goal code registers it, and the core never imports it. Every
+ * installation gets a store, as before, so /ready and a customer's record
+ * read the same; a domain with goals and nothing registered stops the start.
+ */
+function goalsFor(
+  given: GoalReader | undefined,
   app: ReturnType<typeof Fastify>,
   pool: pg.Pool | null,
-): { store: GoalStore; probe: Probe } {
-  if (given) return { store: given, probe: async () => ({ status: "ok" }) };
-  if (!pool) {
-    if (process.env.NODE_ENV !== "test") {
-      app.log.warn(
-        "EUNOMIA_DATABASE_URL not set: goals are kept in memory and lost on restart (pnpm db:up)",
-      );
-    }
-    return {
-      store: new MemoryGoalStore(),
-      probe: async () => ({ status: "not configured", detail: "goals in memory" }),
-    };
-  }
-  const store = new PostgresGoalStore(pool);
-  const ready = store.ready();
-  ready.catch((error: unknown) => app.log.error({ err: error }, "goal table migration failed"));
+  goalsOn: boolean,
+): OpenGoals {
+  const feature = goalsFeature();
+  if (feature) return feature.open({ given, pool, log: app.log });
+  if (goalsOn) throw new Error(NO_GOALS_FEATURE);
+  const none: GoalReader = given ?? { current: async () => null, history: async () => [] };
   return {
-    store,
-    probe: async () => {
-      try {
-        await ready;
-        await pool.query("select 1");
-        return { status: "ok" };
-      } catch (error) {
-        return {
-          status: "degraded",
-          detail: error instanceof Error ? error.message : "unreachable",
-        };
-      }
-    },
+    reader: none,
+    probe: async () => ({ status: "not configured", detail: "no goals in this domain" }),
+    registerRoutes: () => {},
   };
 }
 
@@ -536,9 +671,31 @@ function conversationStoreFor(
 }
 
 export function buildApp(options: BuildAppOptions = {}) {
-  const app = Fastify({ logger: options.logger ?? true });
+  // The installation's domain pack, checked in full before anything reads it (E04 gap G4).
+  assertInstallationPack();
+  const app = Fastify({ logger: withLogRedaction(options.logger) });
+  // While stopping, replies end their connection, so kept-open connections do not hold the stop.
+  closeConnectionsWhileStopping(app);
+  // Before any route: a route with no sign-in check, and not listed as open, stops the start.
+  guardRouteSignIn(app);
+  // Likewise a signed-in route with no role check, unless ANY_SIGNED_IN_ROUTES says why (E04, G2).
+  guardRouteRoles(app);
+  // The public API's routes and the key scope each asks for, for the Policy Studio (E04, R8).
+  const platformKeyRoutes = collectPlatformKeyRoutes(app);
   // One Postgres pool for every store that lives there, when EUNOMIA_DATABASE_URL is set.
   const pool = databasePoolFor(app);
+  // Lets `platform-key move-legacy` see that this server is running, even while idle. While
+  // the lock is not held, the public API answers 503 and /ready fails (a server that has lost
+  // it must not serve unseen). An unreachable database does not stop the start: it keeps retrying.
+  const presence = pool
+    ? new ApiPresenceHolder(process.env.EUNOMIA_DATABASE_URL!, app.log, {
+        heartbeatMs: options.presenceHeartbeatMs,
+      })
+    : null;
+  if (presence) {
+    app.addHook("onReady", () => presence.start());
+    app.addHook("onClose", () => presence.stop());
+  }
   /**
    * Anything that escapes a route is answered from the error catalogue, never
    * with the internal message (Fastify's default 500 body echoes it, which was
@@ -583,6 +740,12 @@ export function buildApp(options: BuildAppOptions = {}) {
     process.env.EUNOMIA_ALLOWED_ORIGINS,
     process.env.NODE_ENV,
   );
+  // Checked before any route exists, so a server that would lose its records never listens.
+  if (assertDurableStorageForProduction() === "files allowed") {
+    app.log.warn(
+      "EUNOMIA_ALLOW_FILE_STORES=on: production keeps its records in local files, not the database",
+    );
+  }
   const exposeGuardrailVerdict = resolveExposeGuardrailVerdict(
     options.exposeGuardrailVerdict,
     process.env.EUNOMIA_EXPOSE_GUARDRAIL_VERDICT,
@@ -642,11 +805,90 @@ export function buildApp(options: BuildAppOptions = {}) {
     });
   });
 
-  // One limiter for both channels: a customer's limit counts turns however they arrive.
-  const rateLimiter = new CustomerRateLimiter(options.rateLimit ?? rateLimitFromEnv());
+  /*
+   * Rate limits are kept in PostgreSQL when this server keeps its turns'
+   * records there, so every API copy on the database shares one count (doc
+   * 19 section 4, item 9). A server given a trace file (tests, e2e) is a
+   * single copy: its limits stay in memory, so test files running side by
+   * side never share a customer's count.
+   */
+  const limiterFor = (config: RateLimitConfig, scope: RateLimitScope): RateLimiter => {
+    const shared = Boolean(pool && !options.traceStorePath);
+    // Said once at start, so an operator running several copies can see the count is shared.
+    app.log.info(
+      { rateLimitScope: scope, rateLimitStore: shared ? "postgres" : "memory" },
+      shared
+        ? "rate limit kept in PostgreSQL: shared by every API copy on this database"
+        : "rate limit kept in this process's memory: each API copy counts on its own",
+    );
+    return pool && shared
+      ? new PostgresRateLimiter(pool, config, scope, {
+          onBackgroundError: (error) => app.log.warn({ err: error }, "rate limit sweep failed"),
+        })
+      : new CustomerRateLimiter(config);
+  };
+  // One limiter for every channel: a customer's limit counts turns however they arrive.
+  const rateLimiter =
+    options.rateLimiter ?? limiterFor(options.rateLimit ?? rateLimitFromEnv(), "customer");
+  /*
+   * The model and tool breakers are kept in PostgreSQL when this server keeps
+   * its turns' records there, so when one API copy finds a model or tool down
+   * every copy on the database stops calling it (doc 19 section 4, item 9).
+   * One set for every channel. A server given a trace file (tests, e2e) is a
+   * single copy: each channel keeps its own set in memory, as before, so test
+   * files running side by side never trip each other's breakers.
+   */
+  const sharedBreakers = Boolean(pool && !options.traceStorePath);
+  const breakers: DependencyBreakers | undefined =
+    options.breakers ??
+    (pool && sharedBreakers
+      ? new SharedBreakers(pool, breakersFromEnv(), {
+          onError: (error, action) =>
+            app.log.warn(
+              { err: error, breakerAction: action },
+              "shared breaker store failed; this copy's own breakers still apply",
+            ),
+        })
+      : undefined);
+  // Said once at start, so an operator running several copies can see the breakers are shared.
+  const breakerStore = breakers instanceof SharedBreakers ? "postgres" : "memory";
+  /*
+   * A model whose quota ran out stays off for every copy for up to an hour
+   * (QUOTA_BREAKER_SHARED_MS), also across a restart: say so at start, with
+   * when each closes, so an operator is not left wondering why a model is
+   * unused (docs/runbooks/model-quota-breaker.md). Not awaited: start-up
+   * never waits on it, and a failed read is only logged.
+   */
+  if (breakers instanceof SharedBreakers) {
+    breakers
+      .openQuotaBreakers()
+      .then((open) => {
+        if (open.length === 0) return;
+        app.log.warn(
+          { quotaBreakers: open, errorClass: "model_quota_exhausted" },
+          "model quota breakers still open from before this start: these models are not called until each closes or an operator resets it (docs/runbooks/model-quota-breaker.md)",
+        );
+      })
+      .catch((error: unknown) =>
+        app.log.warn({ err: error }, "could not list open model quota breakers at start"),
+      );
+  }
+  app.log.info(
+    { breakerStore },
+    breakerStore === "postgres"
+      ? "model and tool breakers kept in PostgreSQL: one copy finding a dependency down stops every copy calling it"
+      : "model and tool breakers kept in this process's memory: each API copy opens its own",
+  );
   const executors = options.approvalExecutors ?? defaultApprovalExecutors();
   // Refuse to start if an action the policy can send to a reviewer could never run.
   assertExecutorsCover(executors);
+  // Each store is in Postgres with a database, unless a path was given (tests, e2e).
+  const traceRepository =
+    pool && !options.traceStorePath ? new PostgresTraceRepository(pool) : undefined;
+  const approvalRepository =
+    pool && !options.approvalStorePath ? new PostgresApprovalRepository(pool) : undefined;
+  const policyAuditStore =
+    pool && !options.policyAuditPath ? new PostgresPolicyAuditStore(pool) : undefined;
   const services = createServices(
     {
       approvalStorePath,
@@ -655,10 +897,10 @@ export function buildApp(options: BuildAppOptions = {}) {
       policyAuditPath,
     },
     executors,
-    pool && !options.traceStorePath ? new PostgresTraceRepository(pool) : undefined,
-    pool && !options.approvalStorePath ? new PostgresApprovalRepository(pool) : undefined,
+    traceRepository,
+    approvalRepository,
     pool && !options.challengeStorePath ? new PostgresChallengeRepository(pool) : undefined,
-    pool && !options.policyAuditPath ? new PostgresPolicyAuditStore(pool) : undefined,
+    policyAuditStore,
   );
   /**
    * Human review requests go to a Langfuse annotation queue through an outbox
@@ -736,7 +978,12 @@ export function buildApp(options: BuildAppOptions = {}) {
       log: app.log,
     });
   const handoff = handoffChannelFor(options.handoffStorePath, pool);
-  const goals = goalStoreFor(options.goalStore, app, pool);
+  const goals = goalsFor(
+    options.goalStore,
+    app,
+    pool,
+    domainPack(installationSettings().domain).features.goals,
+  );
   const conversations = conversationStoreFor(options.conversationStorePath, pool, app);
   /**
    * Platform writes (giving notice, a missed bin): recorded in Postgres with a database,
@@ -784,9 +1031,20 @@ export function buildApp(options: BuildAppOptions = {}) {
     alertGuard,
     conversations,
     handoff,
-    goals: goals.store,
+    goals: goals.reader,
     devTools: options.devTools ?? devToolsEnabled(),
+    realtimeStreamLimits: options.realtimeStreamLimits,
     writes,
+    // Shared by every API copy on the database, so a retried turn is replayed whichever copy it reaches.
+    idempotentReplies:
+      options.idempotentReplies ??
+      (pool
+        ? new PostgresIdempotentReplies(pool, {
+            onBackgroundError: (error) =>
+              app.log.warn({ err: error }, "idempotent reply sweep or wait failed"),
+          })
+        : new MemoryIdempotentReplies()),
+    ...(breakers ? { breakers } : {}),
   };
   const inboundRouteDeps: InboundRouteDeps = {
     approvalService: services.approvalService,
@@ -803,7 +1061,16 @@ export function buildApp(options: BuildAppOptions = {}) {
     spendGuard,
     alertGuard,
     handoff,
-    goals: goals.store,
+    goals: goals.reader,
+    // Shared by every API copy on the database, so a replay is refused whichever copy it reaches.
+    replayGuard:
+      options.inboundReplayGuard ??
+      (pool
+        ? new PostgresInboundReplayGuard(pool, (error) =>
+            app.log.warn({ err: error }, "inbound replay sweep failed; retried next minute"),
+          )
+        : new MemoryInboundReplayGuard()),
+    ...(breakers ? { breakers } : {}),
   };
   // Spans are batched; send what is left when the server stops.
   app.addHook("onClose", async () => turnTelemetry.flush());
@@ -816,52 +1083,84 @@ export function buildApp(options: BuildAppOptions = {}) {
    * spans dropped, review requests kept in the outbox); they show as degraded.
    */
   const ollamaBase = (process.env.EUNOMIA_OLLAMA_BASE_URL ?? "").replace(/\/v1\/?$/, "");
-  const probes = new DependencyProbes({
-    langfuse: httpProbe(langfuse ? `${langfuse.host.replace(/\/+$/, "")}/api/public/health` : null),
-    // The same address the composer calls; listing models uses no tokens.
-    openai: httpProbe(
-      process.env.OPENAI_API_KEY
-        ? `${process.env.EUNOMIA_OPENAI_BASE_URL ?? "https://api.openai.com/v1"}/models`
-        : null,
-      {
-        headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY ?? ""}` },
+  const probes = new DependencyProbes(
+    {
+      langfuse: httpProbe(
+        langfuse ? `${langfuse.host.replace(/\/+$/, "")}/api/public/health` : null,
+      ),
+      // The same address the composer calls; listing models uses no tokens.
+      openai: httpProbe(
+        process.env.OPENAI_API_KEY
+          ? `${process.env.EUNOMIA_OPENAI_BASE_URL ?? "https://api.openai.com/v1"}/models`
+          : null,
+        {
+          headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY ?? ""}` },
+        },
+      ),
+      ollama: httpProbe(ollamaBase ? `${ollamaBase}/api/tags` : null),
+      reviewQueue: async () => {
+        if (!reviewOutbox) return { status: "not configured" };
+        const { waiting, oldest, rejected } = await reviewOutbox.backlog();
+        const setAside = rejected > 0 ? `${rejected} refused by Langfuse` : null;
+        if (waiting === 0 && !setAside) return { status: "ok" };
+        const parts = [waiting > 0 ? `${waiting} waiting since ${oldest}` : null, setAside];
+        return { status: "degraded", detail: parts.filter(Boolean).join("; ") };
       },
-    ),
-    ollama: httpProbe(ollamaBase ? `${ollamaBase}/api/tags` : null),
-    reviewQueue: async () => {
-      if (!reviewOutbox) return { status: "not configured" };
-      const { waiting, oldest, rejected } = await reviewOutbox.backlog();
-      const setAside = rejected > 0 ? `${rejected} refused by Langfuse` : null;
-      if (waiting === 0 && !setAside) return { status: "ok" };
-      const parts = [waiting > 0 ? `${waiting} waiting since ${oldest}` : null, setAside];
-      return { status: "degraded", detail: parts.filter(Boolean).join("; ") };
+      goalStore: goals.probe,
+      qualityAlerts: async () => {
+        const firing = alertGuard.onlineBlockedBy();
+        return firing
+          ? { status: "degraded", detail: `live models paused: ${firing.title}` }
+          : { status: "ok" };
+      },
     },
-    goalStore: goals.probe,
-    qualityAlerts: async () => {
-      const firing = alertGuard.onlineBlockedBy();
-      return firing
-        ? { status: "degraded", detail: `live models paused: ${firing.title}` }
-        : { status: "ok" };
-    },
-  });
+    Date.now,
+    (name, error) =>
+      app.log.warn({ err: error, probe: name }, "readiness: dependency probe failed"),
+  );
+  // Each store checked where it lives: its Postgres table, or its file.
+  const auditStoreCheck =
+    pool && policyAuditStore
+      ? databaseStoreCheck(pool, policyAuditStore, "policy_audit", app.log)
+      : policyAuditPath;
+  const approvalStoreCheck =
+    pool && approvalRepository
+      ? databaseStoreCheck(pool, approvalRepository, "approvals", app.log)
+      : approvalStorePath;
+  const traceStoreCheck =
+    pool && traceRepository
+      ? databaseStoreCheck(pool, traceRepository, "traces", app.log)
+      : traceStorePath;
   app.get("/ready", async (_request, reply) => {
     const result = await readiness(
       {
-        auditStore: policyAuditPath,
-        approvalStore: approvalStorePath,
-        traceStore: traceStorePath,
+        auditStore: auditStoreCheck,
+        approvalStore: approvalStoreCheck,
+        traceStore: traceStoreCheck,
       },
       async () => {
         try {
           await getAvailableProducts.execute({}, { customerId: "readiness-probe" });
           return "ok";
         } catch (error) {
-          return `unavailable: ${error instanceof Error ? error.message : "read failed"}`;
+          // /ready is public: the real error goes to the log only.
+          app.log.warn({ err: error }, "readiness: account data unavailable");
+          return "unavailable: account data could not be read";
         }
       },
     );
     const dependencies = await probes.check();
-    return reply.status(result.ready ? 200 : 503).send({ ...result, dependencies });
+    const lockLost = presence !== null && !presence.held();
+    const answer = lockLost
+      ? {
+          ready: false,
+          checks: {
+            ...result.checks,
+            serverLock: "unavailable: the API server lock is not held; retrying",
+          },
+        }
+      : result;
+    return reply.status(answer.ready ? 200 : 503).send({ ...answer, dependencies });
   });
   registerRoutes(
     app,
@@ -872,12 +1171,14 @@ export function buildApp(options: BuildAppOptions = {}) {
     options.inboundRouteConfig,
   );
   // Only where keys and receipts can be stored: no database, no public API.
+  const keyLimitPerMinute = publicKeyLimitPerMinute();
   const publicStores =
     options.publicApi ??
     (pool
       ? {
           keys: new PostgresPlatformKeyStore(pool),
           publicConversations: new PostgresPublicConversationStore(pool),
+          customerGrants: new PostgresCustomerGrantStore(pool),
         }
       : null);
   if (publicStores) {
@@ -886,10 +1187,8 @@ export function buildApp(options: BuildAppOptions = {}) {
       ...publicStores,
       conversations,
       writes,
-      keyLimiter: new CustomerRateLimiter({
-        maxPerWindow: Number(process.env.EUNOMIA_PUBLIC_KEY_LIMIT_PER_MINUTE) || 600,
-        windowMs: 60_000,
-      }),
+      ...(presence ? { serverLockHeld: () => presence.held() } : {}),
+      keyLimiter: limiterFor({ maxPerWindow: keyLimitPerMinute, windowMs: 60_000 }, "platform_key"),
     });
   }
   registerFeedbackRoutes(app, feedbackService, services.traceService);
@@ -897,10 +1196,17 @@ export function buildApp(options: BuildAppOptions = {}) {
   // The safety floor's replies are the domain's own: a pack without them stops the start (fix 2).
   domainFloor(pack);
   // So is the router adapter it names (fix 5): an unknown name stops the start, not a turn.
+  // Each router named in the pack or the platform's instance file must have an adapter (E04 G4).
+  const routerErrors = installationRouterErrors(Object.keys(ROUTER_ADAPTERS));
+  if (routerErrors.length > 0) {
+    throw new Error(
+      `The installation names an unknown router, so the server will not start:\n  - ${routerErrors.join("\n  - ")}`,
+    );
+  }
   installationRouter();
   // The savings goal is a domain feature: no goal routes where the domain has none (a council).
   if (pack.features.goals) {
-    registerGoalRoutes(app, goals.store);
+    goals.registerRoutes(app, authenticateRequest);
   }
   // The Scenario Player's questions: developer view only, 404 wherever developer tools are off.
   registerDevQuestionRoutes(app, options.devTools ?? devToolsEnabled());
@@ -908,7 +1214,7 @@ export function buildApp(options: BuildAppOptions = {}) {
   registerInstallationRoutes(app);
   // What the server keeps about the signed-in customer: developer view only, like the questions.
   registerDevCustomerRecordRoutes(app, options.devTools ?? devToolsEnabled(), {
-    goals: goals.store,
+    goals: goals.reader,
     conversations,
     handoff,
   });
@@ -936,6 +1242,11 @@ export function buildApp(options: BuildAppOptions = {}) {
     options.devTools ?? devToolsEnabled(),
     options.labelStore ? { labels: options.labelStore } : {},
   );
+  // The Policy Studio: today's rules, read only, reviewers only, developer view only (E04, issue #5).
+  registerDevPolicyRoutes(app, options.devTools ?? devToolsEnabled(), {
+    platformKeyRoutes: () => platformKeyRoutes,
+    keyLimitPerMinute,
+  });
   registerAlertRoutes(app, {
     guard: alertGuard,
     secret: options.alertWebhookSecret ?? process.env.EUNOMIA_LANGFUSE_WEBHOOK_SECRET,
@@ -1003,6 +1314,13 @@ function validateStrictOutcomes(
 
 async function main() {
   const app = buildApp();
+  // Close on SIGTERM (a platform's stop) or SIGINT (Ctrl+C), so the onClose steps run.
+  stopGracefullyOnSignals({
+    close: () => app.close(),
+    exit: (code) => process.exit(code),
+    signals: process,
+    log: app.log,
+  });
 
   const port = Number(process.env.PORT ?? DEFAULT_API_PORT);
   await app.listen({ port, host: "0.0.0.0" });

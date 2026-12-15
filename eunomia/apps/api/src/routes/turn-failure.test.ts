@@ -6,10 +6,12 @@
  * row, no event and no wording.
  */
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { TOOL_TIME_LIMIT_MS, ToolTimeoutError } from "@eunomia/tools/kit";
+import { OutboundError } from "../platform/outbound.js";
 import { realtimeEventBus, type RealtimeEvent } from "../realtime/event-bus.js";
 import { buildApp } from "../server.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
@@ -90,7 +92,8 @@ test("web chat: a step that throws fails closed with wording, an audit row and a
 test("inbound: a step that throws fails closed the same way", async () => {
   await withBrokenApp(async (app, dir) => {
     const message = "what is my balance?";
-    const externalMessageId = "turn-failure-1";
+    // A fresh id each run: the database replay check keeps ids for 5 minutes (issue #140).
+    const externalMessageId = `turn-failure-${randomUUID()}`;
     const timestamp = Math.floor(Date.now() / 1000);
     const signed = [
       ["channel", "telegram"],
@@ -195,4 +198,61 @@ test("an account service that stays down: 200 with plain wording, retryable, and
       await app.close();
     }
   });
+});
+
+/**
+ * E06 PR 3: a tool past its own time limit (ToolTimeoutError) fails the turn
+ * exactly as a platform that does not answer does: retried once, then
+ * tool_unavailable with the same fixed reply. And the run-tool step hands the
+ * turn's deadline signal to the agent, so the savings data reads get it.
+ */
+test("a tool past its time limit ends the turn like a platform timeout: same class, same reply, and the agent got the turn's signal", async () => {
+  const outcomes: Array<{ errorClass: string; reply: string; retryable: boolean; status: number }> =
+    [];
+  const signals: Array<AbortSignal | undefined> = [];
+  for (const failure of [
+    () => new ToolTimeoutError("getAccountDetails", TOOL_TIME_LIMIT_MS),
+    () => new OutboundError("no answer within 5000 ms", "timeout"),
+  ]) {
+    await withTempDir("eunomia-tool-timeout-", async (dir) => {
+      let calls = 0;
+      const app = buildApp({
+        approvalStorePath: join(dir, "approvals.json"),
+        challengeStorePath: join(dir, "challenges.json"),
+        traceStorePath: join(dir, "traces.json"),
+        policyAuditPath: join(dir, "policy-audit.jsonl"),
+        chatTurnDeps: {
+          sleep: async () => {},
+          runAgent: async (_message, ctx) => {
+            calls += 1;
+            signals.push(ctx.signal);
+            throw failure();
+          },
+        },
+      });
+      try {
+        const response = await app.inject({
+          method: "POST",
+          url: "/v1/chat",
+          headers: { authorization: "Bearer demo-customer-001" },
+          payload: { message: "what is my balance?" },
+        });
+        const body = response.json() as { errorClass: string; reply: string; retryable: boolean };
+        outcomes.push({
+          errorClass: body.errorClass,
+          reply: body.reply,
+          retryable: body.retryable,
+          status: response.statusCode,
+        });
+        assert.equal(calls, 2, "retried once, like any outage");
+        assert.doesNotMatch(response.body, /8000 ms|5000 ms/);
+      } finally {
+        await app.close();
+      }
+    });
+  }
+  assert.equal(outcomes[0]?.errorClass, "tool_unavailable");
+  assert.deepEqual(outcomes[0], outcomes[1]);
+  assert.equal(signals.length, 4);
+  assert.ok(signals.every((signal) => signal instanceof AbortSignal));
 });

@@ -8,6 +8,7 @@ import type { Pool } from "pg";
 import type { CareKind } from "./care-signals.js";
 import { handoffReference, type HandoffChannel, type HandoffRequest } from "./handoff.js";
 import { maskText } from "../trace/trace-mask.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const HANDOFFS_SCHEMA = `
 create table if not exists handoffs (
@@ -43,13 +44,10 @@ export class PostgresHandoffChannel implements HandoffChannel {
   public constructor(private readonly pool: Pool) {}
 
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(HANDOFFS_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        this.migrated = null;
-        throw error;
-      });
+    this.migrated ??= runMigration(this.pool, HANDOFFS_SCHEMA).catch((error: unknown) => {
+      this.migrated = null;
+      throw error;
+    });
     return this.migrated;
   }
 

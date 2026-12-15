@@ -2,6 +2,7 @@
   "composePrompt": "3769ff86",
   "classifyPrompt": "2c84d0b5",
   "data": "mock-data-2026-11-27.1",
+  "verifierSet": "1",
   "primaryClassifier": "(default)",
   "classifierMinConfidence": "(default)",
   "ollamaModels": "(default)"

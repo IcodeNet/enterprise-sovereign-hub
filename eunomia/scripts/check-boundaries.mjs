@@ -1,0 +1,298 @@
+#!/usr/bin/env node
+/**
+ * Layer boundary check for E01 (platform extraction and modularisation).
+ *
+ * Three layers (docs/installation-extraction.md):
+ *   core      the same for every platform and domain
+ *   savings   code that exists only for the savings domain
+ *   councils  code that exists only for the councils domain
+ * (A fourth layer, the installation, is data only: clients/<id>/*.json.)
+ *
+ * What it does: reads every import in the shipped (non-test) TypeScript of the
+ * API, the web app and the packages, works out which layer each file is in
+ * (the lists below), and reports every import that crosses a layer the wrong
+ * way. The one that matters: a CORE file importing from SAVINGS or COUNCILS
+ * code. The core must not know a domain exists.
+ *
+ * Usage (from eunomia/):
+ *   node scripts/check-boundaries.mjs            print the inventory
+ *   node scripts/check-boundaries.mjs --json     the same, as JSON
+ *   node scripts/check-boundaries.mjs --check    exit 1 if an import is not in
+ *                                                scripts/boundary-allowlist.json,
+ *                                                or if the list holds an entry
+ *                                                that no longer exists (so the
+ *                                                list can only shrink)
+ *   node scripts/check-boundaries.mjs --write-allowlist
+ *                                                write today's list (use once,
+ *                                                then only delete entries)
+ *   --root <folder>                              check another tree laid out
+ *                                                like eunomia/ (used by the
+ *                                                script's own test); also
+ *                                                --root=<folder>. An empty value,
+ *                                                a missing path, a file, or any
+ *                                                unknown argument exits 2
+ *
+ * CI runs --check on every pull request (.github/workflows/eunomia-pr.yml).
+ * The plan it serves: docs/industrialisation/13-e01-extraction-plan.md.
+ *
+ * Imports are read with a regular expression, not a compiler, so a type-only
+ * import counts the same as a value import. That is deliberate: a type from a
+ * domain module is still a dependency on it.
+ */
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Arguments. Anything not understood is a usage error: one plain line, exit 2,
+// never a silent fall back to the real tree. "--root <folder>" and
+// "--root=<folder>" both work; an empty value, a path that does not exist or a
+// path that is a file (not a folder) is a usage error too.
+const FLAGS = new Set(["--check", "--json", "--write-allowlist"]);
+function usageError(message) {
+  console.error(`check-boundaries: ${message}`);
+  process.exit(2);
+}
+let rootValue;
+const args = process.argv.slice(2);
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i];
+  if (FLAGS.has(arg)) continue;
+  if (arg === "--root" || arg.startsWith("--root=")) {
+    if (rootValue !== undefined) usageError("--root given more than once");
+    const value = arg === "--root" ? args[++i] : arg.slice("--root=".length);
+    if (!value || value.startsWith("--"))
+      usageError("--root needs a folder, e.g. --root ../some-tree");
+    rootValue = value;
+    continue;
+  }
+  usageError(
+    `unknown argument: ${arg} (expected --check, --json, --write-allowlist, --root <folder>)`,
+  );
+}
+let ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+if (rootValue !== undefined) {
+  ROOT = resolve(rootValue);
+  if (!existsSync(ROOT)) usageError(`--root folder not found: ${ROOT}`);
+  if (!statSync(ROOT).isDirectory()) usageError(`--root is not a folder: ${ROOT}`);
+}
+const ALLOWLIST = join(ROOT, "scripts", "boundary-allowlist.json");
+
+// Folders whose shipped code is scanned.
+const SCAN = ["apps/api/src", "apps/web/app", "packages"];
+
+// Code that exists only for one domain. Everything else scanned is core.
+// A path ending in "/" means the whole folder.
+const SAVINGS = [
+  "packages/tools/",
+  "packages/savings-engine/",
+  "apps/api/src/goals/",
+  "apps/api/src/domain/routers/savings.ts",
+  "apps/api/src/dev/savings-platform.ts",
+  "apps/web/app/api/goal/",
+  "apps/web/app/chat/model/goal.ts",
+  "apps/web/app/chat/hooks/useGoal.ts",
+  "apps/web/app/chat/components/GoalCard.tsx",
+  "apps/web/app/chat/components/GoalSuggestionRow.tsx",
+  "apps/web/app/chat/features/goals.tsx",
+];
+// Core files that sit inside a domain folder above. Checked first, so they
+// count as core: an import of them is not a coupling, and they must not
+// import domain code themselves. The tool kit (E01 PR 5) is the
+// domain-neutral plumbing of packages/tools, served as "@eunomia/tools/kit".
+const CORE_INSIDE_DOMAIN = ["packages/tools/src/kit.ts"];
+const COUNCILS = [
+  "apps/api/src/domain/routers/councils.ts",
+  "apps/api/src/dev/council-platform.ts",
+];
+
+// Words that mark savings-only content, for the secondary "vocabulary" count.
+const SAVINGS_WORDS =
+  /\b(savings?|FSCS|ISA|notice account|fixed[- ]term|easy[- ]access|getFscsCoverage|getAccountDetails|getAvailableProducts|compareProducts|portfolio|hindsight)\b/gi;
+
+const PACKAGE_DIRS = {
+  "@eunomia/api": "apps/api",
+  "@eunomia/web": "apps/web",
+};
+
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    if (name === "node_modules" || name === "dist" || name === ".next" || name === "__golden__")
+      continue;
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else if (
+      /\.(ts|tsx|mts)$/.test(name) &&
+      !/\.test\.(ts|tsx|mts)$/.test(name) &&
+      !name.endsWith(".d.ts")
+    )
+      out.push(p);
+  }
+  return out;
+}
+
+const layerOf = (rel) => {
+  const hit = (list) => list.some((p) => (p.endsWith("/") ? rel.startsWith(p) : rel === p));
+  if (hit(CORE_INSIDE_DOMAIN)) return "core";
+  if (hit(SAVINGS)) return "savings";
+  if (hit(COUNCILS)) return "councils";
+  return "core";
+};
+
+function candidates(base) {
+  const noExt = base.replace(/\.(js|jsx|mjs)$/, "");
+  return [
+    base,
+    `${noExt}.ts`,
+    `${noExt}.tsx`,
+    `${noExt}.mts`,
+    join(noExt, "index.ts"),
+    join(base, "index.ts"),
+  ];
+}
+
+function resolveSpecifier(spec, fromFile) {
+  if (spec.startsWith(".")) {
+    return candidates(resolve(dirname(fromFile), spec)).find(
+      (c) => existsSync(c) && statSync(c).isFile(),
+    );
+  }
+  const m = /^(@eunomia\/[^/]+)(?:\/(.*))?$/.exec(spec);
+  if (!m) return undefined;
+  const dir = join(ROOT, PACKAGE_DIRS[m[1]] ?? `packages/${m[1].slice("@eunomia/".length)}`);
+  if (!m[2])
+    return candidates(join(dir, "src", "index")).find((c) => existsSync(c) && statSync(c).isFile());
+  // "@eunomia/api" exposes "./*.js" as "./src/*.ts"
+  return candidates(join(dir, "src", m[2])).find((c) => existsSync(c) && statSync(c).isFile());
+}
+
+const IMPORT_RE =
+  /(?:^|\n)\s*(?:import|export)\s[^;]*?from\s*["']([^"']+)["']|(?:^|[^\w.])import\(\s*["']([^"']+)["']\s*\)|(?:^|\n)\s*import\s*["']([^"']+)["']/g;
+
+const files = SCAN.flatMap((d) => (existsSync(join(ROOT, d)) ? walk(join(ROOT, d)) : []));
+const edges = [];
+const vocab = new Map();
+const layerFiles = { core: 0, savings: 0, councils: 0 };
+
+for (const file of files) {
+  const rel = relative(ROOT, file).split("\\").join("/");
+  const fromLayer = layerOf(rel);
+  layerFiles[fromLayer]++;
+  const text = readFileSync(file, "utf8");
+  if (fromLayer === "core") {
+    const n = text
+      .split("\n")
+      .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && (l.match(SAVINGS_WORDS) ?? []).length).length;
+    if (n) vocab.set(rel, n);
+  }
+  for (const m of text.matchAll(IMPORT_RE)) {
+    const spec = m[1] ?? m[2] ?? m[3];
+    const target = resolveSpecifier(spec, file);
+    if (!target) continue;
+    const toRel = relative(ROOT, target).split("\\").join("/");
+    const toLayer = layerOf(toRel);
+    if (toLayer === fromLayer) continue;
+    const line = text.slice(0, m.index + m[0].indexOf(spec)).split("\n").length;
+    edges.push({
+      from: rel,
+      line,
+      to: toRel,
+      fromLayer,
+      toLayer,
+      kind: `${fromLayer}->${toLayer}`,
+    });
+  }
+}
+
+const byKind = {};
+for (const e of edges) byKind[e.kind] = (byKind[e.kind] ?? 0) + 1;
+const coreToDomain = edges.filter((e) => e.fromLayer === "core");
+const key = (e) => `${e.from} -> ${e.to}`;
+const keys = [...new Set(coreToDomain.map(key))].sort();
+
+if (process.argv.includes("--write-allowlist")) {
+  writeFileSync(
+    ALLOWLIST,
+    `${JSON.stringify(
+      {
+        _note:
+          "Core files that may still import domain-specific code. Checked by scripts/check-boundaries.mjs --check. This list may only shrink: delete an entry when its import is removed; never add one.",
+        allowed: keys,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  console.log(`wrote ${keys.length} entries to ${relative(ROOT, ALLOWLIST)}`);
+  process.exit(0);
+}
+
+const summary = {
+  files: layerFiles,
+  crossLayerImports: byKind,
+  coreToDomainImportLines: coreToDomain.length,
+  coreToDomainFilePairs: keys.length,
+  coreFilesImportingDomain: new Set(coreToDomain.map((e) => e.from)).size,
+  domainModulesImportedByCore: new Set(coreToDomain.map((e) => e.to)).size,
+  coreFilesWithSavingsVocabulary: vocab.size,
+  coreLinesWithSavingsVocabulary: [...vocab.values()].reduce((a, b) => a + b, 0),
+};
+
+if (process.argv.includes("--check")) {
+  const allowed = new Set(JSON.parse(readFileSync(ALLOWLIST, "utf8")).allowed);
+  const added = keys.filter((k) => !allowed.has(k));
+  const stale = [...allowed].filter((k) => !keys.includes(k));
+  const domainToOther = edges.filter((e) => e.fromLayer !== "core" && e.toLayer !== "core");
+  const PLAN = "docs/industrialisation/13-e01-extraction-plan.md";
+  for (const k of added) console.error(`NEW core->domain import (not allowed): ${k}`);
+  if (added.length)
+    console.error(
+      [
+        "  What to do: remove the import. Move what the core file needs into core code, or have",
+        "  the domain register itself with the core, so the core never names the domain.",
+        "  Do not add the pair to scripts/boundary-allowlist.json: that list only shrinks. If the",
+        "  import truly cannot be avoided yet, split the pull request or ask the owner in it.",
+        `  See ${PLAN}, sections 3 and 4.`,
+      ].join("\n"),
+    );
+  for (const k of stale) console.error(`allow-list entry no longer needed, delete it: ${k}`);
+  if (stale.length)
+    console.error(
+      [
+        "  What to do: delete the line(s) above from scripts/boundary-allowlist.json in this",
+        "  pull request, so the list keeps shrinking and the import cannot quietly come back.",
+        `  See ${PLAN}, section 3 (PR 1).`,
+      ].join("\n"),
+    );
+  for (const e of domainToOther)
+    console.error(`domain->domain import: ${e.from}:${e.line} -> ${e.to}`);
+  if (domainToOther.length)
+    console.error(
+      [
+        "  What to do: one domain must not use another domain's code (savings and councils stay",
+        "  apart). Move the shared part into core code. There is no allow-list for this.",
+        `  See ${PLAN}, section 3, the "PR 1 done" note (third rule).`,
+      ].join("\n"),
+    );
+  if (added.length || stale.length || domainToOther.length) process.exit(1);
+  console.log(`boundaries ok: ${keys.length} known core->domain pairs, none new`);
+  process.exit(0);
+}
+
+if (process.argv.includes("--json")) {
+  console.log(JSON.stringify({ summary, edges, vocabulary: Object.fromEntries(vocab) }, null, 2));
+  process.exit(0);
+}
+
+console.log("SUMMARY");
+console.log(JSON.stringify(summary, null, 2));
+console.log("\nCORE -> DOMAIN IMPORTS (file:line -> target)");
+for (const e of coreToDomain.sort(
+  (a, b) => a.to.localeCompare(b.to) || a.from.localeCompare(b.from),
+))
+  console.log(`  [${e.toLayer}] ${e.from}:${e.line} -> ${e.to}`);
+console.log("\nDOMAIN -> OTHER-LAYER IMPORTS");
+for (const e of edges.filter((x) => x.fromLayer !== "core"))
+  console.log(`  [${e.kind}] ${e.from}:${e.line} -> ${e.to}`);
+console.log("\nSAVINGS VOCABULARY IN CORE FILES (lines, top 15)");
+for (const [f, n] of [...vocab.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15))
+  console.log(`  ${n}\t${f}`);

@@ -9,6 +9,10 @@
  * the build.
  */
 import { createHash } from "node:crypto";
+// The savings domain's goal feature registers itself with the core as it
+// loads (E01 PR 6). This router is the savings code the core loads today;
+// PR 4's savings bootstrap will take this line over.
+import "../../goals/goals-feature.js";
 import type { RouterAdapter } from "../../agent/intent-router.js";
 import type {
   ClassifierProviderUsage,

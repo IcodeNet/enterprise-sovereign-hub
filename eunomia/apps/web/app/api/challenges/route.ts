@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withUpstreamAuth, type UpstreamAuth } from "../_lib/upstream-auth";
 
 const UPSTREAM_CHALLENGES_ROUTE = "/v1/challenges";
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
@@ -84,9 +85,15 @@ function copyResponse(upstream: Response, payload: string): Response {
   });
 }
 
-export async function GET(request: Request): Promise<Response> {
+export const GET = (request: Request): Promise<Response> =>
+  withUpstreamAuth(request, {}, (auth) => getChallenges(request, auth));
+
+async function getChallenges(
+  request: Request,
+  auth: Extract<UpstreamAuth, { ok: true }>,
+): Promise<Response> {
   const upstreamUrl = new URL(UPSTREAM_CHALLENGES_ROUTE, resolveApiBaseUrl());
-  const authorization = request.headers.get("authorization");
+  const authorization = auth.authorization;
   const accept = request.headers.get("accept") ?? "application/json";
 
   try {
@@ -112,9 +119,15 @@ export async function GET(request: Request): Promise<Response> {
   }
 }
 
-export async function POST(request: Request): Promise<Response> {
+export const POST = (request: Request): Promise<Response> =>
+  withUpstreamAuth(request, {}, (auth) => postChallenges(request, auth));
+
+async function postChallenges(
+  request: Request,
+  auth: Extract<UpstreamAuth, { ok: true }>,
+): Promise<Response> {
   const upstreamUrl = new URL(UPSTREAM_CHALLENGES_ROUTE, resolveApiBaseUrl());
-  const authorization = request.headers.get("authorization");
+  const authorization = auth.authorization;
   const contentType = request.headers.get("content-type") ?? "application/json";
   let body: string;
 

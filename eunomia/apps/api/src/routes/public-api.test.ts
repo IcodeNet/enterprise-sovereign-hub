@@ -4,8 +4,11 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
+import { RecordingBreakers } from "../shared/test-breakers.js";
+import { withoutEnv } from "../shared/test-env.js";
 import { newPlatformKey, MemoryPlatformKeyStore } from "../platform/keys.js";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
+import { MemoryCustomerGrantStore } from "../platform/customer-grants.js";
 import { AgentMessage, ConversationView, ConversationWithTurns } from "./public-api-schemas.js";
 
 process.env.EUNOMIA_INSTALLATION = "brookfield";
@@ -17,6 +20,7 @@ type Inject = Awaited<ReturnType<typeof makeHarness>>;
 async function makeHarness(dir: string, overrides: Record<string, unknown> = {}) {
   const keys = new MemoryPlatformKeyStore();
   const { key, secret } = newPlatformKey({
+    partnerId: "test-partner",
     name: "brookfield-web",
     scope: "runtime",
     now: new Date().toISOString(),
@@ -28,7 +32,13 @@ async function makeHarness(dir: string, overrides: Record<string, unknown> = {})
     traceStorePath: join(dir, "traces.json"),
     policyAuditPath: join(dir, "policy-audit.jsonl"),
     logger: false,
-    publicApi: { keys, publicConversations: new MemoryPublicConversationStore() },
+    publicApi: {
+      keys,
+      publicConversations: new MemoryPublicConversationStore(),
+      customerGrants: new MemoryCustomerGrantStore({
+        "test-partner": ["customer-001", "customer-004"],
+      }),
+    },
     ...overrides,
   });
   const call = (method: "GET" | "POST" | "PUT", url: string, payload?: unknown) =>
@@ -271,19 +281,41 @@ test("bad input keeps the public shape: unknown conversation, bad fields, malfor
 });
 
 test("no stores, no public API: the routes do not exist", async () => {
-  await withTempDir("eunomia-public-api-off-", async (dir) => {
-    const app = buildApp({
-      approvalStorePath: join(dir, "approvals.json"),
-      challengeStorePath: join(dir, "challenges.json"),
-      traceStorePath: join(dir, "traces.json"),
-      policyAuditPath: join(dir, "policy-audit.jsonl"),
-      logger: false,
+  // Describes a server with no database: true even where EUNOMIA_DATABASE_URL is set for the PostgreSQL tests.
+  await withoutEnv(["EUNOMIA_DATABASE_URL"], async () => {
+    await withTempDir("eunomia-public-api-off-", async (dir) => {
+      const app = buildApp({
+        approvalStorePath: join(dir, "approvals.json"),
+        challengeStorePath: join(dir, "challenges.json"),
+        traceStorePath: join(dir, "traces.json"),
+        policyAuditPath: join(dir, "policy-audit.jsonl"),
+        logger: false,
+      });
+      try {
+        const response = await app.inject({ method: "GET", url: "/public/v1/conversations/c" });
+        assert.equal(response.statusCode, 404);
+      } finally {
+        await app.close();
+      }
     });
-    try {
-      const response = await app.inject({ method: "GET", url: "/public/v1/conversations/c" });
-      assert.equal(response.statusCode, 404);
-    } finally {
-      await app.close();
-    }
   });
+});
+
+test("public API turns use the server's breakers (shared through PostgreSQL when it has a database)", async () => {
+  const breakers = new RecordingBreakers();
+  await withApi(
+    async ({ call, start }) => {
+      await start("c-breakers", ALEX);
+      const response = await call("POST", "/conversations/c-breakers/messages", {
+        id: "m-1",
+        body: BINS,
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      assert.ok(
+        breakers.asked.some((name) => name.startsWith("tool:")),
+        `the public API turn asked the server's breakers: ${breakers.asked.join(",")}`,
+      );
+    },
+    { breakers },
+  );
 });

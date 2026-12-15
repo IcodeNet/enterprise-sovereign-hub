@@ -163,6 +163,23 @@ test("a comparison reads as one line, naming what changed and any version differ
   assert.equal(comparisonSummary(undefined), "Run it again after a change to compare.");
 });
 
+test("a comparison with an older run names a version it did not record as unknown", () => {
+  const base = {
+    before: "run-1",
+    after: "run-2",
+    turns: [{ question: "a", changed: [] }],
+    unknown: ["verifierSet: not recorded on the earlier run"],
+  };
+  assert.equal(
+    comparisonSummary({ ...base, comparable: true, differences: [] }),
+    "1 question, 0 changed. Same versions where both runs record them; unknown: verifierSet: not recorded on the earlier run.",
+  );
+  assert.equal(
+    comparisonSummary({ ...base, comparable: false, differences: ["data: d1 -> d2"] }),
+    "1 question, 0 changed. Versions differ: data: d1 -> d2. Unknown: verifierSet: not recorded on the earlier run.",
+  );
+});
+
 test("readiness reads as one line: labelled out of all questions, the split, agreement between people", () => {
   assert.equal(
     readinessLine({

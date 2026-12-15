@@ -15,10 +15,13 @@
     "dev:no-langfuse": "EUNOMIA_DEV_LANGFUSE=off node scripts/dev.mjs",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test && node --test scripts/dev-env.test.mjs scripts/legacy-env.test.mjs scripts/dev-stop.test.mjs",
+    "test": "pnpm -r test && node --test scripts/dev-env.test.mjs scripts/legacy-env.test.mjs scripts/dev-stop.test.mjs scripts/test-globs.test.mjs scripts/check-boundaries.test.mjs scripts/check-audit.test.mjs scripts/check-secrets.test.mjs scripts/dockerfiles.test.mjs scripts/workflows.test.mjs scripts/check-api-compat.test.mjs scripts/load-offline.test.mjs scripts/fault-db.test.mjs tests/playwright/global-setup.unit.ts",
+    "api:compat": "node scripts/check-api-compat.mjs",
     "eval:run": "pnpm --filter @eunomia/evals eval",
     "eval:preflight": "pnpm --filter @eunomia/evals preflight",
     "eval:gate": "pnpm --filter @eunomia/evals gate",
+    "eval:manifest": "pnpm --filter @eunomia/evals manifest",
+    "eval:reproduce": "pnpm --filter @eunomia/evals reproduce",
     "eval:degradation": "pnpm --filter @eunomia/evals degradation",
     "eval:dashboards:report": "pnpm --filter @eunomia/evals dashboards:report",
     "eval:dashboards:check": "pnpm --filter @eunomia/evals dashboards:check",
@@ -26,6 +29,8 @@
     "eval:online": "pnpm --filter @eunomia/evals online",
     "eval:online:sanitize": "pnpm --filter @eunomia/evals online:sanitize",
     "eval:online:check": "pnpm --filter @eunomia/evals online:check",
+    "load:offline": "node scripts/load-offline.mjs",
+    "fault:db": "node scripts/fault-db.mjs",
     "e2e:playwright": "playwright test",
     "e2e:playwright:langfuse": "pnpm langfuse:up && EUNOMIA_E2E_LANGFUSE=on playwright test",
     "e2e:playwright:headed": "playwright test --headed",
@@ -36,8 +41,12 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",
+    "@secretlint/secretlint-rule-preset-recommend": "13.1.0",
+    "autocannon": "8.0.0",
     "oxfmt": "^0.71.0",
-    "oxlint": "^1.87.0"
+    "oxlint": "^1.87.0",
+    "pg-connection-string": "2.14.1",
+    "secretlint": "14.1.0"
   },
   "packageManager": "pnpm@11.13.1"
 }

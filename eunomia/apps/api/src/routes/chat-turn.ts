@@ -8,9 +8,13 @@
  * Behaviour is pinned by the golden turns (golden-turns.test.ts): moving code
  * here must not change a single response or audit row.
  */
-import { detectGoalCommand, goalCommandReply, type GoalCommand } from "../goals/goal-cues.js";
-import { goalFacts } from "../goals/goal-facts.js";
-import type { GoalRecord } from "../goals/goal-store.js";
+import {
+  goalsFeature,
+  goalsFeatureFor,
+  type GoalAction,
+  type GoalsFeature,
+  type SavedGoal,
+} from "../domain/goals-feature.js";
 import {
   pipeline,
   verifyAll,
@@ -18,7 +22,7 @@ import {
   type TypedStep,
   type VerifierVerdict,
 } from "@eunomia/pipeline";
-import { ToolContractError } from "@eunomia/tools";
+import { ToolContractError } from "@eunomia/tools/kit";
 import type { AlertGuard } from "../alerts/alert-guard.js";
 import { answerCompleteness } from "../verify/answer-completeness.js";
 import { LIVE_REPLY_VERIFIERS } from "../verify/live-grounding.js";
@@ -32,9 +36,9 @@ import {
   type HistoryMessage,
   type OnlineComposer,
 } from "../agent/online-composer.js";
-import type { BreakerRegistry } from "../shared/circuit-breaker.js";
+import type { DependencyBreakers } from "../shared/circuit-breaker.js";
 import type { LlmCall, TokenUsage } from "../agent/llm-call.js";
-import type { FaqSearch } from "@eunomia/tools";
+import type { FaqSearch } from "@eunomia/tools/kit";
 import { MODEL_CATALOGUE } from "../agent/model-catalogue.js";
 import { intentInDomain, type DomainPack } from "../domain/domain-pack.js";
 import type { InstallationLocale } from "../domain/locale.js";
@@ -135,7 +139,7 @@ export interface FinalizedChatResponse {
   /** An implicit goal, offered as a question only; the web app shows Yes / No thanks under the reply. */
   goalSuggestion?: { purpose: string; sentence: string };
   /** "My goal has changed" opens the goal card; "forget my goal" asks to confirm removal there. */
-  goalAction?: GoalCommand;
+  goalAction?: GoalAction;
 }
 
 /** How a turn ends: persisted and sent as a chat reply, or a bare HTTP error after persisting. */
@@ -335,7 +339,7 @@ export interface ChatTurnContext {
   /** Set by require-consent once the given consent is recorded. */
   consentRecord?: ConsentRecord;
   /** The customer's saved goal in force, read once by the route; null when none is saved. */
-  goal?: GoalRecord | null;
+  goal?: SavedGoal | null;
 }
 
 /**
@@ -390,6 +394,8 @@ export interface ChatTurnDeps {
       previousIntent?: string;
       previousMessage?: string;
       faqSearch?: FaqSearch;
+      /** The turn's deadline, so the tools' platform data reads stop waiting when it passes. */
+      signal?: AbortSignal;
     },
     classification: IntentClassification,
   ): Promise<AgentRunResult>;
@@ -407,8 +413,11 @@ export interface ChatTurnDeps {
   now(): number;
   isoNow(): string;
   newId(): string;
-  /** One circuit breaker per dependency ("compose:<model>", "tool:<intent>"), shared across turns. */
-  breakers: BreakerRegistry;
+  /**
+   * One circuit breaker per dependency ("compose:<model>", "tool:<intent>"),
+   * shared across turns, and across API copies when kept in PostgreSQL.
+   */
+  breakers: DependencyBreakers;
   /** Waits before a retry; stops early if the turn's deadline passes. */
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
   /** Denial-of-wallet guard: daily allowance per access code and the monthly ceiling. */
@@ -599,7 +608,8 @@ async function handToPerson(
 function answerGoalCommand(
   ctx: TurnBase,
   deps: ChatTurnDeps,
-  command: GoalCommand,
+  goals: GoalsFeature,
+  command: GoalAction,
   records: TurnRecord[],
 ): StepResult<TurnBase, TurnReply, TurnRecord> {
   const startedAt = deps.now();
@@ -616,7 +626,7 @@ function answerGoalCommand(
       requiresReviewerApproval: false,
       decision: "allow",
     },
-    reply: goalCommandReply(command, hasGoal),
+    reply: goals.commandReply(command, hasGoal),
     hints: safeHints(deps.domainPack),
   });
   // Removing nothing needs no card; everything else opens it.
@@ -682,9 +692,10 @@ export const screenInput: ChatTurnStep<TurnBase, TurnBase> = {
       const care = detectCareSignal(ctx.message);
       if (care) return handToPerson(ctx, deps, care, records);
       // "My goal has changed": only where the domain has goals (a council resident gets no savings goal flow).
-      const command =
-        deps.domainPack?.features.goals === false ? null : detectGoalCommand(ctx.message);
-      if (command) return answerGoalCommand(ctx, deps, command, records);
+      // Goals on with no feature registered throws rather than dropping the command.
+      const goals = goalsFeatureFor(deps.domainPack?.features.goals);
+      const command = goals?.detectCommand(ctx.message) ?? null;
+      if (goals && command) return answerGoalCommand(ctx, deps, goals, command, records);
       const outOfScope = deps.outOfScopeReply?.(turn.customerId);
       if (outOfScope) return answerOutOfScope(deps, outOfScope, records);
       return { kind: "continue", ctx, records };
@@ -992,6 +1003,7 @@ export const offerWrite: ChatTurnStep<Consented, Consented> = {
         customerId: ctx.turn.customerId,
         write: classification.write,
         traceId: ctx.turn.traceId,
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
       });
     } catch (error) {
       throw new TurnError(
@@ -1136,7 +1148,7 @@ export const runTool: ChatTurnStep<Consented, Tooled> = {
     const startedAt = deps.now();
     // One breaker per record tool: a platform's failing bin-day system must not stop its balance reads.
     const breaker = deps.breakers.get(`tool:${classification.recordTool ?? classification.intent}`);
-    if (breaker.isOpen()) {
+    if (await breaker.isOpen()) {
       throw new TurnError("tool_unavailable", `tool breaker open for ${classification.intent}`);
     }
     const recordSpec = classification.recordTool
@@ -1169,6 +1181,7 @@ export const runTool: ChatTurnStep<Consented, Tooled> = {
               ...(ctx.previousIntent ? { previousIntent: ctx.previousIntent } : {}),
               ...(ctx.previousMessage ? { previousMessage: ctx.previousMessage } : {}),
               ...(ctx.faqSearch ? { faqSearch: ctx.faqSearch } : {}),
+              ...(ctx.signal ? { signal: ctx.signal } : {}),
             },
             classification,
           );
@@ -1193,11 +1206,11 @@ export const runTool: ChatTurnStep<Consented, Tooled> = {
       try {
         result = await read();
       } catch (error) {
-        breaker.recordFailure();
+        await breaker.recordFailure();
         throw new TurnError("tool_unavailable", "tool read failed twice", { cause: error });
       }
     }
-    breaker.recordSuccess();
+    await breaker.recordSuccess();
     /**
      * A tool's answer without its evidence (source, as-of time, version) is
      * not served: nothing could say where its figures came from (roadmap
@@ -1223,7 +1236,11 @@ export const composeReply: ChatTurnStep<Tooled, Composed> = {
   id: "compose-reply",
   async run(ctx, deps) {
     // The goal joins the evidence here, so the composer and the grounding check read the same facts.
-    let result = ctx.goal ? { ...ctx.result, goalFacts: goalFacts(ctx.goal) } : ctx.result;
+    // Goals on with no feature registered throws rather than dropping the goal's facts;
+    // with goals off or no pack given, the registered feature is used as before.
+    const goals = deps.domainPack?.features.goals ? goalsFeatureFor(true) : goalsFeature();
+    const facts = ctx.goal ? goals?.facts(ctx.goal) : undefined;
+    let result = facts ? { ...ctx.result, goalFacts: facts } : ctx.result;
     const records: TurnRecord[] = [];
     const startedAt = deps.now();
     const modelMode: ModelModeSummary = {
@@ -1254,7 +1271,7 @@ export const composeReply: ChatTurnStep<Tooled, Composed> = {
       } else if (!isFreeModel(model) && !deps.spendGuard.isPriced(model)) {
         // Spend that cannot be counted cannot be capped.
         modelMode.fallbackReason = "model_not_priced";
-      } else if (deps.breakers.get(`compose:${model}`).isOpen()) {
+      } else if (await deps.breakers.get(`compose:${model}`).isOpen()) {
         // The provider has been failing (or told us to back off): skip it, serve the offline reply.
         modelMode.fallbackReason = "breaker_open";
       } else {
@@ -1297,7 +1314,7 @@ export const composeReply: ChatTurnStep<Tooled, Composed> = {
           result = { ...result, reply: composed };
           modelMode.used = "online";
           modelMode.model = model;
-          breaker.recordSuccess();
+          await breaker.recordSuccess();
         } catch (composeError) {
           deps.log.warn(
             { traceId: ctx.turn.traceId, err: composeError },
@@ -1320,20 +1337,26 @@ export const composeReply: ChatTurnStep<Tooled, Composed> = {
             composeError instanceof ProviderError &&
             composeError.providerCode === "insufficient_quota"
           ) {
-            // Retrying cannot help: stop calling until an operator resets it, and alert.
-            breaker.openUntilReset("insufficient_quota");
+            /*
+             * Retrying cannot help: stop calling, and alert. When the shared
+             * table records it, the breaker closes on every copy after
+             * QUOTA_BREAKER_SHARED_MS (1 hour); with no database, or if that
+             * write failed, this copy keeps it open until it restarts. An
+             * operator can close it sooner (docs/runbooks/model-quota-breaker.md).
+             */
+            await breaker.openUntilReset("insufficient_quota");
             modelMode.fallbackReason = "model_quota_exhausted";
             deps.log.error(
               { traceId: ctx.turn.traceId, model, errorClass: "model_quota_exhausted" },
-              "model provider quota exhausted; online mode off for this model until reset",
+              "model provider quota exhausted; online mode off for this model until its breaker closes: after 1 hour if the database recorded it, otherwise at the next restart; an operator can reset it sooner",
             );
           } else if (
             composeError instanceof ProviderError &&
             composeError.retryAfterSeconds !== null
           ) {
-            breaker.openFor(composeError.retryAfterSeconds * 1_000);
+            await breaker.openFor(composeError.retryAfterSeconds * 1_000);
           } else {
-            breaker.recordFailure();
+            await breaker.recordFailure();
           }
         }
       }
@@ -1614,6 +1637,39 @@ export function failedTurnReply(
 
 /** Draft deadline for a whole turn (design review owner decision 4). */
 export const DEFAULT_TURN_DEADLINE_MS = 20_000;
+
+/**
+ * The longest a turn waits for its trace to be written, queue wait included
+ * (E11, doc 19 section 4, item 15). The turn deadline covers only the turn's
+ * pipeline; the trace write comes after it (persistTurnOutcomeWithPolicy in
+ * routes/turn-outcome.ts) and waits its place in the trace service's
+ * one-at-a-time queue. With a database that hangs, each queued write can take
+ * the database's own limits (up to 6 s each), and they add up, so before this
+ * limit turns got no reply at all.
+ *
+ * Why 3 s: the web app's chat limit (DEFAULT_UPSTREAM_TIMEOUT_MS, 25 s, in
+ * apps/web/app/api/chat/route.ts) allows 5 s after the turn deadline. 3 s of
+ * that is for the trace write, leaving 2 s for the policy audit append and
+ * sending the reply, so even a turn that used its whole deadline answers
+ * before the web app gives up. A healthy write takes a few milliseconds, and
+ * a whole turn's p95 at 50 parallel connections, queue waits included, was
+ * under 0.2 s (doc 19, section 2.3), so 3 s is only reached when the database
+ * is in trouble. It also matches the database pool's 3 s limit for getting a
+ * connection. Checked by routes/turn-outcome.test.ts.
+ */
+export const TURN_TRACE_WAIT_LIMIT_MS = 3_000;
+
+/**
+ * The time after the request arrived (Fastify's own clock, which starts
+ * before any sign-in check or read) by which a turn's trace must be written:
+ * the turn deadline plus the trace wait, 23 s. Reads before the deadline
+ * starts (the platform key, the customer's goal, the conversation, a public
+ * API receipt) can each take the database pool's 3 s, so a fixed 3 s wait
+ * after the pipeline alone could still end past 25 s (the fault run of doc 19,
+ * item 15, saw that). It is also the longest normal request for the graceful
+ * stop (LONGEST_REQUEST_MS in shared/graceful-stop.ts).
+ */
+export const TURN_TRACE_WRITTEN_BY_MS = DEFAULT_TURN_DEADLINE_MS + TURN_TRACE_WAIT_LIMIT_MS;
 
 /**
  * One deadline for the whole turn (design review section 3). Its signal goes

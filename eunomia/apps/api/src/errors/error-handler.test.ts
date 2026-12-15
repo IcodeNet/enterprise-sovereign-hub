@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
 import { buildApp } from "../server.js";
+import { authenticateRequest } from "../auth/auth.js";
+import { roleCheck } from "../auth/permissions.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 
 test("an error escaping a route never echoes its internal message", async () => {
@@ -18,11 +20,22 @@ test("an error escaping a route never echoes its internal message", async () => 
       traceStorePath: join(dir, "t.json"),
       policyAuditPath: join(dir, "p.jsonl"),
     });
-    app.get("/test-only/boom", async () => {
-      throw new Error("connection string postgres://admin:hunter2@db");
-    });
+    // The server refuses routes with no sign-in check, and a person's routes with no role
+    // decision, so this one is declared like a real route: the bearer-token sign-in check,
+    // then a role check the demo customer passes.
+    app.get(
+      "/test-only/boom",
+      { preHandler: [authenticateRequest, roleCheck("write.confirm")] },
+      async () => {
+        throw new Error("connection string postgres://admin:hunter2@db");
+      },
+    );
     try {
-      const response = await app.inject({ method: "GET", url: "/test-only/boom" });
+      const response = await app.inject({
+        method: "GET",
+        url: "/test-only/boom",
+        headers: { authorization: "Bearer demo-customer-001" },
+      });
       assert.equal(response.statusCode, 500);
       assert.doesNotMatch(response.body, /hunter2|postgres:\/\//);
       const body = response.json() as { errorClass?: string; reply?: string };

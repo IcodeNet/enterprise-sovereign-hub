@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import { eventKeys } from "../model/event-keys";
 import { configuredLangfuseLinks, type LangfuseLinks } from "../model/langfuse-link";
 import styles from "../page.module.css";
 import type { TurnProgressCard } from "../model/turn-progress";
+import type { GoalsFeature } from "../model/goals-feature";
 import type { RealtimeEvent, StreamStatus } from "../model/types";
 import { CustomerRecordView } from "./CustomerRecordView";
 import { InstallationPanel } from "./InstallationPanel";
+import { PolicyStudio } from "./PolicyStudio";
 import { TurnProgressCardView } from "./TurnProgressCardView";
 
 type Props = {
@@ -21,6 +23,8 @@ type Props = {
   langfuse?: LangfuseLinks | null;
   /** Changes after each turn or goal change, so an open customer record is read again. */
   recordRefreshKey?: string;
+  /** The domain's one-line goal summary for the customer record; absent where there are no goals. */
+  goalSummary?: GoalsFeature["summary"];
 };
 
 type TraceExportState = {
@@ -61,6 +65,7 @@ export function ObservabilityPane({
   onSelectTurn,
   langfuse = configuredLangfuseLinks,
   recordRefreshKey = "",
+  goalSummary,
 }: Props) {
   const [traceExports, setTraceExports] = useState<Record<string, TraceExportState>>({});
   const [open, setOpen] = useState(true);
@@ -79,7 +84,7 @@ export function ObservabilityPane({
     }));
 
     try {
-      const response = await fetch(apiUrl(ROUTES.trace(traceId)), {
+      const response = await fetch(ROUTES.trace(traceId), {
         headers: authHeaders(token, { Accept: "application/json" }),
       });
       const body = (await response.json()) as { trace?: unknown; error?: string };
@@ -155,7 +160,12 @@ export function ObservabilityPane({
             </a>
           ) : null}
           <InstallationPanel token={token} />
-          <CustomerRecordView token={token} refreshKey={recordRefreshKey} />
+          <PolicyStudio token={token} />
+          <CustomerRecordView
+            token={token}
+            refreshKey={recordRefreshKey}
+            goalSummary={goalSummary}
+          />
           <h3 className={styles.eventsFeedTitle}>Turn progress</h3>
           {turnProgress.length === 0 ? (
             <p className={styles.eventsEmptyState} data-testid="progress-empty-state">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import { joinProfiles, type DemoProfile, type ProfileView } from "../model/demo-profiles";
 
 export type ProfilesState = { label: string; people: DemoProfile[] };
@@ -13,7 +13,7 @@ export function useProfiles(token: string): ProfilesState {
   const [state, setState] = useState<ProfilesState>({ label: "Profile", people: [] });
   useEffect(() => {
     let cancelled = false;
-    fetch(apiUrl(ROUTES.profiles), { headers: authHeaders(token) })
+    fetch(ROUTES.profiles, { headers: authHeaders(token) })
       .then(async (response) =>
         response.ok ? ((await response.json()) as { label: string; people: ProfileView[] }) : null,
       )

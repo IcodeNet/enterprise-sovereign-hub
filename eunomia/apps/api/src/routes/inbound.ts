@@ -1,6 +1,5 @@
 import { defaultFaqSource, turnFaq } from "../knowledge/corpus-faq.js";
-import { goalRef } from "../goals/goal-facts.js";
-import type { GoalStore } from "../goals/goal-store.js";
+import type { GoalReader } from "../domain/goals-feature.js";
 import { noAlerts, type AlertGuard } from "../alerts/alert-guard.js";
 import { memoryHandoffChannel, type HandoffChannel } from "../care/handoff.js";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
@@ -12,15 +11,22 @@ import type { ApprovalService } from "../approval/service.js";
 import { composeOutputGuard, type GuardrailResult } from "../guardrails/guardrails.js";
 import type { PolicyAuditRecord } from "../policy-audit/contracts.js";
 import type { PolicyAuditService } from "../policy-audit/service.js";
+import { isDatabaseUnavailableError } from "../shared/database-unavailable.js";
 import { isSha256Hex } from "../shared/hash.js";
 import type { TraceService } from "../trace/service.js";
-import { persistTurnOutcomeWithPolicy } from "./turn-outcome.js";
+import {
+  AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS,
+  persistTurnOutcomeWithPolicy,
+  requestArrivedAt,
+} from "./turn-outcome.js";
 import { breakersFromEnv, newTurnContext, type ChatTurnDeps, type TurnReply } from "./chat-turn.js";
-import { BreakerRegistry } from "../shared/circuit-breaker.js";
+import { BreakerRegistry, type DependencyBreakers } from "../shared/circuit-breaker.js";
 import { runTurn, sharedTurnPorts } from "./turn-runner.js";
 import { noopTurnTelemetry, type TurnTelemetry } from "../trace/turn-telemetry.js";
 import { unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
-import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
+import { checkRateLimit, type RateLimiter } from "../shared/rate-limit.js";
+import { turnRecordRef } from "../shared/turn-facts.js";
+import { MemoryInboundReplayGuard, type InboundReplayGuard } from "./inbound-replay.js";
 
 const InboundBody = z.object({
   customerId: z.string().min(1).max(128),
@@ -57,7 +63,7 @@ export interface InboundRouteDeps {
   /** Test seam: replace chosen turn ports. */
   turnDepsOverride?: Partial<ChatTurnDeps>;
   turnDeadlineMs?: number;
-  rateLimiter?: CustomerRateLimiter;
+  rateLimiter?: RateLimiter;
   /** Where turn spans go; nothing is traced when absent. */
   turnTelemetry?: TurnTelemetry;
   /** Denial-of-wallet guard; the server always passes one (unguarded only in route tests). */
@@ -65,9 +71,22 @@ export interface InboundRouteDeps {
   /** The same handoff channel the web chat uses (roadmap 13). */
   handoff?: HandoffChannel;
   /** The customer's saved goals, read once per turn as on web chat (owner decisions 2026-11-04). */
-  goals?: GoalStore;
+  goals?: GoalReader;
   /** Langfuse alerts that pause live models; none in route tests. */
   alertGuard?: AlertGuard;
+  /**
+   * Where seen message ids are kept. The server passes the PostgreSQL one
+   * whenever it has a database, so every API copy refuses the same replays;
+   * without one, a list in this process's memory.
+   */
+  replayGuard?: InboundReplayGuard;
+  /**
+   * The model and tool circuit breakers. The server passes one set for every
+   * channel, kept in PostgreSQL whenever it has a database so every API copy
+   * obeys a breaker any copy opened; without one (and in route tests), a
+   * fresh set in this process's memory.
+   */
+  breakers?: DependencyBreakers;
 }
 
 function allowedChannelIds(raw: string | undefined): Set<string> {
@@ -179,34 +198,14 @@ function isFreshTimestamp(timestampSeconds: number, nowMs: number, maxAgeSeconds
   return ageMs >= 0 && ageMs <= maxAgeSeconds * 1000;
 }
 
-const replayCache = new Map<string, number>();
-
-function pruneReplayCache(nowMs: number): void {
-  for (const [key, expiresAt] of replayCache.entries()) {
-    if (expiresAt <= nowMs) {
-      replayCache.delete(key);
-    }
-  }
-}
-
-function rememberReplayKey(key: string, nowMs: number, maxAgeSeconds: number): boolean {
-  pruneReplayCache(nowMs);
-  const existingExpiry = replayCache.get(key);
-  if (existingExpiry !== undefined && existingExpiry > nowMs) {
-    return false;
-  }
-
-  replayCache.set(key, nowMs + maxAgeSeconds * 1000);
-  return true;
-}
-
 export function registerInboundRoutes(
   app: FastifyInstance,
   deps: InboundRouteDeps,
   config: InboundRouteConfig = {},
 ): void {
   const outputGuardCheck = composeOutputGuard(deps.outputGuardCheck);
-  const turnBreakers = new BreakerRegistry(breakersFromEnv());
+  const replayGuard = deps.replayGuard ?? new MemoryInboundReplayGuard();
+  const turnBreakers = deps.breakers ?? new BreakerRegistry(breakersFromEnv());
   const turnDeps = (log: ChatTurnDeps["log"]): ChatTurnDeps => ({
     ...sharedTurnPorts(),
     evaluateIntentPolicy: deps.policyEvaluator ?? evaluateIntentPolicy,
@@ -302,22 +301,57 @@ export function registerInboundRoutes(
       return reply.status(401).send({ error: "invalid signature" });
     }
 
+    const traceId = randomUUID();
     const replayKey = `${params.data.channel}:${channelId}:${body.data.customerId}:${body.data.externalMessageId}`;
-    if (rememberReplayKey(replayKey, nowMs, maxAgeSeconds) === false) {
+    // A message id is kept as long as its signature would pass the freshness check.
+    let firstSeen: boolean;
+    try {
+      firstSeen = await replayGuard.claim(replayKey, nowMs, maxAgeSeconds * 1000);
+    } catch (error: unknown) {
+      /*
+       * Fail closed: without an answer from the store the server cannot tell
+       * a replay from a new message, so the message is not run. When the
+       * database cannot be reached (isDatabaseUnavailableError, doc 19 item
+       * 4), nothing has been done yet, so the same 503 and Retry-After as a
+       * turn whose trace could not be written invite a safe retry. Any other
+       * store error (a bug, a broken table) is not fixed by a retry: it is
+       * thrown and answered as the generic 500, and the generic error handler
+       * logs it, so it is not logged here as well (once per failure). The
+       * message id was not kept, so a retry runs once the fault is fixed.
+       */
+      if (!isDatabaseUnavailableError(error)) {
+        throw error;
+      }
+      request.log.error({ traceId, err: error }, "inbound replay check unavailable; not run");
+      return reply
+        .status(503)
+        .header("retry-after", String(AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS))
+        .send({ error: "replay check unavailable", traceId });
+    }
+    if (firstSeen === false) {
       return reply.status(409).send({ error: "duplicate external message" });
     }
 
-    const traceId = randomUUID();
     const turnStartedAt = Date.now();
     const customerId = body.data.customerId;
     const auditUnavailable = () =>
-      reply.status(503).send({ error: "audit persistence unavailable", traceId });
+      reply
+        .status(503)
+        .header("retry-after", String(AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS))
+        .send({ error: "audit persistence unavailable", traceId });
 
     // The same per-customer limit as web chat.
-    const decision = deps.rateLimiter?.take(customerId) ?? { allowed: true };
-    if (!decision.allowed) {
-      const limited = rateLimitedResponse(decision.retryAfterSeconds, traceId);
-      return reply.status(429).headers(limited.headers).send(limited.body);
+    const limit = await checkRateLimit(deps.rateLimiter, customerId, traceId, request.log);
+    if (limit.kind === "failed") {
+      // Nothing was run: forget the message id so the retry the 503 invites is accepted (as below).
+      replayGuard
+        .forget(replayKey)
+        .catch((error: unknown) =>
+          request.log.error({ traceId, err: error }, "inbound message id could not be forgotten"),
+        );
+    }
+    if (limit.kind !== "allowed") {
+      return reply.status(limit.status).headers(limit.headers).send(limit.body);
     }
     // Inbound classifier model calls are counted under the channel, one allowance per channel.
     const turn = {
@@ -357,7 +391,7 @@ export function registerInboundRoutes(
       customerId,
       channel: "inbound" as const,
       input: [{ role: "user" as const, content: body.data.message }],
-      goal: goalRef(goal),
+      goal: turnRecordRef(goal),
     };
     const turnReply = await turnTelemetry.inTurn(traceStart, async (root) => {
       const { turnReply: endReply } = await runTurn({
@@ -373,6 +407,7 @@ export function registerInboundRoutes(
     const outcome = turnReply.outcome;
     const persisted = await persistTurnOutcomeWithPolicy({
       app,
+      requestArrivedAt: requestArrivedAt(reply),
       traceService: deps.traceService,
       policyAuditService: deps.policyAuditService,
       strictAuditOutcomes: deps.strictAuditOutcomes,
@@ -389,9 +424,23 @@ export function registerInboundRoutes(
       errorClass: outcome.errorClass ?? null,
       writeTrace: outcome.writeTrace,
       consent: outcome.consent ?? null,
-      goal: goalRef(goal),
+      goal: turnRecordRef(goal),
     });
     if (persisted === false) {
+      /*
+       * Forget the message id, so the retry that the 503's Retry-After invites
+       * is accepted: this turn wrote no policy audit record and sent no reply,
+       * so running it again is what the sender asks for (as a web chat retry
+       * after a 503 runs again; an approval it asked for is keyed by the
+       * message, so a retry finds the same one). Not awaited, so a hanging
+       * database cannot hold the reply; if the delete fails, a retry is
+       * refused as a duplicate until the id runs out with its signature.
+       */
+      replayGuard
+        .forget(replayKey)
+        .catch((error: unknown) =>
+          request.log.error({ traceId, err: error }, "inbound message id could not be forgotten"),
+        );
       return auditUnavailable();
     }
     if (turnReply.kind === "error") {

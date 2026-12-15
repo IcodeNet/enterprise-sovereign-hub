@@ -5,6 +5,7 @@
  */
 import type { Pool } from "pg";
 import type { ChallengeRecord, ChallengeRepository } from "./store.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const CHALLENGES_SCHEMA = `
 create table if not exists challenges (
@@ -27,13 +28,10 @@ export class PostgresChallengeRepository implements ChallengeRepository {
   public constructor(private readonly pool: Pool) {}
 
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(CHALLENGES_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        this.migrated = null;
-        throw error;
-      });
+    this.migrated ??= runMigration(this.pool, CHALLENGES_SCHEMA).catch((error: unknown) => {
+      this.migrated = null;
+      throw error;
+    });
     return this.migrated;
   }
 

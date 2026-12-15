@@ -111,14 +111,35 @@ export type ConfirmOutcome =
   | { kind: "other_request"; view: WriteView }
   | { kind: "view"; view: WriteView };
 
+/**
+ * Who is asking about a write (issue #47). A partner, through the partner API,
+ * reaches only writes whose card was shown in one of its own conversations.
+ * The signed-in customer, through web chat, reaches every write of their own:
+ * they are the customer, whichever channel showed the card. A write shown in
+ * web chat has no partner, so no partner can reach it.
+ */
+export type WriteCaller = { partnerId: string } | { customer: "signed_in" };
+
+/** Whether this caller may see or confirm this write (its customer is checked as well). */
+function reaches(record: WriteRecord, customerId: string, by: WriteCaller): boolean {
+  if (record.customerId !== customerId) return false;
+  return "partnerId" in by ? record.partnerId === by.partnerId : by.customer === "signed_in";
+}
+
 export interface WriteServiceDeps {
   pack: DomainPack;
   /** The platform's bound writes; null: none (no write is ever offered). */
   sink: WriteSink | null;
-  /** The platform's own data for a customer; null: the sample data. */
-  savingsFor: ((customerId: string) => () => Promise<SavingsStore>) | null;
+  /**
+   * The platform's own data for a customer; null: the sample data. The
+   * signal, when given, is the turn's deadline: the reads stop waiting when
+   * it passes.
+   */
+  savingsFor: ((customerId: string, signal?: AbortSignal) => () => Promise<SavingsStore>) | null;
   /** The platform's data reads for a customer, by tool (councils: listRecentCollections); absent: none. */
-  readsFor?: ((customerId: string) => (tool: string) => Promise<unknown>) | null;
+  readsFor?:
+    | ((customerId: string, signal?: AbortSignal) => (tool: string) => Promise<unknown>)
+    | null;
   now(): number;
   newId(): string;
   publish?(event: RealtimeEvent): void;
@@ -158,6 +179,14 @@ export class WriteService {
     customerId: string;
     write: string;
     traceId: string;
+    /** The partner whose conversation shows the card (partner API); absent: web chat. */
+    partnerId?: string;
+    /**
+     * The turn's deadline (E06 PR 3), passed to the reads that fill the card
+     * (only reads: nothing is sent to the platform here), so a turn that runs
+     * out of time stops waiting on them.
+     */
+    signal?: AbortSignal;
   }): Promise<{ kind: "card"; card: WriteCard; reply: string } | { kind: "none"; reply: string }> {
     const spec = this.spec(input.write);
     const kind = WRITE_KIND_CODE[input.write];
@@ -166,8 +195,10 @@ export class WriteService {
     const options = await kind.options({
       customerId: input.customerId,
       asOf: new Date(now).toISOString().slice(0, 10),
-      ...(this.deps.savingsFor ? { savings: this.deps.savingsFor(input.customerId) } : {}),
-      ...(this.deps.readsFor ? { read: this.deps.readsFor(input.customerId) } : {}),
+      ...(this.deps.savingsFor
+        ? { savings: this.deps.savingsFor(input.customerId, input.signal) }
+        : {}),
+      ...(this.deps.readsFor ? { read: this.deps.readsFor(input.customerId, input.signal) } : {}),
     });
     if (options.length === 0) return { kind: "none", reply: spec.none };
     // A pack with no wording for a part offers the whole only, whatever the bank allows.
@@ -179,6 +210,7 @@ export class WriteService {
     const record: WriteRecord = {
       writeId: this.deps.newId(),
       customerId: input.customerId,
+      ...(input.partnerId !== undefined ? { partnerId: input.partnerId } : {}),
       write: input.write,
       traceId: input.traceId,
       createdAt: new Date(now).toISOString(),
@@ -224,10 +256,17 @@ export class WriteService {
     };
   }
 
-  /** The write as its customer may see it; null: no such write, or another customer's. */
-  public async view(customerId: string, writeId: string): Promise<WriteView | null> {
+  /**
+   * The write as its customer may see it; null: no such write, another
+   * customer's, or one this caller may not reach (another partner's, or web chat's).
+   */
+  public async view(
+    customerId: string,
+    writeId: string,
+    by: WriteCaller,
+  ): Promise<WriteView | null> {
     const record = await this.repository.get(writeId);
-    if (!record || record.customerId !== customerId) return null;
+    if (!record || !reaches(record, customerId, by)) return null;
     return this.viewOf(record);
   }
 
@@ -241,9 +280,11 @@ export class WriteService {
     writeId: string;
     accountId: string;
     amountMinorUnits?: number;
+    /** Who relays the press; a write this caller may not reach reads as missing. */
+    by: WriteCaller;
   }): Promise<ConfirmOutcome> {
     const record = await this.repository.get(input.writeId);
-    if (!record || record.customerId !== input.customerId) return { kind: "not_found" };
+    if (!record || !reaches(record, input.customerId, input.by)) return { kind: "not_found" };
     const now = this.deps.now();
     const status = this.effectiveStatus(record, now);
 

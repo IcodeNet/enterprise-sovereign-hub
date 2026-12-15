@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withUpstreamAuth, type UpstreamAuth } from "../../_lib/upstream-auth";
 
 const UPSTREAM_APPROVAL_ROUTE_PREFIX = "/v1/approvals/";
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
@@ -42,9 +43,16 @@ async function fetchWithTimeout(url: URL, init: RequestInit, timeoutMs: number):
 /**
  * Same-origin approval adapter used by polling hooks in the chat UI.
  */
-export async function GET(
+export const GET = (
   request: Request,
   context: { params: Promise<{ approvalId: string }> },
+): Promise<Response> =>
+  withUpstreamAuth(request, {}, (auth) => getApproval(request, context, auth));
+
+async function getApproval(
+  request: Request,
+  context: { params: Promise<{ approvalId: string }> },
+  auth: Extract<UpstreamAuth, { ok: true }>,
 ): Promise<Response> {
   const { approvalId } = await context.params;
   if (!approvalId) {
@@ -56,7 +64,7 @@ export async function GET(
     `${UPSTREAM_APPROVAL_ROUTE_PREFIX}${safeApprovalId}`,
     resolveApiBaseUrl(),
   );
-  const authorization = request.headers.get("authorization");
+  const authorization = auth.authorization;
   const accept = request.headers.get("accept") ?? "application/json";
 
   try {

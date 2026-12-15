@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import type { KeyScope, PlatformKey, PlatformKeyStore } from "./keys.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const PLATFORM_KEYS_SCHEMA = `
 create table if not exists platform_keys (
@@ -12,12 +13,15 @@ create table if not exists platform_keys (
   revoked_at timestamptz,
   last_used_at timestamptz
 );
+-- Keys made before partners existed all belong to the one 'legacy' partner (see keys.ts).
+alter table platform_keys add column if not exists partner_id text not null default 'legacy';
 `;
 
 interface KeyRow {
   key_id: string;
   name: string;
   scope: KeyScope;
+  partner_id: string;
   secret_hash: string;
   created_at: Date;
   expires_at: Date | null;
@@ -29,6 +33,7 @@ const fromRow = (row: KeyRow): PlatformKey => ({
   keyId: row.key_id,
   name: row.name,
   scope: row.scope,
+  partnerId: row.partner_id,
   secretHash: row.secret_hash,
   createdAt: row.created_at.toISOString(),
   expiresAt: row.expires_at?.toISOString() ?? null,
@@ -43,13 +48,10 @@ export class PostgresPlatformKeyStore implements PlatformKeyStore {
 
   /** The table exists before the first read or write; a failed attempt is tried again next time. */
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(PLATFORM_KEYS_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        this.migrated = null;
-        throw error;
-      });
+    this.migrated ??= runMigration(this.pool, PLATFORM_KEYS_SCHEMA).catch((error: unknown) => {
+      this.migrated = null;
+      throw error;
+    });
     return this.migrated;
   }
 
@@ -57,12 +59,13 @@ export class PostgresPlatformKeyStore implements PlatformKeyStore {
     await this.ready();
     await this.pool.query(
       `insert into platform_keys
-       (key_id, name, scope, secret_hash, created_at, expires_at, revoked_at, last_used_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+       (key_id, name, scope, partner_id, secret_hash, created_at, expires_at, revoked_at, last_used_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         key.keyId,
         key.name,
         key.scope,
+        key.partnerId,
         key.secretHash,
         key.createdAt,
         key.expiresAt,

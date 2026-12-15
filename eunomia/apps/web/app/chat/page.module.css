@@ -2298,3 +2298,35 @@
 .recordTurns p {
   margin: 0;
 }
+
+/* Sign-in (decision 0003, step 3): only drawn when the web server has sign-in switched on. */
+.signInControl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--eunomia-color-text-primary);
+  font-size: 12.5px;
+}
+
+.signInControl form {
+  margin: 0;
+}
+
+.signInButton {
+  display: inline-block;
+  border: 1px solid var(--eunomia-color-border-strong);
+  border-radius: var(--eunomia-radius-pill);
+  padding: 6px 12px;
+  background: var(--eunomia-color-surface);
+  color: var(--eunomia-color-text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.signInLink {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}

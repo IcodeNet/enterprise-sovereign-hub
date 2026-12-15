@@ -10,12 +10,13 @@
     "prestart": "pnpm --filter @eunomia/design-tokens build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --import tsx --test app/**/*.test.ts"
+    "test": "node --import tsx --test \"app/**/*.test.ts\""
   },
   "dependencies": {
     "@assistant-ui/react": "^0.15.32",
     "@eunomia/design-tokens": "workspace:*",
     "next": "^15.5.29",
+    "openid-client": "6.9.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

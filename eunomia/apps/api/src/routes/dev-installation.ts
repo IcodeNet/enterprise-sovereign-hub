@@ -11,7 +11,7 @@
  * loses its password. Off (404) wherever developer tools are off.
  */
 import { existsSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { FastifyInstance } from "fastify";
 import { checkBundle, loadBundle } from "@eunomia/knowledge";
@@ -23,7 +23,7 @@ import { recordTools } from "../domain/records.js";
 import { loadToolBindings } from "../platform/tool-bindings.js";
 import { writeSpecs } from "../domain/writes.js";
 import { getToolAuthorityRegistry, toolRulesInDomain } from "../agent/tool-authority-policy.js";
-import { CLIENTS_DIR } from "../dev/labels.js";
+import { CLIENTS_DIR, shownPath } from "../dev/labels.js";
 import {
   DOMAINS_DIR,
   domainPack,
@@ -41,7 +41,11 @@ import { defaultFaqSource, faqCorpusClient, hasCorpus } from "../knowledge/corpu
 import type { ProbeResult } from "../shared/dependency-probes.js";
 import { langfuseConfigFromEnv } from "../trace/langfuse-sink.js";
 
-/** The repository folder `clients/` and `domains/` sit in; paths are shown from here. */
+/**
+ * The folder above the clients folder: with EUNOMIA_CLIENTS_DIR unset, the
+ * repository folder `clients/` and `domains/` sit in, and paths are shown from
+ * here. With it set, shownPath shows them from the configured folder instead.
+ */
 const ROOT = resolve(CLIENTS_DIR, "..");
 
 export interface CorpusCheck {
@@ -134,7 +138,7 @@ export interface DevInstallationDeps {
   domainsDir?: string;
 }
 
-const shown = (path: string) => relative(ROOT, path) || ".";
+const shown = (path: string, env: NodeJS.ProcessEnv) => shownPath(path, ROOT, env) || ".";
 
 /** A database address without its password: "postgres://eunomia@127.0.0.1:5433/eunomia". */
 export function databaseWhere(url: string): string {
@@ -147,13 +151,17 @@ export function databaseWhere(url: string): string {
   }
 }
 
-async function checkCorpus(client: string, clientsDir: string): Promise<CorpusCheck> {
+async function checkCorpus(
+  client: string,
+  clientsDir: string,
+  env: NodeJS.ProcessEnv,
+): Promise<CorpusCheck> {
   const folder = join(clientsDir, client, "corpus");
   try {
     const bundle = await loadBundle(join(clientsDir, client));
     const report = checkBundle(bundle);
     return {
-      folder: shown(folder),
+      folder: shown(folder, env),
       passed: report.passed,
       errors: report.errors,
       warnings: report.warnings,
@@ -163,7 +171,7 @@ async function checkCorpus(client: string, clientsDir: string): Promise<CorpusCh
     };
   } catch (error) {
     return {
-      folder: shown(folder),
+      folder: shown(folder, env),
       passed: false,
       errors: [error instanceof Error ? error.message : "the corpus could not be read"],
       warnings: [],
@@ -189,7 +197,7 @@ export async function installationPanel(deps: DevInstallationDeps): Promise<Inst
   const source = defaultFaqSource(env, clientsDir);
   const corpusClient = faqCorpusClient(env, clientsDir);
   const corpus = hasCorpus(corpusClient, clientsDir)
-    ? await checkCorpus(corpusClient, clientsDir)
+    ? await checkCorpus(corpusClient, clientsDir, env)
     : null;
 
   const registry = getToolAuthorityRegistry();
@@ -207,7 +215,7 @@ export async function installationPanel(deps: DevInstallationDeps): Promise<Inst
     platformReads.length > 0
       ? `the platform's own system (${[...new Set(platformReads.map((read) => read.url.host))].join(", ")})`
       : `fictional savings data (${[sample.accounts, sample.products]
-          .map((url) => shown(fileURLToPath(url)))
+          .map((url) => shown(fileURLToPath(url), env))
           .join(", ")})`;
   const profile = assistantProfileFromEnv(env);
   const branding = installationBranding(env, clientsDir, domainsDir);
@@ -226,8 +234,10 @@ export async function installationPanel(deps: DevInstallationDeps): Promise<Inst
     installation: settings.installation,
     domain: settings.domain,
     folders: {
-      platform: existsSync(join(platformFolder, "instance.json")) ? shown(platformFolder) : null,
-      domain: shown(join(domainsDir, settings.domain)),
+      platform: existsSync(join(platformFolder, "instance.json"))
+        ? shown(platformFolder, env)
+        : null,
+      domain: shown(join(domainsDir, settings.domain), env),
     },
     features: pack.features,
     intents: pack.intents,

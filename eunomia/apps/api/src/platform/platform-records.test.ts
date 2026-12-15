@@ -30,6 +30,7 @@ const { buildApp } = await import("../server.js");
 const { withTempDir } = await import("../shared/test-temp-dir.js");
 const { MemoryPlatformKeyStore, newPlatformKey } = await import("./keys.js");
 const { MemoryPublicConversationStore } = await import("./conversations.js");
+const { MemoryCustomerGrantStore } = await import("./customer-grants.js");
 
 type App = ReturnType<typeof buildApp>;
 
@@ -37,6 +38,7 @@ async function withServer(run: (app: App, secret: string) => Promise<void>) {
   await withTempDir("eunomia-platform-records-", async (dir) => {
     const keys = new MemoryPlatformKeyStore();
     const { key, secret } = newPlatformKey({
+      partnerId: "test-partner",
       name: "brookfield-web",
       scope: "runtime",
       now: new Date().toISOString(),
@@ -48,7 +50,13 @@ async function withServer(run: (app: App, secret: string) => Promise<void>) {
       traceStorePath: join(dir, "traces.json"),
       policyAuditPath: join(dir, "policy-audit.jsonl"),
       logger: false,
-      publicApi: { keys, publicConversations: new MemoryPublicConversationStore() },
+      publicApi: {
+        keys,
+        publicConversations: new MemoryPublicConversationStore(),
+        customerGrants: new MemoryCustomerGrantStore({
+          "test-partner": ["customer-001", "customer-002", "customer-003", "customer-004"],
+        }),
+      },
     });
     try {
       await run(app, secret);

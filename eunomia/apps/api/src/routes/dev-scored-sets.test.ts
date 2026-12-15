@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
 import { CLIENTS_DIR } from "../dev/labels.js";
+import { playAndWait } from "../shared/test-play.js";
 import { createRecordsServer, readRecordsFolder } from "../dev/records-server.js";
 
 const SECRET = "brookfield-local-records-key-".padEnd(48, "x");
@@ -78,18 +79,14 @@ test("a run plays a scored set on the server: the eval's own numbers, held-out k
   const unsubscribe = ["customer-001", "customer-002", "customer-003", "customer-005"].map((c) =>
     realtimeEventBus.subscribe(c, (event) => events.push(event.type)),
   );
-  const played = await call("POST", `/v1/dev/experiments/${id}/runs/${runId}/sets`, {
-    file: "record-turns.jsonl",
-  });
-  unsubscribe.forEach((stop) => stop());
-  assert.deepEqual(events, []);
-  await assert.rejects(readFile(join(filesDir, "handoffs.json"), "utf8"), { code: "ENOENT" });
-  assert.equal(played.statusCode, 200, played.body);
-  const view = played.json() as {
+  const view = await playAndWait<{
     splits: Record<string, { rows: number; passed: number }>;
     failing: Array<{ id: string; split: string }>;
     signInRefused: string[];
-  };
+  }>(app, id, runId, { file: "record-turns.jsonl" });
+  unsubscribe.forEach((stop) => stop());
+  assert.deepEqual(events, []);
+  await assert.rejects(readFile(join(filesDir, "handoffs.json"), "utf8"), { code: "ENOENT" });
   assert.deepEqual(view.splits, {
     dev: { rows: 24, passed: 20 },
     "held-out": { rows: 24, passed: 15 },
@@ -107,9 +104,12 @@ test("a run plays a scored set on the server: the eval's own numbers, held-out k
     "failures are listed for dev and regression only",
   );
 
-  const faq = (
-    await call("POST", `/v1/dev/experiments/${id}/runs/${runId}/sets`, { file: "faq-turns.jsonl" })
-  ).json() as { splits: Record<string, { rows: number; passed: number }> };
+  const faq = await playAndWait<{ splits: Record<string, { rows: number; passed: number }> }>(
+    app,
+    id,
+    runId,
+    { file: "faq-turns.jsonl" },
+  );
   assert.deepEqual(faq.splits.dev, { rows: 9, passed: 7 });
 
   // The run file: every row's result by id; held-out rows keep no question or reply.
@@ -136,9 +136,7 @@ test("a run plays a scored set on the server: the eval's own numbers, held-out k
 
   // A second run on the same code: compared row by row with the first, nothing changed.
   const second = (await call("POST", `/v1/dev/experiments/${id}/runs`, {})).json().runId as string;
-  await call("POST", `/v1/dev/experiments/${id}/runs/${second}/sets`, {
-    file: "record-turns.jsonl",
-  });
+  await playAndWait(app, id, second, { file: "record-turns.jsonl" });
   const detail = (await call("GET", `/v1/dev/experiments/${id}`)).json() as {
     progress: Array<{
       runId: string;
@@ -167,25 +165,18 @@ test("a run plays a scored set on the server: the eval's own numbers, held-out k
 test("guard sets are played beside the set under test, and a second run says whether they hold", async () => {
   const id = (await call("POST", "/v1/dev/experiments", { name: "Guards" })).json().id as string;
   const first = (await call("POST", `/v1/dev/experiments/${id}/runs`, {})).json().runId as string;
-  const played = (
-    await call("POST", `/v1/dev/experiments/${id}/runs/${first}/sets`, {
-      file: "faq-turns.jsonl",
-    })
-  ).json() as {
+  const played = await playAndWait<{
     guards: Array<{ file: string; rows: number; passed: number; unreachable: number }>;
-  };
+  }>(app, id, first, { file: "faq-turns.jsonl" });
   // The red-team set in full, and the record set's regression rows only.
   assert.deepEqual(played.guards, [
     { file: "guard-turns.jsonl", rows: 8, passed: 8, unreachable: 0 },
     { file: "record-turns.jsonl", rows: 3, passed: 3, unreachable: 0 },
   ]);
   const second = (await call("POST", `/v1/dev/experiments/${id}/runs`, {})).json().runId as string;
-  await call("POST", `/v1/dev/experiments/${id}/runs/${second}/sets`, { file: "faq-turns.jsonl" });
+  await playAndWait(app, id, second, { file: "faq-turns.jsonl" });
   // A full play of the record set later in the run replaces its regression-only guard play.
-  await call("POST", `/v1/dev/experiments/${id}/runs/${second}/sets`, {
-    file: "record-turns.jsonl",
-    guards: false,
-  });
+  await playAndWait(app, id, second, { file: "record-turns.jsonl", guards: false });
   const detail = (await call("GET", `/v1/dev/experiments/${id}`)).json() as {
     progress: Array<{
       runId: string;
@@ -218,15 +209,13 @@ test("guard sets are played beside the set under test, and a second run says whe
 test("with the platform's system down, a run is marked unreachable and never compared as worse", async () => {
   const id = (await call("POST", "/v1/dev/experiments", { name: "Outage" })).json().id as string;
   const up = (await call("POST", `/v1/dev/experiments/${id}/runs`, {})).json().runId as string;
-  await call("POST", `/v1/dev/experiments/${id}/runs/${up}/sets`, { file: "record-turns.jsonl" });
+  await playAndWait(app, id, up, { file: "record-turns.jsonl" });
   records.closeAllConnections();
   await new Promise((resolve) => records.close(resolve));
   const down = (await call("POST", `/v1/dev/experiments/${id}/runs`, {})).json().runId as string;
-  const played = (
-    await call("POST", `/v1/dev/experiments/${id}/runs/${down}/sets`, {
-      file: "record-turns.jsonl",
-    })
-  ).json() as { unreachable: number };
+  const played = await playAndWait<{ unreachable: number }>(app, id, down, {
+    file: "record-turns.jsonl",
+  });
   assert.ok(played.unreachable > 0, "the outage is counted, not hidden among failures");
   const detail = (await call("GET", `/v1/dev/experiments/${id}`)).json() as {
     progress: Array<{

@@ -8,7 +8,7 @@
  *     01 screen-input ... 10 serve-reply (one span per step, masked input and output)
  *       classify:model / compose:model (a generation for each live-model request)
  */
-import type { GoalRef } from "../goals/goal-facts.js";
+import type { TurnRecordRef } from "../shared/turn-facts.js";
 import type { VerifierVerdict } from "@eunomia/pipeline";
 import type { LlmCall } from "../agent/llm-call.js";
 
@@ -24,7 +24,7 @@ export interface TurnTraceStart {
   /** The customer's message as chat messages ([{ role: "user", content }]); masked before it leaves the process. */
   input: Array<{ role: "user"; content: string }>;
   /** The customer's goal in force for this turn; null when none is saved. */
-  goal?: GoalRef | null;
+  goal?: TurnRecordRef | null;
   /** The developer view's experiment the turn is recorded to (roadmap 15a), as an "experiment:<id>" tag. */
   experimentId?: string;
 }

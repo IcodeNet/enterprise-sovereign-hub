@@ -161,6 +161,7 @@ and a `turn_failed` live event. The web UI renders a retry button when
 |---|---|---|---|---|
 | `input_invalid` | Schema check failed | 400 | no | "I couldn't read that message. Please try again." |
 | `rate_limited` | Customer over their limit | 429 | after wait | "You're sending messages quickly. Please wait a moment." |
+| `stream_limited` | Developer view's live-event stream over its caps (added by E11, doc 19 section 1.10) | 429 + `Retry-After` | after wait | "Too many live-event streams are open. The developer view reconnects by itself in a few seconds." |
 | `auth_unavailable` | Identity service down or timed out | 503 | yes | "We can't confirm it's you right now. Please try again shortly." |
 | `auth_invalid` | Bad or expired token | 401 | no | Sign-in prompt |
 | `maintenance` | Maintenance switch on | 503 + `Retry-After` | later | "Eunomia is down for planned maintenance until {time}." |
@@ -178,7 +179,9 @@ carries the same `Idempotency-Key`. The API runs the turn once, keeps a final
 reply for ten minutes and replays it (`idempotent-replayed: true`). A reply
 that says "try again" (408, 425, 429, 5xx) is not kept, so the retry really
 runs. The same key with a different body gets 422
-(`apps/api/src/shared/idempotent-replies.ts`). The web page sends a failed
+(`apps/api/src/shared/idempotent-replies.ts`). With a database the replies
+are kept in PostgreSQL, so every API copy replays the same reply (E11,
+`docs/industrialisation/19-e11-resilience-inventory.md`, section 4, item 9). The web page sends a failed
 turn again by itself, at most twice, with jittered backoff:
 - when the request never reached the API;
 - when the proxy got a 502;
@@ -293,7 +296,11 @@ not runtime.
   A killed intent goes to the policy's deny path with its own reason.
 - **Liveness vs readiness**: `/health` (process up) stays; `/ready` checks each
   dependency (audit store, identity, tool APIs) and fails if a fail-closed
-  one is down.
+  one is down. Each store is checked where it lives: with a database, the
+  audit log, approvals and traces by their PostgreSQL table and a bounded
+  read; without one, by their files. `/ready` is public, so a failing check
+  or probe shows a generic reason; the underlying error, which can name
+  hosts and database users, goes to the server log only.
 - **Graceful shutdown**: stop accepting turns, finish in-flight turns within
   the deadline, then exit. Pending approvals live in the store and survive.
 

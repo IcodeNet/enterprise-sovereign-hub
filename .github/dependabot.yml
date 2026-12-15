@@ -1,0 +1,83 @@
+# Dependabot: GitHub's automatic dependency updates (E10, item 8 of section 4
+# in eunomia/docs/industrialisation/18-e10-deployment-inventory.md).
+#
+# Once a week it looks for newer versions of what this file lists and, when it
+# finds one, opens a pull request that changes the version. That is all it
+# does: it only opens pull requests. It never merges, pushes to a branch or
+# deploys anything, and each pull request it opens still needs a person's
+# review and the same green checks ("Eunomia checks", "Secret scan") as any
+# other change before it is merged.
+#
+# Where it looks:
+# - npm: the Eunomia workspace in eunomia/ (pnpm, which Dependabot reads
+#   through its npm setting, updating pnpm-lock.yaml too);
+# - github-actions: the actions the workflows in .github/workflows/ use. They
+#   are pinned by full commit id, with the version in a comment after it, and
+#   Dependabot updates both together;
+# - docker: the base image of both Eunomia Dockerfiles (apps/api and apps/web),
+#   pinned by digest (the content fingerprint of one exact image). Both are
+#   in one group, so they move together, as scripts/dockerfiles.test.mjs needs.
+#
+# Noise is kept low: one run a week, at most a few open pull requests for each
+# kind, and minor and patch updates grouped into one pull request per kind.
+# A major version (which may break things) comes on its own pull request.
+#
+# Branch: these pull requests target industrialisation/eunomia, where Eunomia
+# work is merged. GitHub reads this file only from the repository's default
+# branch (main), so it takes effect once it reaches main. Security updates
+# (for a published advisory) are a separate repository setting and always
+# target the default branch.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/eunomia"
+    target-branch: "industrialisation/eunomia"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    groups:
+      eunomia-npm-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    commit-message:
+      prefix: "build(eunomia)"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "industrialisation/eunomia"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 2
+    groups:
+      github-actions-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    commit-message:
+      prefix: "ci"
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/eunomia/apps/api"
+      - "/eunomia/apps/web"
+    target-branch: "industrialisation/eunomia"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 2
+    groups:
+      eunomia-node-base-image:
+        patterns:
+          - "node"
+    ignore:
+      # Stay on Node.js 22 (the line the apps are tested on): only a new
+      # digest or a newer 22.x is proposed. Moving to a new Node.js major is a
+      # deliberate change of its own, not a weekly update.
+      - dependency-name: "node"
+        update-types:
+          - "version-update:semver-major"
+    commit-message:
+      prefix: "build(eunomia)"

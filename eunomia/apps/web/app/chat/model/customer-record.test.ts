@@ -9,17 +9,11 @@ import {
   versionLine,
   type CustomerRecord,
 } from "./customer-record";
-import type { GoalRecord } from "./goal";
+import type { RecordGoal } from "./goals-feature";
 
-const goal: GoalRecord = {
+const goal: RecordGoal = {
   goalId: "g-1",
   version: 1,
-  purpose: "house_deposit",
-  targetMinorUnits: 3_000_000,
-  targetDate: "2028-06-30",
-  accessNeed: "within_3_months",
-  riskProfile: "balanced",
-  includeIsa: true,
   source: "stated",
   validFrom: "2026-11-01T10:00:00Z",
   validTo: "2026-11-02T10:00:00Z",
@@ -41,14 +35,22 @@ test("times read the same for every developer, whatever their time zone", () => 
 });
 
 test("a goal version says when it was in force, how it ended, and where it came from", () => {
+  const summary = "A home deposit: £30,000 by June 2028";
   assert.equal(
-    versionLine(goal),
+    versionLine(goal, summary),
     "v1, 1 Nov 2026, 10:00 to 2 Nov 2026, 10:00, changed: A home deposit: £30,000 by June 2028",
   );
   assert.equal(
-    versionLine({ ...goal, version: 2, validTo: null, endedBy: null, source: "confirmed" }),
+    versionLine(
+      { ...goal, version: 2, validTo: null, endedBy: null, source: "confirmed" },
+      summary,
+    ),
     "v2, in force since 1 Nov 2026, 10:00, confirmed from a chat suggestion: A home deposit: £30,000 by June 2028",
   );
+});
+
+test("without the domain's summary a goal version stops at its dates", () => {
+  assert.equal(versionLine(goal), "v1, 1 Nov 2026, 10:00 to 2 Nov 2026, 10:00, changed");
 });
 
 test("a conversation is named by its newest turn, and a handoff by its reference", () => {

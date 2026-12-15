@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import type { GoalInput, GoalRecord } from "../model/goal";
 
 export type GoalState = {
@@ -30,7 +30,7 @@ export function useGoal(token: string, enabled = true): GoalState {
     setGoal(undefined);
     setError(null);
     if (!token || !enabled) return;
-    fetch(apiUrl(ROUTES.goal), { headers: authHeaders(token) })
+    fetch(ROUTES.goal, { headers: authHeaders(token) })
       .then(async (response) =>
         response.ok ? ((await response.json()) as { goal: GoalRecord | null }) : null,
       )
@@ -51,7 +51,7 @@ export function useGoal(token: string, enabled = true): GoalState {
       setSaving(true);
       setError(null);
       try {
-        const response = await fetch(apiUrl(ROUTES.goal), {
+        const response = await fetch(ROUTES.goal, {
           method: "PUT",
           headers: authHeaders(token, { "content-type": "application/json" }),
           body: JSON.stringify(input),
@@ -76,7 +76,7 @@ export function useGoal(token: string, enabled = true): GoalState {
     setSaving(true);
     setError(null);
     try {
-      const response = await fetch(apiUrl(ROUTES.goal), {
+      const response = await fetch(ROUTES.goal, {
         method: "DELETE",
         headers: authHeaders(token),
       });

@@ -7,6 +7,7 @@ import {
 } from "./store.js";
 import type { ChallengeReason, ChallengeRequestedAction, ChallengeStatus } from "./contracts.js";
 import { SerialQueue } from "../shared/serial-queue.js";
+import { listScope } from "../auth/permissions.js";
 
 export interface ChallengeCreateResult {
   record: ChallengeRecord;
@@ -87,7 +88,7 @@ export class ChallengeService {
     customerId: string;
     role: "customer" | "reviewer";
   }): Promise<ChallengeRecord[]> {
-    return this.store.list(input.role === "reviewer" ? null : input.customerId);
+    return this.store.list(listScope(input));
   }
 
   public async get(challengeId: string): Promise<ChallengeRecord | null> {

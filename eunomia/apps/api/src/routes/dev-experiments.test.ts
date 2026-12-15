@@ -18,7 +18,14 @@ function memoryConversations() {
   });
 }
 
-const v1: TurnVersions = { composePrompt: "c1", classifyPrompt: "k1", data: "d1", release: "dev" };
+const v1: TurnVersions = {
+  composePrompt: "c1",
+  classifyPrompt: "k1",
+  data: "d1",
+  verifierSet: "1",
+  ruleSets: "R1 r1, R2 r2, R3 r3, R5 r5, R7 r7, R8 r8",
+  release: "dev",
+};
 
 const turn = (traceId: string, reply: string, intent = "faq") => ({
   at: "2026-11-06T10:00:00.000Z",
@@ -71,6 +78,48 @@ test("an experiment id is the day and the name; two runs compare question by que
   assert.equal(compared.comparable, false);
   assert.deepEqual(compared.differences, ["classifyPrompt: k1 -> k2"]);
   assert.deepEqual(compared.turns[0]?.changed, ["intent", "tool", "reply"]);
+  assert.deepEqual(compared.unknown, []);
+  // A changed reply-check version is a difference like any other.
+  const checksBumped = compareRuns(before, { ...before, versions: { ...v1, verifierSet: "2" } });
+  assert.deepEqual(checksBumped.differences, ["verifierSet: 1 -> 2"]);
+  assert.equal(checksBumped.comparable, false);
+});
+
+test("a run saved before the rule-set fingerprints were recorded: unknown, not a difference", () => {
+  // As a run saved before 14 December 2026 reads back from its file: no ruleSets.
+  const { ruleSets: _dropped, ...older } = v1;
+  const base = { experimentId: "e", startedAt: "2026-11-06T10:00:00Z", turns: [] };
+  const old: Run = { ...base, runId: "run-old", versions: older };
+  const now: Run = { ...base, runId: "run-new", versions: v1 };
+  const forward = compareRuns(old, now);
+  assert.equal(forward.comparable, true);
+  assert.deepEqual(forward.differences, []);
+  assert.deepEqual(forward.unknown, ["ruleSets: not recorded on the earlier run"]);
+  // A changed rule set on two runs that both record it is a difference, named.
+  const changed = compareRuns(now, {
+    ...now,
+    versions: { ...v1, ruleSets: v1.ruleSets.replace("R7 r7", "R7 r7b") },
+  });
+  assert.equal(changed.differences.length, 1);
+  assert.match(changed.differences[0] ?? "", /^ruleSets: .*R7 r7,.* -> .*R7 r7b,/);
+});
+
+test("a run saved before verifierSet was recorded compares with a new one: unknown, not a difference", () => {
+  // As a run saved before 13 December 2026 reads back from its file: no verifierSet.
+  const { verifierSet: _dropped, ...older } = v1;
+  const base = { experimentId: "e", startedAt: "2026-11-06T10:00:00Z", turns: [] };
+  const old: Run = { ...base, runId: "run-old", versions: older };
+  const now: Run = { ...base, runId: "run-new", versions: v1 };
+  const forward = compareRuns(old, now);
+  assert.equal(forward.comparable, true);
+  assert.deepEqual(forward.differences, []);
+  assert.deepEqual(forward.unknown, ["verifierSet: not recorded on the earlier run"]);
+  assert.deepEqual(compareRuns(now, old).unknown, ["verifierSet: not recorded on the later run"]);
+  assert.deepEqual(compareRuns(old, old).unknown, ["verifierSet: not recorded on either run"]);
+  // Any other version that differs still makes the runs incomparable.
+  const dataChanged = compareRuns(old, { ...now, versions: { ...v1, data: "d2" } });
+  assert.equal(dataChanged.comparable, false);
+  assert.deepEqual(dataChanged.differences, ["data: d1 -> d2"]);
 });
 
 test("start an experiment, attach played turns to two runs, read them back compared", async () => {

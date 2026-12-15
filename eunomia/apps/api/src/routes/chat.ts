@@ -1,9 +1,11 @@
-import { detectGoalCue, goalSuggestionSentence } from "../goals/goal-cues.js";
-import { goalRef } from "../goals/goal-facts.js";
-import type { GoalStore } from "../goals/goal-store.js";
+import { goalsFeatureFor, type GoalReader } from "../domain/goals-feature.js";
 import { noAlerts, type AlertGuard } from "../alerts/alert-guard.js";
 import { memoryHandoffChannel, type HandoffChannel } from "../care/handoff.js";
-import { idempotencyHooks, IdempotentReplies } from "../shared/idempotent-replies.js";
+import {
+  idempotencyHooks,
+  MemoryIdempotentReplies,
+  type IdempotentReplyStore,
+} from "../shared/idempotent-replies.js";
 import { devToolsEnabled } from "../shared/dev-tools.js";
 import { historyMessages, type ConversationStore } from "../conversation/store.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -28,7 +30,11 @@ import { authenticateRequest } from "../auth/auth.js";
 import type { TraceService } from "../trace/service.js";
 import { buildChallenge, buildExplanation } from "./chat-support.js";
 import { GivenConsent, portfolioConsent, type ConsentRecord } from "../agent/consent.js";
-import { persistTurnOutcomeWithPolicy } from "./turn-outcome.js";
+import {
+  AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS,
+  persistTurnOutcomeWithPolicy,
+  requestArrivedAt,
+} from "./turn-outcome.js";
 import {
   breakersFromEnv,
   tallyTurnRecords,
@@ -44,12 +50,13 @@ import {
 } from "./chat-turn.js";
 import type { ReviewOutbox } from "../review/review-outbox.js";
 import { flagFor } from "../review/live-flags.js";
-import { BreakerRegistry } from "../shared/circuit-breaker.js";
+import { BreakerRegistry, type DependencyBreakers } from "../shared/circuit-breaker.js";
 import { runTurn, sharedTurnPorts } from "./turn-runner.js";
 import type { WriteService } from "../writes/service.js";
 import { noopTurnTelemetry, type TurnTelemetry } from "../trace/turn-telemetry.js";
 import { principalIdForToken, unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
-import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
+import { checkRateLimit, type RateLimiter } from "../shared/rate-limit.js";
+import { turnRecordRef } from "../shared/turn-facts.js";
 
 const ChatRequest = z.object({
   message: z.string().min(1).max(2000),
@@ -109,7 +116,7 @@ interface ChatRouteOptions {
   /** Test seam: replace chosen turn ports. */
   turnDepsOverride?: Partial<ChatTurnDeps>;
   turnDeadlineMs?: number;
-  rateLimiter?: CustomerRateLimiter;
+  rateLimiter?: RateLimiter;
   /** Where turn spans go; nothing is traced when absent. */
   turnTelemetry?: TurnTelemetry;
   /** Denial-of-wallet guard; the server always passes one (unguarded only in route tests). */
@@ -128,10 +135,21 @@ interface ChatRouteOptions {
   conversations?: ConversationStore;
   /** Where complaints and customers who need care are handed to a person (roadmap 13). */
   handoff?: HandoffChannel;
-  /** Replies kept per Idempotency-Key; a fresh store per app when not given. */
-  idempotentReplies?: IdempotentReplies;
+  /**
+   * Replies kept per Idempotency-Key. The server passes the PostgreSQL store
+   * whenever it has a database, so every API copy replays the same replies;
+   * without one (and in route tests), a fresh store in this process's memory.
+   */
+  idempotentReplies?: IdempotentReplyStore;
+  /**
+   * The model and tool circuit breakers. The server passes one set for every
+   * channel, kept in PostgreSQL whenever it has a database so every API copy
+   * obeys a breaker any copy opened; without one (and in route tests), a
+   * fresh set in this process's memory.
+   */
+  breakers?: DependencyBreakers;
   /** The customer's saved goals (owner decisions 2026-11-04); none in route tests that do not need them. */
-  goals?: GoalStore;
+  goals?: GoalReader;
   /** The platform's writes, offered as a card web chat can show (docs/platform-tools.md, Writes). */
   writes?: WriteService;
 }
@@ -241,7 +259,7 @@ export function registerChatRoutes(
   const exposeGuardrailVerdict = options.exposeGuardrailVerdict === true;
   const outputGuardCheck = composeOutputGuard(outputGuardHook);
   const onlineComposer = options.onlineComposer ?? createOpenAIComposer();
-  const turnBreakers = new BreakerRegistry(breakersFromEnv());
+  const turnBreakers = options.breakers ?? new BreakerRegistry(breakersFromEnv());
   const turnTelemetry = options.turnTelemetry ?? noopTurnTelemetry;
   const deps: ChatTurnDeps = {
     ...sharedTurnPorts(),
@@ -265,13 +283,21 @@ export function registerChatRoutes(
     const turnStartedAt = Date.now();
     reply.header("x-trace-id", traceId);
     const auditUnavailable = () =>
-      reply.status(503).send({ error: "audit persistence unavailable", traceId });
+      reply
+        .status(503)
+        .header("retry-after", String(AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS))
+        .send({ error: "audit persistence unavailable", traceId });
 
     // Over the per-customer limit: refuse before any work is done.
-    const decision = options.rateLimiter?.take(request.user.customerId) ?? { allowed: true };
-    if (!decision.allowed) {
-      const limited = rateLimitedResponse(decision.retryAfterSeconds, traceId);
-      return reply.status(429).headers(limited.headers).send(limited.body);
+    // Refused with 503 or 500 when the limit store cannot answer (fail closed).
+    const limit = await checkRateLimit(
+      options.rateLimiter,
+      request.user.customerId,
+      traceId,
+      request.log,
+    );
+    if (limit.kind !== "allowed") {
+      return reply.status(limit.status).headers(limit.headers).send(limit.body);
     }
 
     const parsed = ChatRequest.safeParse(request.body);
@@ -367,6 +393,7 @@ export function registerChatRoutes(
       const latencyMs = Date.now() - turn.startedAt;
       const persisted = await persistTurnOutcomeWithPolicy({
         app,
+        requestArrivedAt: requestArrivedAt(reply),
         traceService,
         policyAuditService,
         strictAuditOutcomes,
@@ -384,7 +411,7 @@ export function registerChatRoutes(
         llmCalls,
         replyChecks,
         consent: outcome.consent ?? null,
-        goal: goalRef(goal),
+        goal: turnRecordRef(goal),
         latencyMs,
         writeTrace: outcome.writeTrace,
       });
@@ -456,10 +483,12 @@ export function registerChatRoutes(
          * offered on an answered turn when the customer has no goal or a
          * different one, never alongside a consent card.
          */
-        // Only where the domain has goals (docs/installation-extraction.md, fix 1).
-        const cue = domainPack(installationSettings().domain).features.goals
-          ? detectGoalCue(message)
-          : null;
+        // Only where the domain has goals (docs/installation-extraction.md, fix 1);
+        // goals on with no feature registered throws rather than dropping the cue.
+        const cue =
+          goalsFeatureFor(domainPack(installationSettings().domain).features.goals)?.detectCue(
+            message,
+          ) ?? null;
         const suggest =
           cue !== null &&
           turnReply.outcome.outcome === "reply_served" &&
@@ -472,10 +501,7 @@ export function registerChatRoutes(
           suggest
             ? {
                 ...turnReply.response,
-                goalSuggestion: {
-                  purpose: cue.purpose,
-                  sentence: goalSuggestionSentence(cue.purpose),
-                },
+                goalSuggestion: { purpose: cue.purpose, sentence: cue.sentence },
               }
             : turnReply.response,
           turnReply.extra,
@@ -486,6 +512,7 @@ export function registerChatRoutes(
       const outcome = turnReply.outcome;
       const persisted = await persistTurnOutcomeWithPolicy({
         app,
+        requestArrivedAt: requestArrivedAt(reply),
         traceService,
         policyAuditService,
         strictAuditOutcomes,
@@ -514,7 +541,7 @@ export function registerChatRoutes(
       customerId: turn.customerId,
       channel: "chat" as const,
       input: [{ role: "user" as const, content: message }],
-      goal: goalRef(goal),
+      goal: turnRecordRef(goal),
       ...(experimentId && (options.devTools ?? devToolsEnabled()) ? { experimentId } : {}),
     };
     /**
@@ -600,7 +627,7 @@ export function registerChatRoutes(
   };
 
   // A retried turn (same Idempotency-Key) gets the first run's reply, never a second run.
-  const idempotency = idempotencyHooks(options.idempotentReplies ?? new IdempotentReplies());
+  const idempotency = idempotencyHooks(options.idempotentReplies ?? new MemoryIdempotentReplies());
   app.post(
     "/v1/chat",
     {

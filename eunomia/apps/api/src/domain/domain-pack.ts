@@ -17,11 +17,26 @@ import { join, resolve } from "node:path";
 import type { Intent } from "../agent/intent-classifier.js";
 import { CLIENTS_DIR, installationId } from "../dev/labels.js";
 import { resolveLocale, type InstallationLocale, type LocaleSource } from "./locale.js";
+import { packRouterErrors, packShapeErrors, packShapeMessage } from "./pack-shape.js";
 import type { ProfileSpec } from "./profiles.js";
 import type { RecordToolSpec } from "./records.js";
 import type { WriteSpec } from "./writes.js";
 
-export const DOMAINS_DIR = resolve(import.meta.dirname, "../../../../domains");
+/** The repository's own `domains/` folder. */
+export const REPO_DOMAINS_DIR = resolve(import.meta.dirname, "../../../../domains");
+
+/**
+ * Where domain packs are read from: EUNOMIA_DOMAINS_DIR when set (a relative
+ * path is taken from the working directory), else the repository's
+ * `domains/`. Read once, when the API starts; unset, nothing changes. Like
+ * EUNOMIA_CLIENTS_DIR, it lets a test boot the API against packs built in a
+ * temporary folder (the start-up pack checks, E04 gap G4). Only the packs
+ * follow it: question folders and sample data named in a pack are still
+ * read from the repository.
+ */
+export const DOMAINS_DIR = process.env.EUNOMIA_DOMAINS_DIR?.trim()
+  ? resolve(process.env.EUNOMIA_DOMAINS_DIR.trim())
+  : REPO_DOMAINS_DIR;
 
 /** What a customer sees and reads: the domain's defaults, a platform's overrides. */
 export interface Branding {
@@ -198,20 +213,132 @@ export function domainPack(domain: string, dir: string = DOMAINS_DIR): DomainPac
   const key = `${dir}:${domain}`;
   let pack = packs.get(key);
   if (!pack) {
-    pack = JSON.parse(readFileSync(join(dir, domain, "pack.json"), "utf8")) as DomainPack;
+    pack = readPack(dir, domain);
     packs.set(key, pack);
   }
   return pack;
 }
 
-function readInstance(env: NodeJS.ProcessEnv, clientsDir: string): Instance {
+/** How a pack's file is named in a message: from the repository root for the shipped packs. */
+function packFile(dir: string, domain: string): string {
+  return dir === REPO_DOMAINS_DIR ? `domains/${domain}/pack.json` : join(dir, domain, "pack.json");
+}
+
+/**
+ * Reads a pack and checks the fields it sets (E04 gap G4, pack-shape.ts): a
+ * pack with an unknown intent, feature or field does not load, so the server
+ * refuses to start with a message naming the file and the field, instead of
+ * running with the mistake silently ignored. That the required fields are
+ * there is checked as the server starts (`assertInstallationPack`).
+ */
+function readPack(dir: string, domain: string): DomainPack {
+  const file = packFile(dir, domain);
+  let raw: unknown;
   try {
-    return JSON.parse(
-      readFileSync(join(clientsDir, installationId(env), "instance.json"), "utf8"),
-    ) as Instance;
+    raw = JSON.parse(readFileSync(join(dir, domain, "pack.json"), "utf8"));
+  } catch (error) {
+    throw new Error(
+      `${file} could not be read as JSON, so the server will not start: ${(error as Error).message}`,
+      { cause: error },
+    );
+  }
+  const errors = packShapeErrors(raw, domain, { complete: false });
+  if (errors.length > 0) throw new Error(packShapeMessage(file, errors));
+  return raw as DomainPack;
+}
+
+/**
+ * The installation's own pack, checked in full (required fields too): the
+ * server runs this first as it starts, so a pack missing its intents,
+ * features or wording stops the start with the file named, not a turn.
+ */
+export function assertInstallationPack(
+  env: NodeJS.ProcessEnv = process.env,
+  clientsDir: string = CLIENTS_DIR,
+  domainsDir: string = DOMAINS_DIR,
+): void {
+  const { domain } = installationSettings(env, clientsDir);
+  const errors = packShapeErrors(domainPack(domain, domainsDir), domain);
+  if (errors.length > 0) throw new Error(packShapeMessage(packFile(domainsDir, domain), errors));
+}
+
+/**
+ * The router names this installation uses that have no adapter, each naming
+ * its file (the pack's `router`, the platform's instance.json `router`).
+ * The server checks this as it starts, with the router service's adapters.
+ */
+export function installationRouterErrors(
+  adapters: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+  clientsDir: string = CLIENTS_DIR,
+  domainsDir: string = DOMAINS_DIR,
+): string[] {
+  const settings = installationSettings(env, clientsDir);
+  const pack = domainPack(settings.domain, domainsDir);
+  return packRouterErrors(
+    [
+      { file: packFile(domainsDir, settings.domain), router: pack.router },
+      {
+        file: join(clientsDir, settings.installation, "instance.json"),
+        router: readInstance(env, clientsDir).router,
+      },
+    ],
+    adapters,
+  );
+}
+
+/**
+ * Each installation's instance file, parsed, by its absolute path.
+ *
+ * Read once per process (E11, docs/industrialisation/21-e11-throughput-profile.md,
+ * next PR 1): it was read and parsed with readFileSync several times per
+ * turn, about 8% of the API thread's busy time at 50 connections. An edit
+ * to instance.json therefore needs an API restart, the same as the domain
+ * packs above, the platform's tools.json and the FAQ corpus, which are also
+ * read once. Nothing promised a live edit: in the API image `clients/` is
+ * read-only (doc 18, section 4, item 5), so a change there is a new image
+ * and a restart anyway. Re-reading when the file's modification time
+ * changes was measured and not chosen: one stat call per read still costs
+ * about a quarter of a read and parse (0.7 against 2.9 microseconds on the
+ * shared workspace).
+ *
+ * The installation's files are therefore in a mixed state. Read once, so an
+ * edit needs a restart: instance.json (its branding, placeholders, locale,
+ * allowances, router and domain), whether it has a corpus, the corpus
+ * itself, tools.json and the domain packs. Still read on every call, so an
+ * edit is seen at once: theme.json (platform-theme.ts), logo.json
+ * (platform-logo.ts) and the test profiles file (profiles.ts). The developer
+ * view's installation panel (`/v1/dev/installation`) can thus show an edited
+ * theme or logo next to the branding and locale from before the edit.
+ *
+ * Keyed by the resolved path, so two installations, or the same installation
+ * id under two clients folders (tests use a fresh temporary folder each),
+ * never share an entry. A missing or broken file is not kept: the next call
+ * tries again, as the FAQ corpus does. The kept value is frozen, so no
+ * caller can change what the next caller reads.
+ */
+const instances = new Map<string, Instance>();
+
+function readInstance(env: NodeJS.ProcessEnv, clientsDir: string): Instance {
+  const file = resolve(clientsDir, installationId(env), "instance.json");
+  const kept = instances.get(file);
+  if (kept) return kept;
+  let instance: Instance;
+  try {
+    instance = deepFreeze(JSON.parse(readFileSync(file, "utf8")) as Instance);
   } catch {
     return {};
   }
+  instances.set(file, instance);
+  return instance;
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const inner of Object.values(value)) deepFreeze(inner);
+  }
+  return value;
 }
 
 /** The installation's domain and customer type, from its instance file; savings and personal when it has none. */

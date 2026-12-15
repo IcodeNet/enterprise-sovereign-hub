@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import type { QuestionSetView } from "../model/scenario-player";
 
 export type QuestionLibrary = {
@@ -23,7 +23,7 @@ export function useQuestionLibrary(token: string, enabled: boolean): QuestionLib
     if (!enabled || !token) return;
     let cancelled = false;
     setLibrary((current) => ({ ...current, loading: true, error: null }));
-    fetch(apiUrl(ROUTES.devQuestions), { headers: authHeaders(token) })
+    fetch(ROUTES.devQuestions, { headers: authHeaders(token) })
       .then(async (response) => {
         if (!response.ok)
           throw new Error(`The question library could not be read (HTTP ${response.status}).`);

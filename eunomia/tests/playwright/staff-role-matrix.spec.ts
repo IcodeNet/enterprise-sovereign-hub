@@ -1,0 +1,232 @@
+/**
+ * The browser role matrix for the staff panels (E09, issue #10; doc 23,
+ * docs/industrialisation/23-e09-admin-portal-inventory.md, section 3, item 1).
+ *
+ * The API's own role matrix (apps/api/src/auth/route-role-matrix.test.ts)
+ * checks every route against every role without a browser. This file checks
+ * the same rules where a person meets them: in the chat page, with developer
+ * tools on, signed in once as the demo customer and once as the demo reviewer
+ * (the two roles in apps/api/src/auth/identity.ts). It checks:
+ *  - what each role sees in the staff panels: the Policy Studio (reviewers
+ *    only; a customer is told it is for reviewers), the Installation panel
+ *    and the Scenario Player (anyone signed in, as developer tools);
+ *  - that a customer cannot take a reviewer-only action by calling the
+ *    routes from the page itself, and that nothing changes when refused;
+ *  - that a reviewer can take each of those actions from the same page, so
+ *    the customer's refusals come from the role check, not from a broken
+ *    route or the browser's cross-site rules.
+ *
+ * "Reviewer-only actions" are read from ACTION_ROLES (apps/api/src/auth/
+ * permissions.ts), so a new reviewer-only action fails this file until it is
+ * added to REVIEWER_ACTION_CALLS below.
+ *
+ * With developer tools off, see dev-tools-off/staff-panels-off.spec.ts.
+ * Nothing here calls a model: the API under test runs offline.
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { DEFAULT_DEMO_BEARER_TOKEN } from "../../apps/api/src/auth/demo-tokens.js";
+import { ACTION_ROLES } from "../../apps/api/src/auth/permissions.js";
+import { apiUrl } from "./e2e-servers.js";
+
+/** The demo sign-in tokens (demo-tokens.ts): a customer and a reviewer. */
+const CUSTOMER_TOKEN = DEFAULT_DEMO_BEARER_TOKEN;
+const REVIEWER_TOKEN = "demo-reviewer-001";
+
+type CallResult = { status: number; body: unknown };
+
+/**
+ * Calls a route with fetch from inside the page, as the page's own code or a
+ * person typing in the browser's console would: same origin rules, same
+ * browser. A thrown error (for example a request the browser blocked) fails
+ * the test with its message, so a refusal is never mistaken for a block.
+ */
+async function callFromPage(
+  page: Page,
+  call: { url: string; method?: string; token: string; body?: unknown },
+): Promise<CallResult> {
+  return page.evaluate(async ({ url, method, token, body }) => {
+    const response = await fetch(url, {
+      method: method ?? "GET",
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    let parsed: unknown = text;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      // Not JSON: keep the text.
+    }
+    return { status: response.status, body: parsed };
+  }, call);
+}
+
+/** Signs in through the page's own profile and token picker (developer tools). */
+async function signInAs(page: Page, token: string): Promise<void> {
+  const access = page.getByTestId("demo-access-control");
+  const input = page.getByLabel("Bearer token");
+  if (!(await input.isVisible())) {
+    await access.locator("summary").click();
+  }
+  await input.fill(token);
+  await input.blur();
+}
+
+async function sendTurn(page: Page, message: string): Promise<void> {
+  await page.getByPlaceholder("Ask Eunomia something").fill(message);
+  await page.getByRole("button", { name: "Send" }).click();
+}
+
+async function openPanel(page: Page, testId: string): Promise<void> {
+  await page.getByTestId(testId).locator(":scope > summary").click();
+}
+
+/** The reviewer-only actions in ACTION_ROLES, read from the code. */
+const REVIEWER_ACTIONS = Object.entries(ACTION_ROLES)
+  .filter(([, rule]) => rule.role === "reviewer")
+  .map(([action]) => action);
+
+/**
+ * Each reviewer-only action, as the call that performs it. The ids are those
+ * of a real approval and a real challenge the customer made in the test.
+ */
+const REVIEWER_ACTION_CALLS: Record<
+  string,
+  (ids: { approvalId: string; challengeId: string }) => {
+    url: string;
+    method: string;
+    body?: unknown;
+  }
+> = {
+  "approval.decide": ({ approvalId }) => ({
+    url: `${apiUrl}/v1/approvals/${approvalId}/decision`,
+    method: "POST",
+    body: { decision: "rejected" },
+  }),
+  "challenge.setStatus": ({ challengeId }) => ({
+    url: `${apiUrl}/v1/challenges/${challengeId}/status`,
+    method: "PATCH",
+    body: { status: "in_review" },
+  }),
+  "policy.view": () => ({ url: `${apiUrl}/v1/dev/policy`, method: "GET" }),
+};
+
+test("every reviewer-only action in the role rules has a call in this test", () => {
+  expect(Object.keys(REVIEWER_ACTION_CALLS).sort()).toEqual([...REVIEWER_ACTIONS].sort());
+});
+
+test("a reviewer reads today's rules in the Policy Studio, with every reviewer-only action listed", async ({
+  page,
+}) => {
+  await page.goto("/chat");
+  await signInAs(page, REVIEWER_TOKEN);
+
+  await openPanel(page, "policy-studio");
+  const studio = page.getByTestId("policy-studio");
+  await expect(studio.getByTestId("policy-studio-rules")).toBeVisible();
+  await expect(studio.getByRole("alert")).toHaveCount(0);
+  const roles = studio.getByTestId("policy-r3");
+  for (const action of REVIEWER_ACTIONS) {
+    await expect(roles.locator("li").filter({ hasText: `${action}:` })).toContainText(
+      "Only a reviewer",
+    );
+  }
+  await expect(studio.getByTestId("policy-r9")).toContainText(/^On:/);
+
+  // The developer panels any signed-in person may use are there for a reviewer too.
+  await openPanel(page, "installation-panel");
+  await expect(page.getByTestId("installation-folders")).toBeVisible();
+  await expect(page.getByTestId("scenario-player-button")).toBeVisible();
+});
+
+test("a customer is told the Policy Studio is for reviewers and sees no rules", async ({
+  page,
+}) => {
+  await page.goto("/chat");
+
+  await openPanel(page, "policy-studio");
+  const studio = page.getByTestId("policy-studio");
+  await expect(studio.getByRole("alert")).toContainText("The Policy Studio is for reviewers");
+  await expect(studio.getByTestId("policy-studio-rules")).toHaveCount(0);
+
+  // The panels any signed-in person may use while developer tools are on.
+  await openPanel(page, "installation-panel");
+  await expect(page.getByTestId("installation-folders")).toBeVisible();
+  await expect(page.getByTestId("scenario-player-button")).toBeVisible();
+});
+
+test("a customer cannot take a reviewer-only action from the page; a reviewer can", async ({
+  page,
+}) => {
+  await page.goto("/chat");
+
+  // The customer makes a real approval request and a real challenge, through the page.
+  const approvalTurn = page.waitForResponse(
+    (response) => response.url().endsWith("/api/chat") && response.request().method() === "POST",
+  );
+  await sendTurn(page, "run a projection simulation");
+  const { approvalId } = (await (await approvalTurn).json()) as { approvalId: string };
+  expect(approvalId).toBeTruthy();
+
+  await sendTurn(page, "what is my balance?");
+  const challengeCreated = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/challenges") && response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Request human review" }).last().click();
+  const { challengeId } = (await (await challengeCreated).json()) as { challengeId: string };
+  expect(challengeId).toBeTruthy();
+  const ids = { approvalId, challengeId };
+
+  // The customer: each reviewer-only action is refused with 403 and the rule's own words.
+  for (const action of REVIEWER_ACTIONS) {
+    const call = REVIEWER_ACTION_CALLS[action]!(ids);
+    const result = await callFromPage(page, { ...call, token: CUSTOMER_TOKEN });
+    expect(result, `${action} as the customer`).toEqual({
+      status: 403,
+      body: { error: ACTION_ROLES[action as keyof typeof ACTION_ROLES].refusal },
+    });
+  }
+  // The web app's own pass-through to the Policy Studio refuses too.
+  expect((await callFromPage(page, { url: "/api/dev/policy", token: CUSTOMER_TOKEN })).status).toBe(
+    403,
+  );
+
+  // Nothing changed: the approval still waits and the challenge is still open.
+  const approvalBefore = await callFromPage(page, {
+    url: `/api/approvals/${approvalId}`,
+    token: CUSTOMER_TOKEN,
+  });
+  expect(approvalBefore.status).toBe(200);
+  expect(approvalBefore.body).toMatchObject({ status: "pending" });
+  expect(await challengeStatus(page, challengeId)).toBe("open");
+
+  // The reviewer, from the same page: each action goes through.
+  for (const action of REVIEWER_ACTIONS) {
+    const call = REVIEWER_ACTION_CALLS[action]!(ids);
+    const result = await callFromPage(page, { ...call, token: REVIEWER_TOKEN });
+    expect(result.status, `${action} as the reviewer: ${JSON.stringify(result.body)}`).toBe(200);
+  }
+  expect((await callFromPage(page, { url: "/api/dev/policy", token: REVIEWER_TOKEN })).status).toBe(
+    200,
+  );
+
+  // And the customer sees the reviewer's decisions on their own records.
+  const approvalAfter = await callFromPage(page, {
+    url: `/api/approvals/${approvalId}`,
+    token: CUSTOMER_TOKEN,
+  });
+  expect(approvalAfter.body).toMatchObject({ status: "rejected" });
+  expect(await challengeStatus(page, challengeId)).toBe("in_review");
+});
+
+/** The status of one challenge, as the customer who made it reads it. */
+async function challengeStatus(page: Page, challengeId: string): Promise<string | undefined> {
+  const list = await callFromPage(page, { url: "/api/challenges", token: CUSTOMER_TOKEN });
+  expect(list.status).toBe(200);
+  const items = (list.body as { items: Array<{ challengeId: string; status: string }> }).items;
+  return items.find((item) => item.challengeId === challengeId)?.status;
+}

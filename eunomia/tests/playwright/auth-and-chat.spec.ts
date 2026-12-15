@@ -312,6 +312,20 @@ test("hint click sends exactly one follow-up turn", async ({ page }) => {
   ).toHaveCount(2);
 });
 
+/**
+ * A goal date the API will always accept: the last day of next year. The goal
+ * API refuses a date in the past, so a fixed date would make these tests fail
+ * once it passed (issue #119). The API uses the real clock, so this does too.
+ */
+const GOAL_YEAR = new Date().getUTCFullYear() + 1;
+const GOAL_DATE = `${GOAL_YEAR}-12-31`;
+/** A second goal, half a year later, for the home-deposit test. */
+const LATER_GOAL_YEAR = GOAL_YEAR + 1;
+const LATER_GOAL_DATE = `${LATER_GOAL_YEAR}-06-30`;
+/** A third goal, further out, for the suggested-goal test. */
+const FURTHER_GOAL_YEAR = GOAL_YEAR + 2;
+const FURTHER_GOAL_DATE = `${FURTHER_GOAL_YEAR}-03-31`;
+
 const COMPARE_HOLDINGS = "How do my savings compare with products listed on the platform?";
 
 /**
@@ -473,7 +487,7 @@ test("every demo profile is accepted by the API and greeted by name", async ({ p
 test("model pill defaults to offline and only offers models the API has keys for", async ({
   page,
 }) => {
-  await page.route("**/v1/models", (route) =>
+  await page.route("**/api/models", (route) =>
     route.fulfill({ json: { models: [] }, headers: { "access-control-allow-origin": "*" } }),
   );
   await page.goto("/chat");
@@ -489,7 +503,7 @@ test("model pill defaults to offline and only offers models the API has keys for
 test("choosing a live model labels the pill as live and the turn still gets a reply", async ({
   page,
 }) => {
-  await page.route("**/v1/models", (route) =>
+  await page.route("**/api/models", (route) =>
     route.fulfill({
       json: {
         models: [
@@ -943,7 +957,8 @@ test("the customer view hides every developer tool, and exiting brings them back
   await expect(reply.first()).toContainText("£157,500.00");
   // Roadmap item 3: the card says where its figures came from, in the customer view too.
   await expect(reply.first().getByTestId("evidence-source")).toContainText(
-    /Source: Account records · as of \d{1,2} \w{3} \d{4}, \d\d:\d\d/,
+    // The month is three letters, except September, which UK English shortens to "Sept".
+    /Source: Account records · as of \d{1,2} \w{3,4} \d{4}, \d\d:\d\d/,
   );
   // The turn rail's hover card is for customers too (owner decision 2026-11-04).
   await page
@@ -966,7 +981,7 @@ test("the customer view hides every developer tool, and exiting brings them back
 test("a customer can rate a reply with thumbs up or down", async ({ page }) => {
   const votes: string[] = [];
   page.on("request", (request) => {
-    if (request.url().endsWith("/v1/feedback")) votes.push(request.postData() ?? "");
+    if (request.url().endsWith("/api/feedback")) votes.push(request.postData() ?? "");
   });
   await page.goto("/chat");
   await sendTurn(page, "what is my balance?");
@@ -1039,28 +1054,47 @@ for (const width of [1478, 820]) {
   });
 }
 
-/** Roadmap 18: planned maintenance shows a calm banner with the time, and pauses sending. */
-test("planned maintenance shows a banner with the time and pauses sending", async ({ page }) => {
-  // The page calls its own proxy (/api/chat), which passes the API's Retry-After through.
-  await page.route("**/api/chat", (route) =>
-    route.fulfill({
-      status: 503,
-      headers: { "content-type": "application/json", "retry-after": "3600" },
-      body: JSON.stringify({
-        errorClass: "maintenance",
-        reply: "Eunomia is down for planned maintenance. Please come back a little later.",
-        retryable: true,
-        traceId: "maintenance-test",
+/**
+ * Roadmap 18: planned maintenance shows a calm banner with the time, and pauses sending.
+ * The banner names the day only when maintenance ends on a later day in the UK
+ * (apps/web/app/chat/model/maintenance.ts), so the page's clock is fixed: run at
+ * the real time, this test failed whenever it ran within an hour of midnight.
+ * Both clock times are in December, when UK time is the same as UTC, so the
+ * times below read the same in either.
+ */
+const MAINTENANCE_SECONDS = 60 * 60;
+const MAINTENANCE_CLOCKS = [
+  { name: "at midday", now: "2026-12-14T12:00:00Z", until: "until 13:00 (UK time)" },
+  // 14 December 2026 is a Monday, so an hour after 23:30 is early on Tuesday.
+  { name: "late at night", now: "2026-12-14T23:30:00Z", until: "until Tuesday 00:30 (UK time)" },
+];
+for (const clock of MAINTENANCE_CLOCKS) {
+  test(`planned maintenance shows a banner with the time and pauses sending (${clock.name})`, async ({
+    page,
+  }) => {
+    // Fixes what the page reads as "now"; its timers still run, so the page works as usual.
+    await page.clock.setFixedTime(new Date(clock.now));
+    // The page calls its own proxy (/api/chat), which passes the API's Retry-After through.
+    await page.route("**/api/chat", (route) =>
+      route.fulfill({
+        status: 503,
+        headers: { "content-type": "application/json", "retry-after": String(MAINTENANCE_SECONDS) },
+        body: JSON.stringify({
+          errorClass: "maintenance",
+          reply: "Eunomia is down for planned maintenance. Please come back a little later.",
+          retryable: true,
+          traceId: "maintenance-test",
+        }),
       }),
-    }),
-  );
-  await page.goto("/chat");
-  await sendTurn(page, "what is my balance?");
-  const banner = page.getByTestId("maintenance-banner");
-  await expect(banner).toBeVisible();
-  await expect(banner).toContainText(/until \d\d:\d\d \(UK time\)/);
-  await expect(page.getByRole("textbox", { name: "Message" })).toBeDisabled();
-});
+    );
+    await page.goto("/chat");
+    await sendTurn(page, "what is my balance?");
+    const banner = page.getByTestId("maintenance-banner");
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText(clock.until);
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeDisabled();
+  });
+}
 
 /**
  * Owner decision 2026-11-04: Eunomia asks for the customer's goal first, on a
@@ -1083,17 +1117,17 @@ test("a customer states, changes and removes their savings goal on the goal card
 
   await card.getByLabel("A home deposit").check();
   await card.getByLabel("Amount (£)").fill("£30,000");
-  await card.getByLabel("By").fill("2028-06-30");
+  await card.getByLabel("By").fill(LATER_GOAL_DATE);
   await card.getByLabel("When might you need the money?").selectOption("not_before_target");
   await card.getByLabel(/Balanced/).check();
   await card.getByRole("button", { name: "Save my goal" }).click();
-  await expect(button).toHaveText("Your goal: A home deposit: £30,000 by June 2028");
+  await expect(button).toHaveText(`Your goal: A home deposit: £30,000 by June ${LATER_GOAL_YEAR}`);
   await expect(page.getByTestId("goal-panel")).toBeHidden();
 
   // Saved on the server: a reload shows the same goal.
   await page.reload();
   await setBearerToken(page, "demo-customer-006");
-  await expect(button).toHaveText("Your goal: A home deposit: £30,000 by June 2028");
+  await expect(button).toHaveText(`Your goal: A home deposit: £30,000 by June ${LATER_GOAL_YEAR}`);
 
   await button.click();
   const panel = page.getByTestId("goal-panel");
@@ -1101,7 +1135,7 @@ test("a customer states, changes and removes their savings goal on the goal card
   await expect(card.getByLabel("Amount (£)")).toHaveValue("30000");
   await card.getByLabel("Amount (£)").fill("25000");
   await card.getByRole("button", { name: "Save my goal" }).click();
-  await expect(button).toContainText("£25,000 by June 2028");
+  await expect(button).toContainText(`£25,000 by June ${LATER_GOAL_YEAR}`);
 
   await button.click();
   await panel.getByRole("button", { name: "Remove" }).click();
@@ -1175,22 +1209,95 @@ test("the Scenario Player plays a question and a series, and marks each turn", a
   ).toHaveCount(await series.locator("[data-kind]").count());
 });
 
+/** The path of the web server route a response came from, without the host or query. */
+function pathOf(response: import("@playwright/test").Response): string {
+  return new URL(response.url()).pathname;
+}
+
+/** The web server route that starts (creates) an experiment. */
+const EXPERIMENTS_PATH = /^\/api\/dev\/experiments$/;
+/** The web server route that adds a played turn to a run of an experiment. */
+const RUN_TURNS_PATH = /^\/api\/dev\/experiments\/[^/]+\/runs\/[^/]+\/turns$/;
+/** The web server route that reads one experiment back, with its runs and comparisons. */
+const EXPERIMENT_PATH = /^\/api\/dev\/experiments\/[^/]+$/;
+/** The web server route that saves a label on a turn. */
+const LABELS_PATH = /^\/api\/dev\/labels$/;
+
+/**
+ * Waits for the two server calls that end a step in the experiment panel: a
+ * write (a turn added to the run, or a label saved), then the read-back of the
+ * experiment that the note on screen is built from. Register it before the
+ * click that starts the step.
+ *
+ * Why not a longer wait for the note's text (issue #42): the development
+ * server builds each server route the first time it is asked for, and this
+ * test is the first to use the experiment routes. How long that takes depends
+ * on the machine, so any fixed wait is a guess. The server calls themselves
+ * are the real signal; once both have answered, the note changes at once.
+ *
+ * The read-back must come after the write: "Run again" also reads the
+ * experiment back before it plays, and that earlier read must not count.
+ * Playwright reports responses in the order they arrive, and the player only
+ * asks for the read-back after the write has answered, so the flag holds.
+ */
+function writeThenReadBack(
+  page: import("@playwright/test").Page,
+  write: RegExp,
+): Promise<[import("@playwright/test").Response, import("@playwright/test").Response]> {
+  let written = false;
+  const wrote = page.waitForResponse((response) => {
+    const match = response.request().method() === "POST" && write.test(pathOf(response));
+    if (match) written = true;
+    return match;
+  });
+  const readBack = page.waitForResponse(
+    (response) =>
+      written && response.request().method() === "GET" && EXPERIMENT_PATH.test(pathOf(response)),
+  );
+  return Promise.all([wrote, readBack]);
+}
+
+/** Both calls of a step answered without an error, so the note is about to show their result. */
+async function expectStepRecorded(step: ReturnType<typeof writeThenReadBack>): Promise<void> {
+  const [wrote, readBack] = await step;
+  expect(wrote.ok(), `${wrote.url()} answered ${wrote.status()}`).toBe(true);
+  expect(readBack.ok(), `${readBack.url()} answered ${readBack.status()}`).toBe(true);
+}
+
 /**
  * Roadmap 15a (owner ask 2026-11-06): an experiment is started first, plays
  * are recorded to it as a run, and "Run again" plays the same questions as a
  * new run, compared with the last. Customer 003, so other tests' threads stay apart.
  */
-test("an experiment records a played question and runs it again, compared", async ({ page }) => {
+test("an experiment records a played question and runs it again, compared", async ({
+  page,
+}, testInfo) => {
+  // Several first-use route builds in one test: give it three times the usual 30 seconds.
+  test.slow();
+  // Experiment ids are the date plus the name, and every attempt in one test run
+  // shares the same experiments folder. So each attempt needs a name of its own:
+  // Playwright's retry (testInfo.retry) and each copy made by --repeat-each
+  // (testInfo.repeatEachIndex) would otherwise find the name already used today.
+  const experimentName = `e2e limit check ${testInfo.repeatEachIndex}-${testInfo.retry}`;
   await page.goto("/chat");
   await setBearerToken(page, "demo-customer-003");
   await page.getByTestId("scenario-player-button").click();
   const player = page.getByTestId("scenario-player");
   const lab = player.getByTestId("scenario-experiment");
   await lab.getByText("Start an experiment").click();
-  await lab.getByTestId("scenario-experiment-name").fill("e2e limit check");
+  await lab.getByTestId("scenario-experiment-name").fill(experimentName);
+  // The first call to this route waits for the development server to build it
+  // (see writeThenReadBack), so wait for its answer, not a fixed time.
+  const started = page.waitForResponse(
+    (response) => response.request().method() === "POST" && EXPERIMENTS_PATH.test(pathOf(response)),
+  );
   await lab.getByTestId("scenario-experiment-start").click();
+  const startedResponse = await started;
+  expect(startedResponse.ok(), `starting the experiment answered ${startedResponse.status()}`).toBe(
+    true,
+  );
   await expect(lab.getByTestId("scenario-experiment-note")).toHaveText(
-    "Recording to: e2e limit check",
+    `Recording to: ${experimentName}`,
   );
 
   await player.getByTestId("scenario-set").selectOption("fscs-grounding.jsonl");
@@ -1200,22 +1307,27 @@ test("an experiment records a played question and runs it again, compared", asyn
   await expect(item.getByTestId("scenario-written-for")).toContainText(
     /^Written for .+; you are signed in as .+\. Its figures are .+'s\./,
   );
+  const played = writeThenReadBack(page, RUN_TURNS_PATH);
   await item.getByRole("button", { name: "Play" }).click();
+  await expectStepRecorded(played);
   await expect(lab.getByTestId("scenario-experiment-note")).toHaveText(/^1 run\. /);
 
   // Step 8: labelling the recorded turn makes it the run's expected value.
   const label = item.getByTestId("scenario-label");
   await label.locator(":scope > summary").click();
   await label.getByTestId("scenario-label-verdict").selectOption("answered_fully");
+  const labelled = writeThenReadBack(page, LABELS_PATH);
   await label.getByTestId("scenario-label-save").click();
+  await expectStepRecorded(labelled);
   await expect(lab.getByTestId("scenario-experiment-note")).toContainText(
     "Labels: 1 of 1 labelled (0 kept from identical replies, 1 answered fully), 0 need a label, 0 not labelled.",
   );
 
+  const playedAgain = writeThenReadBack(page, RUN_TURNS_PATH);
   await lab.getByTestId("scenario-run-again").click();
+  await expectStepRecorded(playedAgain);
   await expect(lab.getByTestId("scenario-experiment-note")).toHaveText(
     "2 runs. 1 question, 0 changed. Same versions. Labels: 1 of 1 labelled (1 kept from identical replies, 1 answered fully), 0 need a label, 0 not labelled. Against the run before: 0 fixed, 0 broken, 0 need a label.",
-    { timeout: 30_000 },
   );
   // The new run's turn showed the same reply, so the label is carried to it, and said so;
   // its control starts unlabelled (a new turn), not "Labelled" from the run before.
@@ -1324,12 +1436,12 @@ test("a mentioned goal is suggested, confirmed on the goal card, and saved as co
   const card = page.getByTestId("goal-card");
   await expect(card.getByLabel("A home deposit")).toBeChecked();
   await card.getByLabel("Amount (£)").fill("40000");
-  await card.getByLabel("By").fill("2029-03-31");
+  await card.getByLabel("By").fill(FURTHER_GOAL_DATE);
   await card.getByLabel("When might you need the money?").selectOption("not_before_target");
   await card.getByLabel(/Conservative/).check();
   await card.getByRole("button", { name: "Save my goal" }).click();
   await expect(page.getByTestId("goal-button")).toHaveText(
-    "Your goal: A home deposit: £40,000 by March 2029",
+    `Your goal: A home deposit: £40,000 by March ${FURTHER_GOAL_YEAR}`,
   );
 
   // The API the e2e servers run on (playwright.config.ts reads the same variable).
@@ -1375,11 +1487,11 @@ test("changing or forgetting the goal in chat opens the goal card, and only the 
   await expect(card).toBeVisible();
   await card.getByLabel("A rainy-day fund").check();
   await card.getByLabel("Amount (£)").fill("6000");
-  await card.getByLabel("By").fill("2027-12-31");
+  await card.getByLabel("By").fill(GOAL_DATE);
   await card.getByLabel("When might you need the money?").selectOption("any_time");
   await card.getByLabel(/Conservative/).check();
   await card.getByRole("button", { name: "Save my goal" }).click();
-  await expect(button).toHaveText("Your goal: A rainy-day fund: £6,000 by December 2027");
+  await expect(button).toHaveText(`Your goal: A rainy-day fund: £6,000 by December ${GOAL_YEAR}`);
 
   await sendTurn(page, "My goal has changed");
   await expect(card.getByLabel("Amount (£)")).toHaveValue("6000");
@@ -1406,7 +1518,7 @@ test("the customer record shows the goal's versions and the conversation just he
   const goal = {
     purpose: "emergency_fund",
     targetMinorUnits: 500_000,
-    targetDate: "2027-12-31",
+    targetDate: GOAL_DATE,
     accessNeed: "any_time",
     riskProfile: "conservative",
     includeIsa: false,
@@ -1431,7 +1543,7 @@ test("the customer record shows the goal's versions and the conversation just he
   const versions = record.getByTestId("record-goal-versions").locator("li");
   await expect(versions).toHaveCount(2);
   await expect(versions.first()).toContainText("in force since");
-  await expect(versions.first()).toContainText("A rainy-day fund: £8,000 by December 2027");
+  await expect(versions.first()).toContainText(`A rainy-day fund: £8,000 by December ${GOAL_YEAR}`);
   await expect(versions.nth(1)).toContainText("changed: A rainy-day fund: £5,000");
 
   // The conversation this page just held; other tests may sign in as 002 at the same time.
@@ -1477,4 +1589,16 @@ test("the installation panel shows the domain, the FAQ source, the tools and whe
   await expect(
     panel.getByTestId("installation-branding").locator('li[data-from="domain"]').first(),
   ).toContainText("domains/savings/pack.json");
+});
+
+// Sign-in is off in the test setup (no EUNOMIA_WEB_OIDC_* settings), so the screen must stay as it was:
+// no sign-in control, no "session ended" notice, and the demo profile switcher still there.
+test("with web sign-in off the screen shows no sign-in control and keeps the demo switcher", async ({
+  page,
+}) => {
+  await page.goto("/chat");
+  await expect(page.getByTestId("demo-access-control")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await expect(page.getByTestId("session-ended")).toHaveCount(0);
 });

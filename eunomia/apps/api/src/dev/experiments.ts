@@ -11,14 +11,17 @@
  * only; runs over real customers' turns belong in the database (11a).
  *
  * Every run records the versions it ran on (prompt fingerprints, data
- * version, release). Two runs whose versions differ are still shown side by
- * side, with each difference named, so a change is never mistaken for one
- * caused by something else (the rule of run-comparability in the evals).
+ * version, reply-check version, release). Two runs whose versions differ are
+ * still shown side by side, with each difference named, so a change is never
+ * mistaken for one caused by something else (the rule of run-comparability
+ * in the evals). A version an older run did not record yet (verifierSet,
+ * before 13 December 2026; ruleSets, before 14 December 2026) is named as
+ * unknown, not as a difference.
  */
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SerialQueue } from "../shared/serial-queue.js";
-import type { TurnVersions } from "../trace/versions.js";
+import { TURN_VERSIONS_ADDED_LATER, type RecordedVersions } from "../trace/versions.js";
 import type { Split } from "../scoring/registry.js";
 import type { TurnScore } from "../scoring/scored-sets.js";
 import { CLIENTS_DIR, type TurnSeen } from "./labels.js";
@@ -49,7 +52,8 @@ export interface Run {
   runId: string;
   experimentId: string;
   startedAt: string;
-  versions: TurnVersions;
+  /** Runs saved before 13 December 2026 lack verifierSet; before 14 December 2026, ruleSets. */
+  versions: RecordedVersions;
   /** The commit it played on, and whether the checkout had uncommitted changes; absent on older runs. */
   code?: { commit: string | null; uncommitted: boolean | null };
   /** The run this one plays again, when it was started with "Run again". */
@@ -57,6 +61,64 @@ export interface Run {
   turns: RunTurn[];
   /** The scored datasets this run played, each with every row's result. */
   scored?: ScoredSetResult[];
+  /** How the latest play of a scored dataset into this run is going, or how it ended (issue #41). */
+  play?: PlayProgress;
+}
+
+/**
+ * How long a play may go without any update before it is called interrupted:
+ * 5 minutes. The server records progress after every try of every row, and one
+ * try is a single chat turn (a few seconds, up to about a minute with a slow
+ * live model), so 5 minutes of silence means the process that was playing has
+ * stopped (a restart or a crash), not that it is slow. Without this rule a
+ * play cut off by a restart would read "running" for ever.
+ */
+export const PLAY_STALE_AFTER_MS = 5 * 60 * 1000;
+
+/** What the player shows when a play has finished: the scorecard summary of the dataset played. */
+export interface PlaySummary {
+  file: string;
+  scorerVersion: string;
+  datasetVersion: string;
+  splits: Record<Split, { rows: number; passed: number }>;
+  /** Rows whose platform system could not be reached (a connection fault, not a failure). */
+  unreachable: number;
+  failing: Array<{ id: string; split: Split; problems: string[] }>;
+  signInRefused: string[];
+  guards: Array<{ file: string; rows: number; passed: number; unreachable: number }>;
+}
+
+/** The state a play is recorded in; "interrupted" is never stored, it is worked out on reading. */
+export interface PlayProgress {
+  /** The dataset being played. */
+  file: string;
+  status: "running" | "done" | "failed";
+  /** When the play started (ISO time). */
+  startedAt: string;
+  /** When progress was last recorded (ISO time); a running play not updated for PLAY_STALE_AFTER_MS is interrupted. */
+  updatedAt: string;
+  /** Rows played so far, counting the guard sets' rows beside the dataset. */
+  played: number;
+  /** Rows to play in all: the dataset's own and the guard sets'. */
+  total: number;
+  /** Why a play failed, in a short plain sentence; only when status is "failed". */
+  error?: string;
+  /** The results, once the play is done. */
+  result?: PlaySummary;
+}
+
+/** What a reader is told: the stored state, with a stalled "running" read as "interrupted". */
+export type PlayView = Omit<PlayProgress, "status"> & {
+  status: PlayProgress["status"] | "interrupted";
+};
+
+/** Reads a stored play at the given time (ISO): a running play with no update for too long is interrupted. */
+export function playView(play: PlayProgress, nowIso: string): PlayView {
+  const silentFor = Date.parse(nowIso) - Date.parse(play.updatedAt);
+  if (play.status === "running" && silentFor > PLAY_STALE_AFTER_MS) {
+    return { ...play, status: "interrupted" };
+  }
+  return play;
 }
 
 /**
@@ -107,11 +169,42 @@ export function experimentId(name: string, createdAt: string): string {
   return `${createdAt.slice(0, 10)}-${slug || "experiment"}`;
 }
 
-/** The versions two runs differ in, named, e.g. ["classifyPrompt: a1b2 -> c3d4"]. */
-export function versionDifferences(a: TurnVersions, b: TurnVersions): string[] {
-  return (Object.keys(a) as Array<keyof TurnVersions>)
-    .filter((key) => a[key] !== b[key])
-    .map((key) => `${key}: ${a[key]} -> ${b[key]}`);
+const isAddedLater = (key: string) =>
+  (TURN_VERSIONS_ADDED_LATER as readonly string[]).includes(key);
+const recorded = (versions: RecordedVersions, key: string) =>
+  (versions as unknown as Record<string, string | undefined>)[key];
+
+/**
+ * The versions two runs differ in, named, e.g. ["classifyPrompt: a1b2 -> c3d4"].
+ * A version added later (TURN_VERSIONS_ADDED_LATER) that one run did not record is
+ * not a difference: see unknownVersions.
+ */
+export function versionDifferences(a: RecordedVersions, b: RecordedVersions): string[] {
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  return keys
+    .filter((key) => {
+      const before = recorded(a, key);
+      const after = recorded(b, key);
+      if (isAddedLater(key) && (before === undefined || after === undefined)) return false;
+      return before !== after;
+    })
+    .map((key) => `${key}: ${recorded(a, key)} -> ${recorded(b, key)}`);
+}
+
+/**
+ * The versions added later that one or both runs did not record, named, e.g.
+ * ["verifierSet: not recorded on the earlier run"]. They are unknown: the
+ * runs may or may not have used the same version, so they are shown, but they
+ * do not make the runs incomparable.
+ */
+export function unknownVersions(a: RecordedVersions, b: RecordedVersions): string[] {
+  return TURN_VERSIONS_ADDED_LATER.flatMap((key) => {
+    const before = recorded(a, key) === undefined;
+    const after = recorded(b, key) === undefined;
+    if (!before && !after) return [];
+    const where = before && after ? "either run" : before ? "the earlier run" : "the later run";
+    return [`${key}: not recorded on ${where}`];
+  });
 }
 
 export interface TurnComparison {
@@ -143,9 +236,12 @@ export function compareRuns(
 ): {
   comparable: boolean;
   differences: string[];
+  /** Versions one run did not record (saved before they were added): shown, never a difference. */
+  unknown: string[];
   turns: TurnComparison[];
 } {
   const differences = versionDifferences(before.versions, after.versions);
+  const unknown = unknownVersions(before.versions, after.versions);
   const earlier = new Map(before.turns.map((turn) => [turnKey(turn), turn]));
   const later = new Map(after.turns.map((turn) => [turnKey(turn), turn]));
   const keys = [...new Set([...earlier.keys(), ...later.keys()])];
@@ -168,7 +264,7 @@ export function compareRuns(
       changed,
     };
   });
-  return { comparable: differences.length === 0, differences, turns };
+  return { comparable: differences.length === 0, differences, unknown, turns };
 }
 
 export class ExperimentFileStore {
@@ -265,6 +361,66 @@ export class ExperimentFileStore {
       if (!run.turns.some((t) => t.traceId === turn.traceId)) run.turns.push(turn);
       await writeFile(path, `${JSON.stringify(run, null, 2)}\n`);
       return run;
+    });
+  }
+
+  /**
+   * The run as stored, or null when there is none. Read in turn with the
+   * writes, so a reader never meets a file half written (the page polls
+   * while a play is writing).
+   */
+  public async getRun(installation: string, experiment: string, runId: string) {
+    return this.serial.run(() => this.readRun(installation, experiment, runId));
+  }
+
+  /** Reads a run's file; only for use inside the queue, where no write is under way. */
+  private async readRun(installation: string, experiment: string, runId: string) {
+    try {
+      return JSON.parse(
+        await readFile(join(this.dir(installation, experiment), "runs", `${runId}.json`), "utf8"),
+      ) as Run;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  }
+
+  /**
+   * Starts a play on a run unless one is already running there (one play per
+   * run at a time). A play that stopped updating counts as not running, so a
+   * run left "running" by a restart can be played again.
+   */
+  public async claimPlay(
+    installation: string,
+    experiment: string,
+    runId: string,
+    play: PlayProgress,
+  ): Promise<"started" | "busy" | "no-run"> {
+    return this.serial.run(async () => {
+      const run = await this.readRun(installation, experiment, runId);
+      if (!run) return "no-run";
+      if (run.play && playView(run.play, play.startedAt).status === "running") return "busy";
+      run.play = play;
+      await writeFile(this.runPath(installation, run), `${JSON.stringify(run, null, 2)}\n`);
+      return "started";
+    });
+  }
+
+  /** Changes the recorded play of a run (rows played, finished, failed). */
+  public async updatePlay(
+    installation: string,
+    experiment: string,
+    runId: string,
+    patch: Partial<PlayProgress>,
+    /** The play this update belongs to: an older play that outlived its replay changes nothing. */
+    playStartedAt?: string,
+  ): Promise<void> {
+    await this.serial.run(async () => {
+      const run = await this.readRun(installation, experiment, runId);
+      if (!run?.play) return;
+      if (playStartedAt !== undefined && run.play.startedAt !== playStartedAt) return;
+      run.play = { ...run.play, ...patch };
+      await writeFile(this.runPath(installation, run), `${JSON.stringify(run, null, 2)}\n`);
     });
   }
 

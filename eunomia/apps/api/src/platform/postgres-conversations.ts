@@ -7,6 +7,7 @@ import type {
   ReceiptInput,
   ReceiptStart,
 } from "./conversations.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const PUBLIC_CONVERSATIONS_SCHEMA = `
 create table if not exists public_conversations (
@@ -21,6 +22,8 @@ create table if not exists public_conversations (
   created_at timestamptz not null,
   updated_at timestamptz not null
 );
+-- Rows from before partners existed all belong to the one 'legacy' partner (see keys.ts).
+alter table public_conversations add column if not exists partner_id text not null default 'legacy';
 create index if not exists public_conversations_customer on public_conversations (customer_id);
 create table if not exists public_message_receipts (
   conversation_id text not null,
@@ -38,6 +41,7 @@ create index if not exists public_message_receipts_customer on public_message_re
 interface ConversationRow {
   id: string;
   conversation_id: string;
+  partner_id: string;
   customer_id: string;
   channel: string;
   status: ConversationStatus;
@@ -51,6 +55,7 @@ interface ConversationRow {
 const fromRow = (row: ConversationRow): PublicConversation => ({
   id: row.id,
   conversationId: row.conversation_id,
+  partnerId: row.partner_id,
   customerId: row.customer_id,
   channel: row.channel,
   status: row.status,
@@ -68,13 +73,12 @@ export class PostgresPublicConversationStore implements PublicConversationStore 
 
   /** The tables exist before the first read or write; a failed attempt is tried again next time. */
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(PUBLIC_CONVERSATIONS_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
+    this.migrated ??= runMigration(this.pool, PUBLIC_CONVERSATIONS_SCHEMA).catch(
+      (error: unknown) => {
         this.migrated = null;
         throw error;
-      });
+      },
+    );
     return this.migrated;
   }
 
@@ -82,12 +86,13 @@ export class PostgresPublicConversationStore implements PublicConversationStore 
     await this.ready();
     const inserted = await this.pool.query<ConversationRow>(
       `insert into public_conversations
-       (id, conversation_id, customer_id, channel, status, assignee_type, assignee_id, metadata, created_at, updated_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       (id, conversation_id, partner_id, customer_id, channel, status, assignee_type, assignee_id, metadata, created_at, updated_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        on conflict (id) do nothing returning *`,
       [
         c.id,
         c.conversationId,
+        c.partnerId,
         c.customerId,
         c.channel,
         c.status,
@@ -99,21 +104,27 @@ export class PostgresPublicConversationStore implements PublicConversationStore 
       ],
     );
     if (inserted.rows[0]) return { conversation: fromRow(inserted.rows[0]), created: true };
-    const existing = await this.get(c.id);
+    // Ids are global, so the one under this id may be another partner's: the caller checks.
+    const found = await this.pool.query<ConversationRow>(
+      "select * from public_conversations where id = $1",
+      [c.id],
+    );
+    const existing = found.rows[0] ? fromRow(found.rows[0]) : null;
     if (!existing) throw new Error("public conversation vanished during create");
     return { conversation: existing, created: false };
   }
 
-  public async get(id: string) {
+  public async get(partnerId: string, id: string) {
     await this.ready();
     const result = await this.pool.query<ConversationRow>(
-      "select * from public_conversations where id = $1",
-      [id],
+      "select * from public_conversations where id = $1 and partner_id = $2",
+      [id, partnerId],
     );
     return result.rows[0] ? fromRow(result.rows[0]) : null;
   }
 
   public async update(
+    partnerId: string,
     id: string,
     change: Pick<PublicConversation, "status" | "assigneeType" | "assigneeId" | "updatedAt">,
   ) {
@@ -121,8 +132,8 @@ export class PostgresPublicConversationStore implements PublicConversationStore 
     const result = await this.pool.query<ConversationRow>(
       `update public_conversations
        set status = $2, assignee_type = $3, assignee_id = $4, updated_at = $5
-       where id = $1 returning *`,
-      [id, change.status, change.assigneeType, change.assigneeId, change.updatedAt],
+       where id = $1 and partner_id = $6 returning *`,
+      [id, change.status, change.assigneeType, change.assigneeId, change.updatedAt, partnerId],
     );
     return result.rows[0] ? fromRow(result.rows[0]) : null;
   }

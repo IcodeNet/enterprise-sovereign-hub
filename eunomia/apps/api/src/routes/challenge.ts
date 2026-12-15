@@ -10,6 +10,7 @@ import {
 import { authenticateRequest } from "../auth/auth.js";
 import { realtimeEventBus } from "../realtime/event-bus.js";
 import type { TraceService } from "../trace/service.js";
+import { canSeeRecord, roleCheck } from "../auth/permissions.js";
 
 const CreateChallengeBody = z.object({
   traceId: z.string().uuid(),
@@ -108,7 +109,7 @@ export function registerChallengeRoutes(
         return reply.status(404).send({ error: "challenge not found" });
       }
 
-      if (request.user.role !== "reviewer" && record.customerId !== request.user.customerId) {
+      if (!canSeeRecord(request.user, record.customerId)) {
         return reply.status(403).send({ error: "forbidden" });
       }
 
@@ -118,12 +119,8 @@ export function registerChallengeRoutes(
 
   app.patch(
     "/v1/challenges/:challengeId/status",
-    { preHandler: authenticateRequest },
+    { preHandler: [authenticateRequest, roleCheck("challenge.setStatus")] },
     async (request, reply) => {
-      if (request.user.role !== "reviewer") {
-        return reply.status(403).send({ error: "reviewer role required" });
-      }
-
       const params = z.object({ challengeId: z.string().uuid() }).safeParse(request.params);
       const parsed = UpdateChallengeStatusBody.safeParse(request.body);
       if (params.success === false || parsed.success === false) {

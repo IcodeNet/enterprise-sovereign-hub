@@ -7,6 +7,7 @@
  */
 import type { Pool } from "pg";
 import type { ApprovalRecord, ApprovalRepository, ApprovalStatus } from "./store.js";
+import { runMigration } from "../shared/postgres-migrate.js";
 
 export const APPROVALS_SCHEMA = `
 create table if not exists approvals (
@@ -29,13 +30,10 @@ export class PostgresApprovalRepository implements ApprovalRepository {
   public constructor(private readonly pool: Pool) {}
 
   public ready(): Promise<void> {
-    this.migrated ??= this.pool
-      .query(APPROVALS_SCHEMA)
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        this.migrated = null;
-        throw error;
-      });
+    this.migrated ??= runMigration(this.pool, APPROVALS_SCHEMA).catch((error: unknown) => {
+      this.migrated = null;
+      throw error;
+    });
     return this.migrated;
   }
 

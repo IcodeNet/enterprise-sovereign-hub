@@ -1,0 +1,236 @@
+# Free checks for Eunomia (the capstone in eunomia/) on every pull request
+# that touches it, and on every push to its integration branch.
+#
+# Free means: GitHub's standard runners (no cost for a public repository),
+# no repository secrets and no paid model calls. Model keys are set empty on
+# purpose, and the evaluation gate runs offline (it forces the rule-based
+# classifier and fails a case if a model is tried). The paid checks stay in
+# ci.yml, which only runs when started by hand.
+name: Eunomia checks
+
+on:
+  pull_request:
+    paths:
+      - "eunomia/**"
+      # Every workflow and the Dependabot file too, so the workflow check in
+      # eunomia/scripts/workflows.test.mjs (actions pinned by commit, a
+      # read-only token) runs on a change that touches only them.
+      - ".github/workflows/**"
+      - ".github/dependabot.yml"
+  push:
+    branches:
+      - industrialisation/eunomia
+    paths:
+      - "eunomia/**"
+      - ".github/workflows/**"
+      - ".github/dependabot.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# On a pull request, a newer push cancels its older run. Every push to
+# industrialisation/eunomia gets a group of its own (its commit), so each
+# merged commit keeps its own finished run, however close the merges are.
+concurrency:
+  group: eunomia-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  eunomia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: eunomia
+    env:
+      # No model keys: nothing here can call a paid model.
+      OPENAI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+    services:
+      # PostgreSQL 17, the version the project's own docker-compose uses,
+      # so the database tests run instead of being skipped.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: eunomia
+          POSTGRES_PASSWORD: eunomia-ci
+          POSTGRES_DB: eunomia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U eunomia"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Enable corepack (uses the pnpm version pinned in package.json)
+        run: corepack enable
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm format:check
+
+      # Layer boundary check (E01, docs/industrialisation/13-e01-extraction-plan.md).
+      # The core (code the same for every client and domain) must not import
+      # code that exists only for one domain (savings or councils). This step
+      # reads import lines only, runs no product code, and fails on a new
+      # core-into-domain import, on a domain importing another domain, or on
+      # an entry in scripts/boundary-allowlist.json whose import is gone (so
+      # the list of known imports can only shrink). Its message says what to do.
+      - name: Layer boundary check
+        run: node scripts/check-boundaries.mjs --check
+
+      # Dependency audit (E10, docs/industrialisation/18-e10-deployment-inventory.md).
+      # An advisory is a published record of a known weakness in some versions
+      # of a package. This step runs `pnpm audit --prod --audit-level high
+      # --json` (the packages the apps run with), which asks the npm
+      # registry's audit service, and fails on any high or critical finding
+      # that scripts/audit-allowlist.json does not accept. Each accepted entry
+      # names the advisory, the package, the reason and a review-by date; an
+      # entry past its date, more than 90 days ahead, or one that no finding
+      # matches fails the step too, so the list stays short and reviewed; so do
+      # high or critical advisories hidden by pnpm's own ignore list. Low and moderate findings never
+      # fail it. If the registry's audit service is down, the step fails
+      # (exit 3) with a message saying so, instead of passing: a green step
+      # must mean "audited and clean", never "not audited". Re-run the job.
+      - name: Dependency audit
+        run: node scripts/check-audit.mjs
+
+      - name: Build
+        run: pnpm build
+
+      - name: Test (with the PostgreSQL tests)
+        env:
+          EUNOMIA_DATABASE_URL: postgres://eunomia:eunomia-ci@127.0.0.1:5432/eunomia
+        run: pnpm test
+
+      # The gate manifest (docs/industrialisation/evidence/e07-gate-manifest.json)
+      # lists every file the offline evaluation gate reads, each with a
+      # fingerprint of its content. This step reads files only (no case runs)
+      # and fails if any of them changed without the manifest being updated,
+      # so a gate result can always be traced to exactly what produced it. It
+      # also fails if an optional file the gate must not find appears (for
+      # example clients/eunomia/tools.json). Many pull requests touch code the
+      # gate loads, so this fails often and on purpose: the message says how
+      # to fix it (run pnpm eval:manifest in eunomia/ and commit the file).
+      - name: Gate manifest is up to date
+        run: pnpm eval:manifest --check
+
+      # Partner API compatibility (E12, docs/industrialisation/22-e12-packaging-inventory.md,
+      # section 4, item 5). Compares docs/public-api.openapi.json (the spec
+      # generated from the API's code) with the frozen spec of the released
+      # version, docs/api-baselines/public-api.v1.openapi.json, and fails on a
+      # change that could break a partner's working code: a removed path or
+      # method, a removed or renamed response field, a new required request
+      # field or parameter, a narrowed type or allowed value, or a removed
+      # status code. Additions pass. Reads two files only. Its message names
+      # each change and its route; the baseline is replaced only for a new
+      # major version, an owner decision (docs/api-baselines/README.md).
+      - name: Partner API compatibility with v1
+        run: pnpm api:compat
+
+      # Answer-check baseline (E05, eunomia/docs/industrialisation/15-e05-verifier-baseline.md).
+      # The answer checks (the checks that test a reply against its evidence
+      # before it is served) are run over a fixed table of cases, and the
+      # verdicts are kept in docs/industrialisation/evidence/e05-verifier-baseline.json.
+      # This step runs those checks offline (no model, no network, no secrets),
+      # compares the result with the committed report and fails if any verdict
+      # or reason moved, so a changed verdict shows here by name. It also runs
+      # inside the API tests; this step makes it visible on its own. Its
+      # message says how to fix it: regenerate the report, review the changed
+      # verdicts, raise VERIFIER_SET_VERSION if a check changed, and commit.
+      - name: Answer-check baseline is up to date
+        run: pnpm --filter @eunomia/api verifier:baseline --check
+
+      - name: Offline evaluation gate
+        run: pnpm eval:gate
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Browser tests (Playwright)
+        run: pnpm e2e:playwright
+
+      - name: Build .NET end-to-end solution
+        run: dotnet build e2e/Eunomia.E2E.sln --configuration Release
+
+      - name: Test .NET end-to-end solution
+        run: dotnet test e2e/Eunomia.E2E.sln --configuration Release --no-build
+
+      # Each image gets two tags: `ci`, and the full git commit id this run
+      # built (github.sha: on a pull request, the test merge of the branch into
+      # its base that GitHub checks out; on a push, the pushed commit). The
+      # commit also goes in as the build argument EUNOMIA_RELEASE (a value
+      # handed to the build), which the API image keeps as a setting and
+      # writes on every trace, and as the OCI labels (standard name=value
+      # notes in the image) with the build time. Nothing is pushed.
+      # docs/industrialisation/18-e10-deployment-inventory.md, section 4, item 4.
+      - name: Build API image
+        env:
+          COMMIT: ${{ github.sha }}
+        run: >-
+          docker build -f apps/api/Dockerfile
+          --build-arg "EUNOMIA_RELEASE=$COMMIT"
+          --build-arg "EUNOMIA_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          -t eunomia-api:ci -t "eunomia-api:$COMMIT" .
+
+      - name: Build web image
+        env:
+          COMMIT: ${{ github.sha }}
+        run: >-
+          docker build -f apps/web/Dockerfile
+          --build-arg "EUNOMIA_RELEASE=$COMMIT"
+          --build-arg "EUNOMIA_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          -t eunomia-web:ci -t "eunomia-web:$COMMIT" .
+
+      # The API image's own code reads the stamp: runs the image's
+      # src/trace/versions.ts (what every trace records) and fails unless
+      # its `release` is this commit. Also prints both images' labels.
+      - name: Check the image release stamp
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          docker image inspect --format '{{json .Config.Labels}}' "eunomia-api:$COMMIT" "eunomia-web:$COMMIT"
+          docker run --rm --entrypoint node "eunomia-api:$COMMIT" --import tsx --input-type=module -e \
+            "const { turnVersions } = await import('./src/trace/versions.ts'); const release = turnVersions().release; console.log('release', release); process.exit(release === process.argv[1] ? 0 : 1)" \
+            "$COMMIT"
+
+      # SBOM (E10, docs/industrialisation/18-e10-deployment-inventory.md).
+      # An SBOM (software bill of materials) is the full list of every package,
+      # with its version (and licence, where one is recorded), that the apps ship, so anyone can check
+      # later whether a newly announced weakness affects this build. pnpm
+      # writes it itself (no extra tool) in CycloneDX, a standard SBOM format
+      # that scanners read. Runtime packages only (--prod). The file changes on
+      # every run (a new serial number and time), so it is kept as an artefact
+      # of this run on GitHub (the run's "Artifacts" list) and never committed.
+      # It lists packages, not the images' operating-system files.
+      - name: Write SBOM (CycloneDX)
+        run: pnpm sbom --sbom-format cyclonedx --prod --out eunomia-sbom.cdx.json
+
+      - name: Upload SBOM as a run artefact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eunomia-sbom-cyclonedx
+          path: eunomia/eunomia-sbom.cdx.json
+          if-no-files-found: error

@@ -10,9 +10,9 @@
  * go to the FAQ as if no system were connected, and the panel lists why.
  */
 import { readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { isIP } from "node:net";
-import { CLIENTS_DIR, installationId } from "../dev/labels.js";
+import { CLIENTS_DIR, installationId, shownPath } from "../dev/labels.js";
 import { domainPack, installationSettings, type DomainPack } from "../domain/domain-pack.js";
 import { recordSpecErrors, recordTools, type RecordSource } from "../domain/records.js";
 import { writeSpecErrors, writeSpecs } from "../domain/writes.js";
@@ -90,7 +90,7 @@ export function loadToolBindings(
   clientsDir: string = CLIENTS_DIR,
 ): ToolBindings {
   const path = join(clientsDir, installationId(env), "tools.json");
-  const file = relative(ROOT, path) || path;
+  const file = shownPath(path, ROOT, env) || path;
   const none: ToolBindings = {
     file: null,
     passed: false,

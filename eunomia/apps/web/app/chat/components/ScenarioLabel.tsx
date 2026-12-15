@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { apiUrl, authHeaders, ROUTES } from "../model/api";
+import { authHeaders, ROUTES } from "../model/api";
 import {
   expectedLine,
   labelPayload,
@@ -49,7 +49,7 @@ export function ScenarioLabel({
     if (!verdict) return;
     setState("saving");
     try {
-      const response = await fetch(apiUrl(ROUTES.devLabels), {
+      const response = await fetch(ROUTES.devLabels, {
         method: "POST",
         headers: authHeaders(token, { "Content-Type": "application/json" }),
         body: JSON.stringify(

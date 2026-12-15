@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiUrl, ROUTES } from "../model/api";
+import { ROUTES } from "../model/api";
 import { NEUTRAL_INSTALLATION, type InstallationView } from "../model/installation";
 import { themeCss } from "../model/theme";
 
@@ -24,7 +24,7 @@ export function useInstallation(): InstallationView {
   const [view, setView] = useState<InstallationView>(NEUTRAL_INSTALLATION);
   useEffect(() => {
     let cancelled = false;
-    fetch(apiUrl(ROUTES.installation))
+    fetch(ROUTES.installation)
       .then(async (response) =>
         response.ok ? ((await response.json()) as Omit<InstallationView, "loaded">) : null,
       )

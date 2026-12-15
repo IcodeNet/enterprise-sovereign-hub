@@ -7,12 +7,15 @@ import {
   unavailableNotice,
   versionLine,
 } from "../model/customer-record";
+import type { GoalsFeature } from "../model/goals-feature";
 import styles from "../page.module.css";
 
 type Props = {
   token: string;
   /** Changes after each turn, so an open record is read again. */
   refreshKey: string;
+  /** The domain's one-line goal summary, after each version's dates. */
+  goalSummary?: GoalsFeature["summary"];
 };
 
 /**
@@ -20,7 +23,7 @@ type Props = {
  * and its earlier versions, the conversations the server keeps, and any
  * request to hand the customer to a person. Read only while it is open.
  */
-export function CustomerRecordView({ token, refreshKey }: Props) {
+export function CustomerRecordView({ token, refreshKey, goalSummary }: Props) {
   const [open, setOpen] = useState(false);
   const { record, error, loading } = useCustomerRecord(token, open, refreshKey);
   const notice = record ? unavailableNotice(record) : null;
@@ -52,7 +55,7 @@ export function CustomerRecordView({ token, refreshKey }: Props) {
             <ol className={styles.recordList} data-testid="record-goal-versions">
               {record.goal.versions.map((goal) => (
                 <li key={`${goal.goalId}-${goal.version}`} data-current={goal.validTo === null}>
-                  {versionLine(goal)}
+                  {versionLine(goal, goalSummary?.(goal))}
                 </li>
               ))}
             </ol>

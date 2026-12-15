@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ApprovalService } from "../approval/service.js";
 import { authenticateRequest } from "../auth/auth.js";
 import { realtimeEventBus } from "../realtime/event-bus.js";
+import { canSeeRecord, roleCheck } from "../auth/permissions.js";
 
 const RequestApprovalBody = z.object({
   actionType: z.enum(["run_projection_simulation", "portfolio_spread"]),
@@ -42,12 +43,8 @@ export function registerApprovalRoutes(
 
   app.post(
     "/v1/approvals/:approvalId/decision",
-    { preHandler: authenticateRequest },
+    { preHandler: [authenticateRequest, roleCheck("approval.decide")] },
     async (request, reply) => {
-      if (request.user.role !== "reviewer") {
-        return reply.status(403).send({ error: "reviewer role required" });
-      }
-
       const params = z.object({ approvalId: z.string().uuid() }).safeParse(request.params);
       const parsed = DecisionBody.safeParse(request.body);
       if (params.success === false || parsed.success === false) {
@@ -95,7 +92,7 @@ export function registerApprovalRoutes(
         return reply.status(404).send({ error: "approval not found" });
       }
 
-      if (request.user.role !== "reviewer" && record.customerId !== request.user.customerId) {
+      if (!canSeeRecord(request.user, record.customerId)) {
         return reply.status(403).send({ error: "forbidden" });
       }
 

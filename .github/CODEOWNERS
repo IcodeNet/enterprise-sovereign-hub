@@ -1,0 +1,66 @@
+# Who must review a change to the files that decide Eunomia's policy.
+#
+# GitHub asks the owners named here to review any pull request that touches
+# a matching path. Turning on "Require review from Code Owners" in a branch's
+# protection rules makes their approval needed before the merge.
+#
+# The paths are the rule sets R1 to R9 listed in
+# eunomia/docs/industrialisation/14-e04-policy-inventory.md (section 1), and
+# the files doc 13 marks "owner review first" (they decide policy, check
+# evidence or gate evaluations):
+# eunomia/docs/industrialisation/13-e01-extraction-plan.md.
+# server.ts is left out: it holds two rule pieces (the platform-key limit's
+# default and the start-up check that every approval has an executor), but
+# owning it would ask for a review on almost every change.
+# eunomia/apps/api/src/auth/codeowners.test.ts fails when a path here no
+# longer exists, so a rename cannot quietly drop a rule file.
+
+# This file itself: changing who reviews the rules is a rule change.
+/.github/CODEOWNERS @IcodeNet
+
+# R1 intent policy and R2 tool authority (also doc 13, owner review first).
+/eunomia/apps/api/src/agent/action-policy.ts @IcodeNet
+/eunomia/apps/api/src/agent/tool-authority-policy.ts @IcodeNet
+
+# R3 role rules, R4 sign-in rule.
+/eunomia/apps/api/src/auth/permissions.ts @IcodeNet
+/eunomia/apps/api/src/auth/role-routes.ts @IcodeNet
+/eunomia/apps/api/src/auth/open-routes.ts @IcodeNet
+
+# R5 domain rules: each domain's pack, and the code that applies it.
+/eunomia/domains/ @IcodeNet
+/eunomia/apps/api/src/domain/domain-pack.ts @IcodeNet
+/eunomia/apps/api/src/domain/pack-shape.ts @IcodeNet
+/eunomia/apps/api/src/domain/records.ts @IcodeNet
+/eunomia/apps/api/src/domain/writes.ts @IcodeNet
+/eunomia/apps/api/src/platform/tool-bindings.ts @IcodeNet
+
+# R6 approval rules.
+/eunomia/apps/api/src/approval/service.ts @IcodeNet
+/eunomia/apps/api/src/approval/executors.ts @IcodeNet
+
+# R7 confirmation-card rules.
+/eunomia/apps/api/src/writes/service.ts @IcodeNet
+
+# R8 platform-key rules.
+/eunomia/apps/api/src/platform/authenticate.ts @IcodeNet
+/eunomia/apps/api/src/platform/keys.ts @IcodeNet
+/eunomia/apps/api/src/platform/customer-grants.ts @IcodeNet
+/eunomia/apps/api/src/routes/public-api.ts @IcodeNet
+
+# R9 developer-tools switch.
+/eunomia/apps/api/src/shared/dev-tools.ts @IcodeNet
+
+# Doc 13, owner review first: the intent classifier and router, the
+# evidence checks, the tamper-evident policy log and the eval gate code.
+/eunomia/apps/api/src/agent/intent-classifier.ts @IcodeNet
+/eunomia/apps/api/src/agent/intent-router.ts @IcodeNet
+/eunomia/apps/api/src/verify/grounding.ts @IcodeNet
+/eunomia/apps/api/src/verify/live-grounding.ts @IcodeNet
+/eunomia/apps/api/src/verify/answer-completeness.ts @IcodeNet
+/eunomia/apps/api/src/policy-audit/ @IcodeNet
+/eunomia/packages/evals/src/fscs-grounding-runner.ts @IcodeNet
+/eunomia/packages/evals/src/jev-paradigm-compare-core.ts @IcodeNet
+/eunomia/packages/evals/src/degradation-suite.ts @IcodeNet
+/eunomia/packages/evals/src/adversarial-suite.ts @IcodeNet
+/eunomia/packages/evals/src/preflight-probe.ts @IcodeNet

@@ -8,6 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authenticateRequest } from "../auth/auth.js";
 import type { WriteService } from "../writes/service.js";
+import { roleCheck } from "../auth/permissions.js";
 
 const Params = z.object({ writeId: z.string().uuid() });
 const ConfirmBody = z.object({
@@ -19,11 +20,8 @@ const ConfirmBody = z.object({
 export function registerWriteRoutes(app: FastifyInstance, writes: WriteService): void {
   app.post(
     "/v1/writes/:writeId/confirm",
-    { preHandler: authenticateRequest },
+    { preHandler: [authenticateRequest, roleCheck("write.confirm")] },
     async (request, reply) => {
-      if (request.user.role !== "customer") {
-        return reply.status(403).send({ error: "only the customer can confirm their own request" });
-      }
       const params = Params.safeParse(request.params);
       const body = ConfirmBody.safeParse(request.body);
       if (!params.success || !body.success)
@@ -33,6 +31,7 @@ export function registerWriteRoutes(app: FastifyInstance, writes: WriteService):
         customerId: request.user.customerId,
         writeId: params.data.writeId,
         accountId: body.data.accountId,
+        by: { customer: "signed_in" },
         ...(body.data.amountMinorUnits !== undefined
           ? { amountMinorUnits: body.data.amountMinorUnits }
           : {}),
@@ -70,7 +69,9 @@ export function registerWriteRoutes(app: FastifyInstance, writes: WriteService):
   app.get("/v1/writes/:writeId", { preHandler: authenticateRequest }, async (request, reply) => {
     const params = Params.safeParse(request.params);
     if (!params.success) return reply.status(400).send({ error: "invalid request" });
-    const view = await writes.view(request.user.customerId, params.data.writeId);
+    const view = await writes.view(request.user.customerId, params.data.writeId, {
+      customer: "signed_in",
+    });
     if (!view) return reply.status(404).send({ error: "request not found" });
     return reply.send(view);
   });

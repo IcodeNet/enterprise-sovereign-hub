@@ -16,6 +16,56 @@ Owner, 2026-11-06: three layers.
 
 Where both apply: a domain default with a platform override.
 
+### What a domain pack may contain
+
+A domain pack (`domains/<domain>/pack.json`) is checked when it loads
+(E04 gap G4, `apps/api/src/domain/pack-shape.ts`): every field it sets when
+any pack is read, and the installation's own pack in full, required fields
+too, as the server starts. A pack with a mistake
+does not load, and the server refuses to start with a message naming the
+file and each field that is wrong, for example:
+
+```
+domains/savings/pack.json is not a valid domain pack, so the server will not start:
+  - intents: "goal" is not a known intent (known: about, advice, balance, …)
+```
+
+| Field | Required | What it may hold |
+|-------|----------|------------------|
+| `domain` | yes | the pack's folder name |
+| `intents` | yes | intents the core knows (the `Intent` type in `agent/intent-classifier.ts`), each once |
+| `fallbackIntent` | no | `null`, or an intent the pack also lists |
+| `router` | no | the name of a router adapter the core has (`agent/intent-router.ts`, `ROUTER_ADAPTERS`); left out, the domain's name. Checked as the server starts, as is a platform's own `router` in `instance.json` |
+| `features` | yes | `goals` (true or false), `suggestions` (`agent` or `starters`), `builtinFaq` (true or false, optional); no other switch |
+| `defaults` | yes | the domain's wording (an object) |
+| `dataReads` | no | `{"reads": [...]}`: one or more distinct tool names (`listAccounts`), none also a record tool or write |
+| `records`, `writes` | no | the domain's own tools by name; only when `intents` lists `record` or `write`, since otherwise they would never be used. Their inner shape is checked where a platform binds them (`clients/<id>/tools.json`) |
+| `floor`, `locale`, `profile`, `questions` | no (`floor` must be complete before the server starts) | objects, checked by their own readers |
+
+Packs are read from the repository's `domains/` unless `EUNOMIA_DOMAINS_DIR`
+names another folder (read once, at start-up, like `EUNOMIA_CLIENTS_DIR`;
+added for the start-up pack tests). Only the packs follow it: question
+folders and sample data a pack names are still read from the repository.
+
+Allowed extensions: any key starting with `_` anywhere is a note for
+people and is never read; each domain names its own record tools, writes
+and data reads. Anything else at the top level, or in `features`, is
+refused: a misspelt key (`fallbackIntents`, `features.goal`) used to be
+ignored without a word, which silently changed what an installation did.
+
+The installation is chosen by `EUNOMIA_INSTALLATION` (default `eunomia`),
+and its folder is read from the clients folder: the repository's
+`clients/` unless `EUNOMIA_CLIENTS_DIR` names another (read once, at
+start-up; added 2026-12-13 for E01 so a test can boot an installation built
+in a temporary folder). `apps/api/src/domain/third-fixture.test.ts` does
+that: a new council and a new savings platform, each a copy of a shipped
+folder with a new id and name, start and answer with no code change.
+With the setting on, the developer view shows a file in that folder as
+`$EUNOMIA_CLIENTS_DIR/<installation>/…` ("in the folder the setting names")
+and a repository file by its repository path, never as `../…`; unset, every
+path is shown as before (issue #73 item 3, `shownPath` in
+`apps/api/src/dev/labels.ts`).
+
 ## The sweep (2026-11-06)
 
 Everything in `apps/api/src`, `apps/web/app`, `packages/tools/src`,
@@ -77,7 +127,9 @@ composer lists every savings tool to the model (`agent/online-composer.ts`).
 Currency and locale fixed to GBP, en-GB and UK time (formatters,
 verifiers, goal form); the theme names and switch; savings-only strings on
 savings-only paths; demo tokens and profiles; `pack.json` naming a "goal"
-intent the type does not have.
+intent the type does not have (removed on 14 December 2026 with the pack
+shape check, E04 gap G4: it was dead, see
+[doc 14](industrialisation/14-e04-policy-inventory.md)).
 
 ## Order of work
 
@@ -90,6 +142,14 @@ intent the type does not have.
    starter questions, its name in messages); the goal card, suggestions,
    commands and routes exist only where the domain has goals. Left for
    fix 2: the maintenance and "couldn't reach" copy still name Eunomia.
+   Since 2026-12-13 (E01 PR 6) the web app also loads the goal screens
+   (`app/chat/features/goals.tsx`) only where the installation has goals, so
+   a council's browser never fetches them; see
+   [`industrialisation/13-e01-extraction-plan.md`](industrialisation/13-e01-extraction-plan.md).
+   Since 2026-12-15 (E11) the API reads each `instance.json` once per
+   process, so an edit to it needs an API restart; `theme.json`, `logo.json`
+   and the test profiles file are still read on every request
+   ([`industrialisation/21-e11-throughput-profile.md`](industrialisation/21-e11-throughput-profile.md), section 4, item 1).
 2. **Every customer reply string** from the profile and the pack (care,
    errors, about card, consent, FAQ miss); a floor section in each pack
    (advice decline, crisis signpost); a council's own built-in FAQ or none,

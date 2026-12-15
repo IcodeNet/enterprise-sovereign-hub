@@ -11,8 +11,8 @@
  * says why. Read on each request, like the theme.
  */
 import { readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import { CLIENTS_DIR, installationId } from "../dev/labels.js";
+import { join, resolve } from "node:path";
+import { CLIENTS_DIR, installationId, shownPath } from "../dev/labels.js";
 
 export type LogoPaint = "ink" | "accent";
 
@@ -114,7 +114,7 @@ export function installationLogo(
   clientsDir: string = CLIENTS_DIR,
 ): InstallationLogo {
   const path = join(clientsDir, installationId(env), "logo.json");
-  const shown = relative(resolve(clientsDir, ".."), path);
+  const shown = shownPath(path, resolve(clientsDir, ".."), env);
   let file: unknown;
   try {
     file = JSON.parse(readFileSync(path, "utf8"));

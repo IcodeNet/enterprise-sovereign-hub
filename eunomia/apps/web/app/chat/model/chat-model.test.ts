@@ -29,21 +29,9 @@ test("buildChallengeRequest prefers the human-review options", () => {
     requestedActionOptions: ["explain", "human-review"],
   });
   assert.deepEqual(request, {
-    path: "/api/challenges",
     reason: "needs-human-review",
     requestedAction: "human-review",
   });
-});
-
-test("buildChallengeRequest keeps custom challenge paths unchanged", () => {
-  const request = buildChallengeRequest({
-    path: "/custom/challenges",
-    method: "POST",
-    traceId: "t",
-    reasonOptions: ["other"],
-    requestedActionOptions: ["explain"],
-  });
-  assert.equal(request.path, "/custom/challenges");
 });
 
 test("buildChallengeRequest falls back to the first option, then to safe defaults", () => {

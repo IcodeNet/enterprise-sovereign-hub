@@ -6,11 +6,24 @@
 import { z } from "zod";
 
 export const ExternalId = z.string().min(1).max(256);
+/**
+ * A customer id as the partner's server sends it: 1 to 128 characters, no NUL
+ * character (PostgreSQL text cannot hold one, so it would fail later as a 500).
+ * Compared exactly as sent: no trimming, case kept; `platform-key
+ * grant-customer` takes it the same way.
+ */
+export const CustomerId = z
+  .string()
+  .min(1)
+  .max(128)
+  // The NUL is the point: it is the one control character refused.
+  // oxlint-disable-next-line no-control-regex
+  .regex(/^[^\u0000]*$/, { message: "customer_id must not contain a NUL character" });
 const MAX_METADATA_BYTES = 4 * 1024;
 
 export const StartConversation = z.strictObject({
   id: ExternalId,
-  customer_id: z.string().min(1).max(128),
+  customer_id: CustomerId,
   channel: z.enum(["web", "email", "api"]),
   /** Echoed back; can hold personal data, so it is capped and goes with an erasure. */
   metadata: z
@@ -93,13 +106,13 @@ export const WriteRequestView = z.object({
 
 export const ConfirmWrite = z.strictObject({
   /** The customer the card was offered to; the platform vouches for it, as for messages. */
-  customer_id: z.string().min(1).max(128),
+  customer_id: CustomerId,
   account_id: z.string().min(1).max(64),
   /** The part the customer chose, in pence; absent: the whole. */
   amount_minor_units: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
-export const WriteLookup = z.strictObject({ customer_id: z.string().min(1).max(128) });
+export const WriteLookup = z.strictObject({ customer_id: CustomerId });
 
 export const WriteView = z.object({
   write_id: z.string(),

@@ -8,7 +8,10 @@
     "skipLibCheck": true,
     "noEmit": true,
     "resolveJsonModule": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@eunomia/client": ["../../packages/client/src/index.ts"]
+    }
   },
   "include": ["src"]
 }

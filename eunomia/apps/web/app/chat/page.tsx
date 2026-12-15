@@ -6,18 +6,19 @@ import { ModelModePill } from "./components/ModelModePill";
 import { DemoAccessControl } from "./components/DemoAccessControl";
 import { InstallationLogo } from "./components/InstallationLogo";
 import { EunomiaThread } from "./components/EunomiaThread";
-import { GoalCard, type GoalRequest } from "./components/GoalCard";
 import { ObservabilityPane } from "./components/ObservabilityPane";
 import { ScenarioPlayer } from "./components/ScenarioPlayer";
 import { TerminologyPanel } from "./components/TerminologyPanel";
+import { SessionEndedNotice, SignInControl } from "./components/SignInControl";
 import { ThemeSwitch } from "./components/ThemeSwitch";
 import { useAdaptiveMemory } from "./hooks/useAdaptiveMemory";
 import { useOnlineModels } from "./hooks/useOnlineModels";
 import { useApprovalWatch } from "./hooks/useApprovalWatch";
 import { useAuthToken } from "./hooks/useAuthToken";
 import { useChatTurns } from "./hooks/useChatTurns";
-import { useGoal } from "./hooks/useGoal";
+import { useGoalsFeature } from "./hooks/useGoalsFeature";
 import { useInstallation } from "./hooks/useInstallation";
+import { useSignIn } from "./hooks/useSignIn";
 import { useProfiles } from "./hooks/useProfiles";
 import { InstallationContext, starterPrompts } from "./model/installation";
 import { pageTitle } from "./model/page-installation";
@@ -31,6 +32,7 @@ import { consentSummary } from "./model/chat-transport";
 import { approvalOutcomeMessage, latestApprovalDecision } from "./model/approval-outcome";
 import { getDefaultDemoToken } from "./model/demo-profiles";
 import { confirmWrite } from "./model/writes";
+import { NO_GOAL_KEY, type GoalRequest } from "./model/goals-feature";
 import styles from "./page.module.css";
 
 /**
@@ -42,6 +44,8 @@ export default function ChatPage() {
   const { token, tokenInput, setTokenInput, tokenRef, commitToken, selectToken } = useAuthToken(
     getDefaultDemoToken(defaultToken),
   );
+  /** Sign-in through the organisation's provider: "off" keeps the demo profile switcher. */
+  const signIn = useSignIn();
   const profiles = useProfiles(token);
   const activeProfile = profiles.people.find((person) => person.token === token);
   const [customerPreview, setCustomerPreview] = useCustomerPreview();
@@ -53,7 +57,10 @@ export default function ChatPage() {
   const adaptive = useAdaptiveMemory(token);
   /** Which platform and domain this is, and how it looks (docs/installation-extraction.md, fix 1). */
   const installation = useInstallation();
-  const goal = useGoal(token, installation.features.goals);
+  /** The goal screens, loaded only where the installation has goals (E01 PR 6); null elsewhere. */
+  const goals = useGoalsFeature(installation.features.goals);
+  /** "<goal id>:<version>" of the goal in force, told by the goal card; the record reads again when it changes. */
+  const [goalKey, setGoalKey] = useState(NO_GOAL_KEY);
   useEffect(() => {
     if (!installation.loaded) return;
     document.title = pageTitle(installation.branding);
@@ -138,13 +145,15 @@ export default function ChatPage() {
             <ThemeSwitch />
           </div>
           <div className={styles.headerActions}>
+            <SignInControl view={signIn} />
             {/* The customer's own goal: shown in both views, only where the domain has goals. */}
-            {installation.features.goals ? (
-              <GoalCard
+            {goals ? (
+              <goals.Card
                 key={token}
-                state={goal}
+                token={token}
                 request={goalRequest}
                 today={new Date().toISOString().slice(0, 10)}
+                onGoalChange={setGoalKey}
               />
             ) : null}
             {devTools ? (
@@ -177,15 +186,18 @@ export default function ChatPage() {
                   models={onlineModels}
                   onChoose={setModelChoice}
                 />
-                <DemoAccessControl
-                  label={profiles.label}
-                  people={profiles.people}
-                  activeProfile={activeProfile}
-                  tokenInput={tokenInput}
-                  onTokenInputChange={setTokenInput}
-                  onCommitToken={commitToken}
-                  onSelectProfile={selectToken}
-                />
+                {/* With sign-in on the web server ignores this token, so the switcher would do nothing. */}
+                {signIn.kind === "off" ? (
+                  <DemoAccessControl
+                    label={profiles.label}
+                    people={profiles.people}
+                    activeProfile={activeProfile}
+                    tokenInput={tokenInput}
+                    onTokenInputChange={setTokenInput}
+                    onCommitToken={commitToken}
+                    onSelectProfile={selectToken}
+                  />
+                ) : null}
               </>
             ) : null}
           </div>
@@ -212,6 +224,7 @@ export default function ChatPage() {
                 )}
               </p>
             ) : null}
+            <SessionEndedNotice view={signIn} />
             {errors.map((message) => (
               <p key={message} className={styles.errorText} role="alert">
                 {message}
@@ -252,14 +265,12 @@ export default function ChatPage() {
                 if (!message.goalSuggestion || !message.traceId) return;
                 setGoalRequest({
                   kind: "suggested",
-                  purpose: message.goalSuggestion.purpose as Extract<
-                    GoalRequest,
-                    { kind: "suggested" }
-                  >["purpose"],
+                  purpose: message.goalSuggestion.purpose,
                   fromTraceId: message.traceId,
                   nonce: Date.now(),
                 });
               }}
+              goalSuggestionRow={goals?.SuggestionRow}
               onFeedback={(message, rating, reason) =>
                 void chat.sendFeedback(message, rating, reason)
               }
@@ -294,7 +305,8 @@ export default function ChatPage() {
               events={stream.events}
               selectedTurnId={paneTurnId}
               onSelectTurn={selectTurn}
-              recordRefreshKey={`${chat.messages.length}:${goal.goal?.goalId ?? "none"}:${goal.goal?.version ?? 0}`}
+              recordRefreshKey={`${chat.messages.length}:${goals ? goalKey : NO_GOAL_KEY}`}
+              goalSummary={goals?.summary}
             />
           ) : null}
         </div>

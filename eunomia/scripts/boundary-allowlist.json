@@ -1,0 +1,26 @@
+{
+  "_note": "Core files that may still import domain-specific code. Checked by scripts/check-boundaries.mjs --check. This list may only shrink: delete an entry when its import is removed; never add one.",
+  "allowed": [
+    "apps/api/src/agent/eunomia-agent.ts -> packages/tools/src/index.ts",
+    "apps/api/src/agent/intent-classifier.ts -> apps/api/src/domain/routers/savings.ts",
+    "apps/api/src/agent/intent-classifier.ts -> packages/tools/src/index.ts",
+    "apps/api/src/agent/intent-router.ts -> apps/api/src/domain/routers/councils.ts",
+    "apps/api/src/agent/intent-router.ts -> apps/api/src/domain/routers/savings.ts",
+    "apps/api/src/agent/online-composer.ts -> packages/tools/src/index.ts",
+    "apps/api/src/approval/executors.ts -> packages/tools/src/index.ts",
+    "apps/api/src/platform/tool-bindings.ts -> packages/tools/src/index.ts",
+    "apps/api/src/routes/dev-installation.ts -> packages/tools/src/index.ts",
+    "apps/api/src/scripts/records-server.ts -> apps/api/src/dev/council-platform.ts",
+    "apps/api/src/scripts/records-server.ts -> apps/api/src/dev/savings-platform.ts",
+    "apps/api/src/server.ts -> packages/tools/src/index.ts",
+    "apps/api/src/trace/versions.ts -> packages/tools/src/index.ts",
+    "apps/api/src/writes/kinds.ts -> packages/tools/src/index.ts",
+    "apps/api/src/writes/service.ts -> packages/tools/src/index.ts",
+    "apps/api/src/writes/test-savings-platform.ts -> apps/api/src/dev/savings-platform.ts",
+    "packages/evals/src/adversarial-suite.ts -> packages/tools/src/index.ts",
+    "packages/evals/src/degradation-suite.ts -> packages/tools/src/index.ts",
+    "packages/evals/src/fscs-grounding-runner.ts -> packages/tools/src/index.ts",
+    "packages/evals/src/preflight-probe.ts -> packages/tools/src/index.ts",
+    "packages/evals/src/routing-figures-suite.ts -> packages/tools/src/index.ts"
+  ]
+}

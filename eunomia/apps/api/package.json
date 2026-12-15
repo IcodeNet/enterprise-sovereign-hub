@@ -15,13 +15,15 @@
     "records:brookfield": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/records-server.ts brookfield",
     "records:tidewell": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/records-server.ts tidewell",
     "mirror:experiment": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/mirror-experiment.ts",
+    "verifier:baseline": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/verifier-baseline.ts",
     "public-openapi": "tsx --import ../../scripts/legacy-env-guard-preload.mjs src/scripts/public-openapi.ts",
     "typecheck": "tsc --noEmit",
-    "test": "NODE_ENV=test node --import tsx --test src/*.test.ts src/**/*.test.ts",
+    "test": "NODE_ENV=test node --import tsx --test \"src/**/*.test.ts\"",
     "policy-audit:verify": "tsx src/policy-audit/verify.ts",
     "policy-audit:migrate": "tsx src/policy-audit/migrate.ts",
     "policy-audit:anchor": "tsx src/policy-audit/anchor.ts",
-    "policy-audit:verify-anchor": "tsx src/policy-audit/verify-anchor.ts"
+    "policy-audit:verify-anchor": "tsx src/policy-audit/verify-anchor.ts",
+    "policy-audit:db": "tsx src/policy-audit/database-audit-cli.ts"
   },
   "dependencies": {
     "@eunomia/design-tokens": "workspace:*",
@@ -38,10 +40,13 @@
     "@opentelemetry/otlp-exporter-base": "~0.223.0",
     "@opentelemetry/sdk-trace-base": "~2.12.0",
     "fastify": "^5.12.8",
+    "jose": "^6.3.0",
     "pg": "^8.23.1",
+    "pino": "^10.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eunomia/client": "workspace:*",
     "@types/node": "^22.9.0",
     "@types/pg": "^8.23.1",
     "tsx": "^4.19.1",

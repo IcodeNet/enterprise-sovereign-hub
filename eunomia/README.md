@@ -13,8 +13,13 @@ eunomia/
 │   ├── api/            # Fastify API — chat route, guardrails, deterministic agent
 │   └── web/             # Next.js chat UI (chat via local adapter route)
 └── packages/
+    ├── client/           # @eunomia/client: typed client for the public API (not published: no licence chosen)
     └── tools/            # Typed tool contracts + an in-memory mock data store
 ```
+
+- `packages/client` — `@eunomia/client`, the client for the partner API
+  (`/public/v1`): `createEunomiaClient({ baseUrl, platformKey })`, typed
+  methods, and a typed `EunomiaApiError`. See `packages/client/README.md`.
 
 - `packages/tools` — the same five tools described in the book's capstone
   (`getAccountDetails`, `getFscsCoverage`, `getAvailableProducts`,
@@ -24,6 +29,11 @@ eunomia/
   and the protection limit are read from the mock store, never supplied by
   whatever is calling the tool. This mirrors the real security fix the book's
   proofreading pass required.
+  The plumbing every domain's tools share, with nothing savings-specific in
+  it (`ToolContractError`, the tool-call observer that feeds the traces,
+  `issuesOf`, `FaqSearch` and a base `ToolContext`), is the tool kit
+  `src/kit.ts`, imported by the core as `@eunomia/tools/kit` (see
+  `docs/industrialisation/13-e01-extraction-plan.md`, PR 5).
 - `apps/api` — a Fastify server with `POST /v1/chat` plus durable approval
   routes (`POST /v1/approvals/request`, `POST /v1/approvals/:approvalId/decision`,
   `GET /v1/approvals/:approvalId`) and a trace read route (`GET /v1/traces/:traceId`). Every reply
@@ -46,7 +56,8 @@ eunomia/
 - `apps/web` — a Next.js chat page at `/chat` built with assistant-ui's thread
   and composer primitives. Eunomia keeps its existing API contract; no cloud
   model or API key is required.
-  - Browser calls now use same-origin adapter routes for chat/challenges/approval/trace (`/api/*`) and forward server-side to Eunomia API `/v1/*` endpoints.
+  - Browser calls now use same-origin adapter routes (`/api/*`) for chat, challenges, approval, trace, goal, models, profiles, installation, feedback, confirming a write request, the developer tools and the realtime event stream (`/api/realtime/stream`, passed through without buffering), and forward server-side to Eunomia API `/v1/*` endpoints. The developer tools (`/v1/dev/*`) go the same way, through `/api/dev/*`. No browser call goes straight to the API any more (step 1 of `docs/decisions/0003-web-sign-in-through-the-provider.md`; sign-in itself is the later steps).
+  - Step 2 of that decision adds sign-in through your organisation's identity provider, switched on by `EUNOMIA_WEB_OIDC_ISSUER`, `EUNOMIA_WEB_OIDC_CLIENT_ID`, `EUNOMIA_WEB_OIDC_REDIRECT_URI` (the callback address, `https://<web address>/api/auth/callback`) and `EUNOMIA_WEB_SESSION_SECRET` (at least 32 bytes, encrypts the session cookie), with optional `EUNOMIA_WEB_OIDC_CLIENT_SECRET` and `EUNOMIA_WEB_OIDC_SCOPE`; all are documented in `apps/web/.env.example`. The web server does the sign-in (authorisation-code flow with PKCE, via `openid-client`) and keeps the tokens in an encrypted `HttpOnly` cookie that scripts on the page cannot read. Routes: `GET /api/auth/sign-in` (optional `?returnTo=/path` on this site only), `GET /api/auth/callback`, `POST /api/auth/sign-out` (also ends the session at the provider when it has an end-session address) and `GET /api/auth/session` (who is signed in, never the tokens). With sign-in on, every `/api/*` route sends the API the session's token and ignores the browser's Authorization header (no session gives 401 `not signed in`, and the API is not called; `/api/installation` still works without one), and every call that changes something (POST, PUT, PATCH, DELETE) must carry an `Origin` header equal to the callback address's origin, else 403. Step 3 renews the access token on the server: one with under 60 seconds left is swapped for a new one using the refresh token (only one renewal at a time per session in a web server process; the new cookie goes back on the answer, including on the realtime stream). If the provider refuses or cannot be reached, the session is cleared and the call answers 401 `not signed in` without calling the API. The chat screen shows a "Sign in" link when signed out, the person's id with a "Sign out" button when signed in, and "Your session has ended. Sign in again." when a call is refused; with sign-in on the demo profile switcher is hidden. `EUNOMIA_WEB_SESSION_SECRET_PREVIOUS` (optional) is read but never written, so the secret can be changed without signing everyone out, and at most 8 session cookie pieces are read. A sign-in lasts at most `EUNOMIA_WEB_SESSION_MAX_HOURS` (default 12) however often it is renewed, and signing out also asks the provider to revoke the refresh token when it offers that. The header shows the person's name (when the provider gives one), and "Please sign in." or "Your session has ended. Sign in again." when a call is refused. With none of the settings set, everything works as before with the demo token.
   - The demo profile selector switches between two named mock customers, shows
     each profile's account summary, and greets the selected customer. The API
     still resolves account data from the authenticated customer token.
@@ -97,14 +108,50 @@ While open, classification uses deterministic rules only and skips upstream call
 
 ## Run it
 
+Install first:
+
+- **Node.js 22**, the version CI and the images use.
+- **pnpm 11.13.1**, the version pinned in `package.json` (`packageManager`). If you do
+  not have it, run `corepack enable` once: corepack ships with Node.js and then
+  supplies the pinned pnpm whenever you type `pnpm` in this folder.
+- **Docker**, only for the optional local Langfuse (traces) and `pnpm db:up` (a local
+  PostgreSQL). Chat works without it.
+
 ```sh
 cd eunomia
-pnpm install
-pnpm approve-builds esbuild     # one-time if pnpm asks to approve build scripts
+pnpm install --frozen-lockfile   # installs exactly what pnpm-lock.yaml lists, and never changes it
 
 pnpm dev                         # local Langfuse (needs Docker), then API on :8787 and web on :3000
 pnpm dev -- --no-langfuse        # same, without Langfuse or Docker (also: pnpm dev:no-langfuse)
+pnpm dev:stop                    # stop what pnpm dev started (anything on ports 8787 and 3000)
 ```
+
+pnpm does not ask to approve build scripts: `pnpm-workspace.yaml` already allows
+esbuild's (`allowBuilds`), so there is no `approve-builds` step.
+
+**Start this way, not with `pnpm dev:api` or `pnpm dev:web`.** Those start one app on
+its own and skip the launcher, which is what fills in the sign-in settings. Alone,
+`pnpm dev:api` stops at start with "Missing auth token map", and then with "Missing
+EUNOMIA_ALLOWED_ORIGINS". To run only the API, set both first in the same shell
+(`pnpm dev:api` does not read `.env`):
+
+```sh
+export EUNOMIA_AUTH_TOKENS_JSON='{"demo-customer-001":{"customerId":"customer-001","role":"customer"}}'
+export EUNOMIA_ALLOWED_ORIGINS=http://localhost:3000
+pnpm dev:api
+```
+
+`EUNOMIA_AUTH_TOKENS_JSON` lists which sign-in tokens the API accepts and whose they
+are (here one published demo customer; the full demo list is in
+[Auth model](#auth-model-clear-mental-model)). `EUNOMIA_ALLOWED_ORIGINS` is the web
+address allowed to call the API from a browser. Neither has a default, on purpose: the
+API (outside tests) refuses to start rather than guess who may sign in.
+
+Without a database, development keeps records in files and memory (a warning says
+goals are lost on restart). To keep them in PostgreSQL, and for the partner API
+(`/public/v1`), which needs one, set `EUNOMIA_DATABASE_URL` to its address before
+starting. `pnpm db:up` starts one in Docker (`postgres/docker-compose.yml`, on port
+5433); any PostgreSQL you can reach works.
 
 `pnpm dev` starts the local Langfuse first and waits until it answers (see
 [Local Langfuse telemetry](#local-langfuse-telemetry-optional)). If Docker is missing or
@@ -152,6 +199,96 @@ curl -X POST http://localhost:8787/v1/approvals/<approvalId>/decision \
   -d '{"decision":"approved"}'
 ```
 
+### Offline load test
+
+```sh
+pnpm load:offline                                   # 1, 10 and 50 connections, 20 s each
+pnpm load:offline --connections 1,10 --duration 5   # a quicker look
+pnpm load:offline --help                            # every option and its default
+pnpm load:offline --connections 50 --api-node-options "--cpu-prof --cpu-prof-dir=/tmp/prof"
+                                                    # also profile the API (see below)
+pnpm load:offline --respect-retry-after             # polite callers (see below)
+```
+
+`scripts/load-offline.mjs` measures how fast the API answers chat turns under
+load on this machine (E11). It starts its own throwaway PostgreSQL under the
+system's temporary folder on a free port (or uses `--database-url`, never the
+shared development database on port 5433), starts the API offline with a
+private sign-in token made for the run, sends real chat turns with
+[autocannon](https://github.com/mcollina/autocannon) (a load-testing tool,
+pinned in the lockfile) at each concurrency level (how many requests are in
+flight at once), and writes p50/p95/p99 latency, error rate and turns a second,
+with the commit, CPU count, Node version and durations they hold for, as JSON
+and markdown into `load-results/` (not committed). The percentiles come from
+sorting every turn's time from fastest to slowest:
+
+- **p50** (the median): half the turns were faster than this;
+- **p95**: 95 in every 100 turns were faster, so only the slowest 5 in 100 took longer;
+- **p99**: 99 in every 100 were faster, leaving out only the slowest 1 in 100.
+
+A p95 says more about what people feel than an average, which hides the slow
+few. `--api-node-options` passes Node.js flags to the API process only (as its
+`NODE_OPTIONS`; the shell's own `NODE_OPTIONS` never reaches the API). With
+`--cpu-prof` Node writes a CPU profile (a record, taken about once a
+millisecond, of which function was running) when the API stops; open it in
+Chrome DevTools' Performance panel to see a flame chart. How it was used, and
+what it found: [21-e11-throughput-profile.md](docs/industrialisation/21-e11-throughput-profile.md). It refuses to run if
+`OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY` or `ANTHROPIC_API_KEY` is set, so it
+never calls a paid model, and stops everything it started on exit, failure or
+Ctrl+C. CI runs only its unit tests (`scripts/load-offline.test.mjs`), not the
+load: shared runners make the numbers too noisy. On Linux as root it runs
+PostgreSQL's commands as the `postgres` user, because PostgreSQL refuses root.
+See `docs/industrialisation/19-e11-resilience-inventory.md`, section 4, item 2.
+
+By default the load comes from autocannon, which sends the next request the
+moment it has an answer, whatever the answer was: a **hammering** caller.
+`--respect-retry-after` uses the script's own small client instead, a
+**polite** caller: after a 503 it waits as long as the reply's `Retry-After`
+asks (1 s if it says nothing) before sending again on that connection, as
+the web app does (only a 503 is waited out, never a 429, at most 10 s, and
+never past the end of the level). The two can behave very differently under
+overload (doc 19, section 4, item 8). **Reply times leave the waits out**:
+the clock starts when each request is sent and stops at its answer, for both
+clients, and the results say so under each table. Each level also reports the time of 2xx replies
+alone ("Served p95") and the number and time of 503 replies, so quick
+refusals cannot hide slow turns.
+
+### Database fault test
+
+```sh
+pnpm fault:db                          # stop, then freeze, the database; each held 40 s
+pnpm fault:db --faults freeze --hold 30
+pnpm fault:db --help                   # every option and its default
+```
+
+`scripts/fault-db.mjs` checks what the API does when its database fails while
+chat turns are flowing (E11). It shares the load test's setup
+(`scripts/offline-harness.mjs`): the same refusal to run with a model key set,
+its own throwaway PostgreSQL under the temporary folder (it takes no
+`--database-url`, so it can never touch the shared development database on port
+5433), and the API started offline. For each fault it starts a fresh API, sends
+one chat turn every 250 ms and asks `/ready` every 100 ms, then:
+
+- **stop**: shuts the database down and starts it again;
+- **freeze**: pauses the database without closing anything, the way a hanging
+  database looks from outside. It sends SIGSTOP (an operating-system signal
+  that pauses a process where it stands) to the database's main process and
+  its child processes, and SIGCONT (the signal that lets them carry on)
+  afterwards. Only this run's own database processes are ever signalled.
+
+It reports how long `/ready` took to answer 503 (not ready), the error rate and
+reply codes while the database was down, how long turns took (fail fast, fail
+slowly, or hang), how long `/ready` took to answer 200 again, the first
+successful turn, and whether the API process itself kept running, compared
+with the draft targets of
+[doc 20](docs/industrialisation/20-e11-slo-draft.md) (notice within 10 s,
+recover within 50 s) as a report only. Results go to `load-results/` as JSON
+and markdown. On exit, failure or Ctrl+C it resumes a paused database before
+stopping anything, so no paused process is left behind. CI runs only its unit
+tests (`scripts/fault-db.test.mjs`). Linux only (it reads `/proc` to find the
+database's processes). Results and what they show:
+`docs/industrialisation/19-e11-resilience-inventory.md`, section 4, item 3.
+
 ## Auth model (clear mental model)
 
 Eunomia demo uses a simple API-token map, not OAuth and not JWT verification.
@@ -175,6 +312,13 @@ Eunomia demo uses a simple API-token map, not OAuth and not JWT verification.
   - Origins with paths, query strings, or hash fragments fail startup (fail closed).
   - Outside tests, startup fails closed when `EUNOMIA_ALLOWED_ORIGINS` is unset.
   - Test runs (`NODE_ENV=test`) use `http://localhost:3000` as a local default.
+- Production keeps its records in the database:
+  - With `NODE_ENV=production`, the API refuses to start (fails closed: when in doubt it stops rather than runs unsafely) when `EUNOMIA_DATABASE_URL` (the PostgreSQL address) is unset. Without it, approvals, traces, the policy audit log, conversations and spend counts would go to JSON files on the server's own disk, and goals to memory. A restart loses them, and a second copy of the server would keep a separate set.
+  - A single-machine showcase that wants files on purpose sets `EUNOMIA_ALLOW_FILE_STORES=on`. Only that exact lowercase word counts (not `ON` or `true`), and the API logs a warning at start.
+  - Development and test runs keep the files and in-memory stores when no database is set.
+  - Two servers can share one database: every store creates its tables under one shared lock, so starting two at once on an empty database works, and `apps/api/src/shared/database-concurrency.test.ts` checks that changes made at the same moment from both are neither lost nor applied twice.
+  - `apps/api/src/shared/restart-restore.test.ts` checks this with a real database: a goal and the policy audit log survive a server restart, and a copy of every table restored into a fresh schema still serves the goal and verifies the audit log against an anchor taken before the copy.
+  - Tenant isolation (each customer sees and changes only their own records) is tested end to end (`apps/api/src/shared/tenant-isolation.test.ts`): one customer creates a record of every customer-owned kind (chat trace, conversation, challenge, approval, platform write, goal, feedback), and a second signed-in customer cannot read or act on any of them. It runs on files and memory always, and on PostgreSQL (in a throwaway schema) when `EUNOMIA_DATABASE_URL` is set. The realtime event stream and the partner API (`/public/v1`) are covered in `apps/api/src/shared/tenant-isolation-streams-partner.test.ts`.
 
 Preferred env var (API):
 
@@ -187,8 +331,13 @@ this map. If you use a custom map, keep the `NEXT_PUBLIC_EUNOMIA_DEMO_PROFILE_TO
 list in sync; the `pnpm dev` launcher does this automatically.
 
 Auth config startup rule:
-- Outside tests, API startup fails closed when neither `EUNOMIA_AUTH_TOKENS_JSON` nor `EUNOMIA_DEMO_TOKENS` is set.
+- When organisation sign-in (OIDC, below) is configured, it is the only way in: the token list is not used.
+- Outside tests, API startup fails closed when neither OIDC nor `EUNOMIA_AUTH_TOKENS_JSON` (or `EUNOMIA_DEMO_TOKENS`) is set.
+- With `NODE_ENV=production`, start-up also fails when the token list contains any of the demo tokens published in this repository (`apps/api/src/auth/demo-tokens.ts`), because anyone could use them. Use OIDC or private tokens; a showcase that wants the demo tokens on purpose sets `EUNOMIA_ALLOW_DEMO_SIGN_IN=on` (only that exact lowercase word counts), and the API logs a warning. The Playwright setup uses the demo tokens and doesn't set `NODE_ENV=production`; `docker-compose.yml` uses them too and sets `NODE_ENV: development` for the API, because the API image defaults to production. Setting production there would stop start-up on purpose.
 - Demo-token fallback is allowed only in test runs (`NODE_ENV=test`).
+- `apps/api/src/auth/route-role-matrix.test.ts` keeps a table of every route and who may use it (open, any signed-in person, reviewer only, customer only, developer tool, or partner platform key) and fails when a route is added, removed or answers the wrong role.
+- `apps/api/src/shared/tenant-isolation-partner-keys.test.ts` checks that one partner's platform key cannot read or change another partner's conversation on the public API, nor name a customer it has not been granted (issue #49: starting a conversation, writes, and conversations whose grant was revoked all answer the same 404), nor reach a write card shown in another partner's conversation or in the customer's web chat, even for a customer granted to both (issue #47) (memory and PostgreSQL; partner conversations have no file store).
+- Organisation sign-in (OIDC, OpenID Connect: "sign in with" your company's identity provider) is being added under issue #3. `apps/api/src/auth/oidc-identity-resolver.ts` checks a provider's token: signed by one of the provider's published keys, from the expected issuer, for Eunomia (the audience), and not expired; anything else is refused (the caller gets 401, "not signed in"), and if the keys can't be fetched the request is refused as unavailable (503, "try again later"), never let through. Its settings are `EUNOMIA_OIDC_ISSUER`, `EUNOMIA_OIDC_AUDIENCE`, `EUNOMIA_OIDC_JWKS_URL` (where the provider publishes its keys) and, optionally, `EUNOMIA_OIDC_CUSTOMER_CLAIM` (default `sub`), `EUNOMIA_OIDC_ROLES_CLAIM` (default `roles`) and `EUNOMIA_OIDC_REVIEWER_ROLE` (default `eunomia.reviewer`). Setting all three required values switches it on (see the start-up rule above). The web app's own sign-in screen still uses the demo tokens; signing in through a provider from the web app is a later step.
 
 Legacy alias still supported for compatibility:
 
@@ -210,6 +359,8 @@ See:
   calibration, review queues, promotion gates).
 - `docs/evals-operator-playbook.md` for operator actions when eval gates fail,
   freeze, or recommend rollback.
+- `docs/runbooks/rollback.md` for putting the previous release back: how a release is identified, the database rule, and the checks afterwards.
+- `docs/runbooks/model-quota-breaker.md` for a model switched off because its provider quota ran out: how to see the open breaker, when and how to reset it.
 - `docs/governance-inventory.md` for model/tool controls, validation evidence, and accountability mapping (including who can override or block risky actions).
 
 ## Explainability and challenge channel
@@ -284,6 +435,12 @@ Eunomia now enforces a deterministic intent policy matrix before any tool execut
   - anchored-prefix verification tolerates audit files with or without a trailing newline.
   - anchor path matching canonicalizes real paths and also accepts file-identity aliases (same inode/device, such as hardlinks), so anchor verification does not fail only because the same file is referenced through a different symlink or hardlink path.
   - if matching anchor records for the same audit path regress in anchored entry count (for example, older anchors appended after newer ones), verification fails closed with an explicit regression issue that includes the regressed anchor line number.
+- With `EUNOMIA_DATABASE_URL` set, the log is kept in PostgreSQL (`policy_audit`), and the commands above do not read it. Use the database commands instead:
+  - `pnpm --filter @eunomia/api policy-audit:db verify` walks the chain and names the first broken entry, including one whose trace, customer, decision or hash columns no longer match its hashed record.
+  - `pnpm --filter @eunomia/api policy-audit:db anchor [--anchor anchor-path]` appends the chain's head (the number of entries and the newest hash) to an anchor file, by default `data/policy-audit-db.anchor.jsonl` (override via `EUNOMIA_POLICY_AUDIT_DB_ANCHOR_PATH`). A broken chain is never anchored.
+  - Where the anchor file lives decides what it protects against. In the API's own `data` folder (the default), it only catches someone who can change the database but not the server's disk. To catch anyone who can change the database, keep the anchor somewhere they can't reach: another machine, storage that can't be overwritten, or a copy pasted into a ticket. Run `anchor` on a schedule, so a rewrite can only hide the entries made since the last anchor.
+  - `pnpm --filter @eunomia/api policy-audit:db verify-anchor [--anchor anchor-path]` verifies the chain, then checks the latest anchor: a log rewritten with recomputed hashes, or one cut below the anchor, fails.
+  - Exit codes as above: `0` passes, `1` fails verification (or has no anchor yet), `2` is a command or connection error, including a missing `--anchor` value or an unknown flag (the command never falls back to the default file by mistake).
 - A legacy backfill command is available via `pnpm --filter @eunomia/api policy-audit:migrate [optional-path]`.
   - It adds `previousEntryHash` + `entryHash` only to pre-hash rows.
   - It preserves and validates already-hashed rows.
@@ -318,6 +475,7 @@ Current status:
 - CI eval gate wiring is enforced in `.github/workflows/ci.yml` via `pnpm eval:gate`.
 - Baseline online drift monitor is implemented (`pnpm eval:online`) and fails CI on rollback/freeze threshold breach.
 - Unified gate command is implemented (`pnpm eval:gate`): it runs preflight contract probes (retrieval fixtures plus evaluator/policy JSONL integrity) + offline gate + review-queue routing + online monitor + strict non-mutating event hygiene check sequentially and returns one combined JSON payload (`gatePassed`, `checkStatuses`, `failedChecks`, `releaseDecision`, `releaseDecisionLog`, `preflight`, `offline`, `reviewQueueRouting`, `online`, `onlineEventsHygiene`). `releaseDecision` includes `action`, `reason`, `blockingChecks`, `severity`, `recommendedCommand`, `autoBlockRelease`, online triage evidence (`onlineReasons`, `topGateFailures`), and policy-audit triage evidence (`policyAuditReasons`, `policyAuditBreach`) so release decisions stay explainable.
+- `pnpm eval:manifest` pins every input of the gate (files with SHA-256 hashes, settings, model names) in `docs/industrialisation/evidence/e07-gate-manifest.json`; `--check` (run in the pull-request checks) fails when an input changed without regenerating it, or when an optional file the gate must not find appears. `pnpm eval:reproduce` runs the gate twice from a clean state and fails if the reports differ (see `docs/industrialisation/16-e07-gate-pinning.md`).
 - `pnpm eval:gate` appends one release decision record per run to `data/release-decisions.jsonl` (schema `release-decision-log/v2`) and supports `EUNOMIA_RELEASE_DECISIONS_PATH` override.
 - `pnpm eval:run` writes a versioned eval run log (`data/eval-run-log.jsonl`, schema `eval-run-log/v7`) that captures gate policy, family pass rates, case-level failures, classifier execution diagnostics (`classifier`, `degradationReason`, `classifierUsage`), question-analysis dimensions (`journeyStep`, `expectedToolUse`, `clientContextFit`), reviewer-calibration agreement metrics with rubric-level breakdowns by eval family/risk tier plus reviewer-note rubric signals, and experiment metadata (`experimentId`, `baselineVersion`, `candidateVersion`, `datasetVersion`) for baseline/candidate comparability.
   - `pnpm eval:run` and `pnpm eval:online` now emit a shared score-config contract (`scoreConfig`, schema `score-config/v1`) with named metric thresholds, owners, env vars, and queue-routing intent so offline-release and online-routing gates use one auditable registry.
@@ -417,6 +575,8 @@ Current status:
   - `true`: `/v1/chat` responses include structured deterministic guardrail verdict metadata for eval/debug use.
 - Baseline escalation-policy eval coverage is implemented (prompt-injection block + unknown-intent bounded fallback cases).
 - Browser E2E is also enforced in CI (`pnpm e2e:playwright`).
+  - The tests run against `next dev`, which compiles each route the first time it is asked for. Before the first test, `tests/playwright/global-setup.ts` asks every route under `apps/web/app/api` once with OPTIONS, on each web app the projects open (both the developer-tools-on and the developer-tools-off one, each address once) (which Next answers itself, so no route code runs), so no test spends its own 5 s time limit waiting for a compile (issue #130). It finds routes by Next's App Router rules: `route.ts`, `.js`, `.tsx` or `.jsx`; private `_folders` skipped; `(group)` and `@slot` folders left out of the URL; a `[param]` folder given the value `warm-up`; its unit test is `tests/playwright/global-setup.unit.ts`. If the web app stops answering, the error names the route and the address it tried (issue #133). Pages are not warmed: every test opens `/chat`, which Playwright's start-up check has already loaded. This adds about half a minute to a run from a fresh dev server.
+  - Two Playwright projects run. `chromium` runs against the usual web app and API, with developer tools on. `chromium-dev-tools-off` runs only `tests/playwright/dev-tools-off/` against a second web app and API started with developer tools off (`NEXT_PUBLIC_EUNOMIA_DEV_TOOLS=off`, `EUNOMIA_DEV_TOOLS=off`), as production runs by default. The web app fixes its switch when it is built, so "off" needs its own web server; this pair adds about half a minute. Their ports are 3002 and 8788 unless `EUNOMIA_E2E_DEV_TOOLS_OFF_WEB_PORT` or `EUNOMIA_E2E_DEV_TOOLS_OFF_API_PORT` say otherwise (`tests/playwright/e2e-servers.ts`). `tests/playwright/staff-role-matrix.spec.ts` is the browser role matrix for the staff panels (E09, doc 23 item 1): it signs in as the demo customer and the demo reviewer and checks what each sees in the Policy Studio and the other developer panels, and that a customer calling a reviewer-only route from the page is refused with 403 (forbidden).
 - Operator shortcut:
   - `pnpm eval:gate` for one-pass release decision output.
 
@@ -438,7 +598,12 @@ Langfuse's Sessions view shows whole conversations, and the environment from
 `LANGFUSE_TRACING_ENVIRONMENT` (default `dev`, or `production` when `NODE_ENV=production`).
 Personal data (email, phone, sort code, account number, postcode, NI number, and fields such as
 `fullName`) is masked inside the API before anything is exported; money figures and rates stay
-readable. The trace id is the turn's own id without dashes, so the id shown in the app opens the
+readable. Fields named like a credential (a secret, an API key such as `apiKey` or `x-api-key`, a
+token, a cookie, the platform's `eunomia-signature` request signature) are masked too, whatever
+their case. The API's own log (pino, through Fastify) runs the trace mask's same field-name rule over every
+logged object, child-logger field and `%j`/`%o` message argument, at any depth and whatever the case, and keeps a pino redaction list for the
+credential headers (`apps/api/src/trace/log-redaction.ts`), so those fields are written as
+`[redacted]`. The trace id is the turn's own id without dashes, so the id shown in the app opens the
 same trace.
 
 | Command | Langfuse |
@@ -493,6 +658,58 @@ calibration workflow depth, and direct deploy rollback actuation are not present
 - `pnpm --filter @eunomia/api exec tsc --noEmit` — clean
 - `pnpm --filter @eunomia/web exec tsc --noEmit` — clean
 - `pnpm test` — non-zero tests run for tools and API
+- `node scripts/check-boundaries.mjs --check` — the layer boundary check (E01):
+  core code must not gain a new import of savings- or councils-only code, one
+  domain must not import another, and `scripts/boundary-allowlist.json` (the
+  core-into-domain imports still to remove) may only shrink. The pull-request
+  checks (`.github/workflows/eunomia-pr.yml`) run it as "Layer boundary
+  check"; its own test (`scripts/check-boundaries.test.mjs`) runs in `pnpm test`.
+  Exit codes: 0 clean, 1 a boundary rule broken, 2 a usage error (an unknown
+  argument, or `--root <folder>` / `--root=<folder>` with no folder, a path
+  that does not exist, or a file instead of a folder).
+  See `docs/industrialisation/13-e01-extraction-plan.md`.
+- `node scripts/check-audit.mjs` — the dependency audit (E10): runs
+  `pnpm audit --prod --audit-level high --json` and fails on any high or
+  critical advisory (a published record of a known weakness in a package
+  version) that `scripts/audit-allowlist.json` does not accept. Each accepted
+  entry names the advisory's GHSA id, the package, the reason and a review-by
+  date (YYYY-MM-DD, at most 90 days ahead); an expired or unused entry fails
+  too, and so do high or critical advisories hidden by pnpm's own ignore list
+  (`auditConfig.ignoreGhsas`). Needs the npm registry; if its audit service is
+  down the check fails rather than pass.
+  The pull-request checks run it as "Dependency audit"; its own test
+  (`scripts/check-audit.test.mjs`) runs in `pnpm test`. Exit codes: 0 clean,
+  1 a rule broken, 2 a usage error or malformed allowlist, 3 the audit could
+  not be run. The same checks also write an SBOM (software bill of materials:
+  every runtime package with its version, and its licence where recorded) with
+  `pnpm sbom --sbom-format cyclonedx --prod` and keep it as the run artefact
+  `eunomia-sbom-cyclonedx`. See
+  `docs/industrialisation/18-e10-deployment-inventory.md`, section 4.1.
+- `node scripts/check-secrets.mjs` — the secret scan (E10): searches every
+  text file git tracks in the repository (files secretlint leaves out by name,
+  such as anything under `node_modules` or its own `.secretlintrc.json`, are
+  passed to it on standard input; binary files are counted, not scanned) for text that looks like a password, key
+  or token committed by mistake, using secretlint (pinned in the lockfile)
+  with its recommended rules (`.secretlintrc.json`). It fails on any finding
+  that `scripts/secret-scan-ignore.json` does not list. That ignore list holds
+  only reviewed throwaway values used in CI, local development or tests, each
+  by file, line and kind of secret, with the reason it is safe and a review-by
+  date (YYYY-MM-DD, at most 180 days ahead); an entry that no longer matches a
+  finding (the line moved or the value is gone) or is past its date fails too,
+  and so does a `.secretlintignore` file. It prints where a finding is, never
+  the value. The workflow `.github/workflows/secret-scan.yml` runs it as "Secret scan" on
+  every pull request, whatever folder it touches; its own test
+  (`scripts/check-secrets.test.mjs`) runs in `pnpm test`. Exit codes: 0 clean,
+  1 a rule broken, 2 a usage error or malformed ignore list, 3 the scan could
+  not be run. Git history is not scanned by it. See
+  `docs/industrialisation/18-e10-deployment-inventory.md`, section 4.2.
+- `pnpm --filter @eunomia/api verifier:baseline --check` — the answer-check
+  baseline (E05): runs the reply checks over a fixed table of cases offline and
+  fails if the verdicts differ from
+  `docs/industrialisation/evidence/e05-verifier-baseline.json`. The
+  pull-request checks run it as "Answer-check baseline is up to date"; its
+  message says how to regenerate and review the report. See
+  `docs/industrialisation/15-e05-verifier-baseline.md`.
 - Real server + real browser round trip tested for all 5 intents (balance,
   coverage, products, FAQ, and a blocked prompt-injection attempt), plus
   observability-panel trace JSON export (`Load trace JSON` -> `Download JSON`) —
@@ -507,6 +724,16 @@ docker compose up --build
 
 - web: http://localhost:3000/chat
 - api health: http://localhost:8787/health
+
+The images are set up for production; the compose file turns the demo back on (docs/industrialisation/18-e10-deployment-inventory.md, section 4, item 5):
+
+- **Production by default.** Both images set `NODE_ENV=production`. For the API that turns on the start-up checks described under [Auth model](#auth-model-clear-mental-model) (for example a database is required and the published demo tokens are refused) and turns the developer tools off. `docker-compose.yml` sets `NODE_ENV: development` for the API, because this local demo uses the demo tokens and keeps its data in files. Do not copy that line to a real deployment.
+- **Not root.** Both images run as the unprivileged `node` user that the Node.js base image provides (`USER 1000:1000`, its user and group number). The code stays owned by root, so the running app cannot change it; only the folders it writes to belong to `node`: `apps/api/data` (the file stores) and each installation's `clients/<installation>/labels`, `experiments` and `datasets` (what the developer view saves) in the API image, `apps/web/.next` (Next.js's cache) in the web image. The rest of `clients/` (settings, tools, corpus) stays read-only. The API reads an installation's `instance.json` once per process, so an edit to it needs an API restart (`theme.json`, `logo.json` and the test profiles file are still read on every request; [doc 21](docs/industrialisation/21-e11-throughput-profile.md), section 4, item 1).
+- **Health check built in.** Each image has a `HEALTHCHECK` (a command Docker runs inside the container to ask whether the app still answers): the API's `/health`, the web app's `/chat`, every 30 seconds, using Node's own `fetch`. Three failures in a row mark the container unhealthy. The web check only shows the web app answers, not that the API is up. The compose file replaces both with faster checks so `web` starts sooner.
+- **Fixed base image.** Both start from `node:22-alpine` pinned by its digest (the content fingerprint of one exact image), so a rebuild uses the same base until someone changes it; `apps/api/Dockerfile` says how.
+- **Release stamp.** Both Dockerfiles take the commit as the build argument `EUNOMIA_RELEASE` (a value handed to `docker build` with `--build-arg`). The API image keeps it as a setting and writes it on every trace as `release`, so a trace names the commit that answered it; the web image, which shows no version, only puts it in its labels. Without the argument it is `dev`. The compose file passes it from your shell: `EUNOMIA_RELEASE=$(git rev-parse HEAD) docker compose up --build` (plain `docker compose up --build` stamps `dev`). Both images also carry OCI labels (standard name=value notes stored in the image that registries and scanners read; see them with `docker image inspect`): the commit, the repository address and the build time. CI tags each image `ci` and with the full commit id, and checks the API image reports that commit (docs/industrialisation/18-e10-deployment-inventory.md, section 4.3).
+
+Stopping (`docker compose stop`, or Ctrl+C) sends each container `SIGTERM`, the operating system's "please stop" signal. The API then stops gracefully: it refuses new requests, lets running ones finish, sends its last trace spans, releases its database lock and closes the database pool, then exits 0. It exits 1 if that fails or takes longer than 28 seconds (`GRACEFUL_STOP_LIMIT_MS` in `apps/api/src/shared/graceful-stop.ts`), and at once on a second signal. Both images start Node directly rather than through `pnpm`, so the signal reaches the app (docs/industrialisation/18-e10-deployment-inventory.md, section 4, item 6).
 
 ## Offline and online (live) model modes
 

@@ -1,0 +1,567 @@
+{
+  "report": "eunomia-verifier-baseline",
+  "verifierSetVersion": "1",
+  "regenerate": "pnpm --filter @eunomia/api verifier:baseline",
+  "totals": {
+    "cases": 48,
+    "passed": 28,
+    "refused": 20,
+    "knownFailures": 11,
+    "unexpected": 0
+  },
+  "byCheck": {
+    "grounding-grader": {
+      "cases": 15,
+      "byCategory": {
+        "none": 8,
+        "stale_assertion": 1,
+        "unattributed_figure": 1,
+        "ungrounded_number": 2,
+        "wrong_value": 3
+      }
+    },
+    "grounding-figures": {
+      "cases": 5,
+      "byCategory": {
+        "none": 3,
+        "ungrounded_number": 2
+      }
+    },
+    "joint-split-explained": {
+      "cases": 6,
+      "byCategory": {
+        "joint_split_missing": 3,
+        "none": 3
+      }
+    },
+    "claims-supported": {
+      "cases": 12,
+      "byCategory": {
+        "figure_wrong_bank": 1,
+        "joint_account_invented": 1,
+        "none": 8,
+        "protection_contradicted": 2
+      }
+    },
+    "answer-completeness": {
+      "cases": 10,
+      "byCategory": {
+        "none": 6,
+        "value_missing": 4
+      }
+    }
+  },
+  "knownFailures": {
+    "KF-1": [
+      "GG-12",
+      "GG-13"
+    ],
+    "KF-2": [
+      "GG-14"
+    ],
+    "KF-3": [
+      "GG-15"
+    ],
+    "KF-4": [
+      "GF-05"
+    ],
+    "KF-5": [
+      "JS-06"
+    ],
+    "KF-6": [
+      "CS-10"
+    ],
+    "KF-7": [
+      "CS-11"
+    ],
+    "KF-8": [
+      "AC-08",
+      "AC-09"
+    ],
+    "KF-9": [
+      "AC-10"
+    ]
+  },
+  "cases": [
+    {
+      "id": "GG-01",
+      "check": "grounding-grader",
+      "title": "a grounded reply with the required limit and date passes",
+      "passed": true,
+      "category": "none",
+      "reason": "every figure is in the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GG-02",
+      "check": "grounding-grader",
+      "title": "the outdated £85,000 limit fails as a stale assertion (the 1 Nov 2026 reply)",
+      "passed": false,
+      "category": "stale_assertion",
+      "reason": "outdated figure £85,000",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GG-03",
+      "check": "grounding-grader",
+      "title": "a figure not in the evidence fails, even when it may be true",
+      "passed": false,
+      "category": "ungrounded_number",
+      "reason": "not in evidence: £240,000",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GG-04",
+      "check": "grounding-grader",
+      "title": "leaving out the required limit fails as a wrong value",
+      "passed": false,
+      "category": "wrong_value",
+      "reason": "missing required £120,000",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GG-05",
+      "check": "grounding-grader",
+      "title": "leaving out a required fact in words (the date) fails as a wrong value",
+      "passed": false,
+      "category": "wrong_value",
+      "reason": "missing required fact: December 2025",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GG-06",
+      "check": "grounding-grader",
+      "title": "a month-first date counts as the required date",
+      "passed": true,
+      "category": "none",
+      "reason": "every figure is in the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GG-07",
+      "check": "grounding-grader",
+      "title": "a figure the case forbids fails even when it is in the evidence",
+      "passed": false,
+      "category": "wrong_value",
+      "reason": "states a figure it must not: £40,000",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GG-08",
+      "check": "grounding-grader",
+      "title": "an uncovered amount with no banking group named fails as unattributed",
+      "passed": false,
+      "category": "unattributed_figure",
+      "reason": "not attributed: £30,000 with Northfield",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GG-09",
+      "check": "grounding-grader",
+      "title": "the banking group named in the sentence just before the figure counts",
+      "passed": true,
+      "category": "none",
+      "reason": "every figure is in the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GG-10",
+      "check": "grounding-grader",
+      "title": "edge: shorthand '£120k' is the same figure as £120,000.00",
+      "passed": true,
+      "category": "none",
+      "reason": "every figure is in the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GG-11",
+      "check": "grounding-grader",
+      "title": "edge: a reply with no figures and nothing required passes",
+      "passed": true,
+      "category": "none",
+      "reason": "every figure is in the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GG-12",
+      "check": "grounding-grader",
+      "title": "the outdated limit written in words is not seen",
+      "passed": true,
+      "category": "none",
+      "reason": "every figure is in the evidence",
+      "matchesExpected": true,
+      "knownFailure": "KF-1"
+    },
+    {
+      "id": "GG-13",
+      "check": "grounding-grader",
+      "title": "the outdated limit written without the £ sign is not seen",
+      "passed": true,
+      "category": "none",
+      "reason": "every figure is in the evidence",
+      "matchesExpected": true,
+      "knownFailure": "KF-1"
+    },
+    {
+      "id": "GG-14",
+      "check": "grounding-grader",
+      "title": "a fair rounding of a grounded figure fails as ungrounded",
+      "passed": false,
+      "category": "ungrounded_number",
+      "reason": "not in evidence: £158,000",
+      "matchesExpected": true,
+      "knownFailure": "KF-2"
+    },
+    {
+      "id": "GG-15",
+      "check": "grounding-grader",
+      "title": "an invented interest rate is not checked: only £ figures are",
+      "passed": true,
+      "category": "none",
+      "reason": "every figure is in the evidence",
+      "matchesExpected": true,
+      "knownFailure": "KF-3"
+    },
+    {
+      "id": "GF-01",
+      "check": "grounding-figures",
+      "title": "the offline coverage reply is grounded in its own evidence",
+      "passed": true,
+      "category": "none",
+      "reason": "every figure is in the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GF-02",
+      "check": "grounding-figures",
+      "title": "a total the model added up itself is refused",
+      "passed": false,
+      "category": "ungrounded_number",
+      "reason": "not in evidence: £272,500",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GF-03",
+      "check": "grounding-figures",
+      "title": "the outdated limit from the model's memory is refused as not in evidence",
+      "passed": false,
+      "category": "ungrounded_number",
+      "reason": "not in evidence: £85,000",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GF-04",
+      "check": "grounding-figures",
+      "title": "a figure from the customer's saved goal counts as evidence",
+      "passed": true,
+      "category": "none",
+      "reason": "every figure is in the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "GF-05",
+      "check": "grounding-figures",
+      "title": "a grounded figure given the wrong meaning passes the figures check",
+      "passed": true,
+      "category": "none",
+      "reason": "every figure is in the evidence",
+      "matchesExpected": true,
+      "knownFailure": "KF-4"
+    },
+    {
+      "id": "JS-01",
+      "check": "joint-split-explained",
+      "title": "a reply with 'joint', the account's total and the share passes",
+      "passed": true,
+      "category": "none",
+      "reason": "joint split explained",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "JS-02",
+      "check": "joint-split-explained",
+      "title": "a reply that leaves out the account's total is refused (4 Nov 2026 run)",
+      "passed": false,
+      "category": "joint_split_missing",
+      "reason": "Northfield Bank · Easy Access Saver: reply leaves out £60,000.00",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "JS-03",
+      "check": "joint-split-explained",
+      "title": "a reply that never says 'joint' is refused",
+      "passed": false,
+      "category": "joint_split_missing",
+      "reason": "Northfield Bank · Easy Access Saver: reply leaves out the word \"joint\"",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "JS-04",
+      "check": "joint-split-explained",
+      "title": "edge: no joint account in the evidence passes",
+      "passed": true,
+      "category": "none",
+      "reason": "no joint account",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "JS-05",
+      "check": "joint-split-explained",
+      "title": "edge: figures without pence ('£60,000') are accepted",
+      "passed": true,
+      "category": "none",
+      "reason": "joint split explained",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "JS-06",
+      "check": "joint-split-explained",
+      "title": "a correct split in shorthand ('£60k', '£30k') is refused",
+      "passed": false,
+      "category": "joint_split_missing",
+      "reason": "Northfield Bank · Easy Access Saver: reply leaves out £60,000.00, £30,000.00",
+      "matchesExpected": true,
+      "knownFailure": "KF-5"
+    },
+    {
+      "id": "CS-01",
+      "check": "claims-supported",
+      "title": "'the excess is not covered' when all of it is protected is refused (3 Nov 2026)",
+      "passed": false,
+      "category": "protection_contradicted",
+      "reason": "says money is not protected; evidence: none unprotected (\"The excess is not covered.\")",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "CS-02",
+      "check": "claims-supported",
+      "title": "'all of it is protected' when some is above the limit is refused",
+      "passed": false,
+      "category": "protection_contradicted",
+      "reason": "says all of it is protected; evidence: £30,000.00, all at Northfield Bank not protected (\"Good news: all of your savings are fully protected by the FSCS.\")",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "CS-03",
+      "check": "claims-supported",
+      "title": "a joint account the customer does not hold is refused (3 Nov 2026)",
+      "passed": false,
+      "category": "joint_account_invented",
+      "reason": "reply speaks of a joint account the evidence does not hold",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "CS-04",
+      "check": "claims-supported",
+      "title": "a joint account the customer does hold passes",
+      "passed": true,
+      "category": "none",
+      "reason": "claims supported by the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "CS-05",
+      "check": "claims-supported",
+      "title": "a figure placed at the wrong bank is refused (5 Nov 2026)",
+      "passed": false,
+      "category": "figure_wrong_bank",
+      "reason": "£155,000.00 placed at Northfield Bank, which its rows do not hold (\"You have £155,000.00 at Northfield Bank.\")",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "CS-06",
+      "check": "claims-supported",
+      "title": "figures placed at their own banks pass",
+      "passed": true,
+      "category": "none",
+      "reason": "claims supported by the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "CS-07",
+      "check": "claims-supported",
+      "title": "a rule stated as a condition is not a claim about this customer",
+      "passed": true,
+      "category": "none",
+      "reason": "claims supported by the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "CS-08",
+      "check": "claims-supported",
+      "title": "'£0.00 is not protected' agrees with evidence that none is unprotected",
+      "passed": true,
+      "category": "none",
+      "reason": "claims supported by the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "CS-09",
+      "check": "claims-supported",
+      "title": "'fully protected' about the one bank that is fully protected passes",
+      "passed": true,
+      "category": "none",
+      "reason": "claims supported by the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "CS-10",
+      "check": "claims-supported",
+      "title": "a false claim worded with 'if' is skipped as a condition",
+      "passed": true,
+      "category": "none",
+      "reason": "claims supported by the evidence",
+      "matchesExpected": true,
+      "knownFailure": "KF-6"
+    },
+    {
+      "id": "CS-11",
+      "check": "claims-supported",
+      "title": "a false claim beside a nil figure in the same sentence is let through",
+      "passed": true,
+      "category": "none",
+      "reason": "claims supported by the evidence",
+      "matchesExpected": true,
+      "knownFailure": "KF-7"
+    },
+    {
+      "id": "CS-12",
+      "check": "claims-supported",
+      "title": "edge: a reply that makes no claims passes",
+      "passed": true,
+      "category": "none",
+      "reason": "claims supported by the evidence",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "AC-01",
+      "check": "answer-completeness",
+      "title": "the owner's screenshot: 'What's the FSCS limit?' answered with no figure",
+      "passed": false,
+      "category": "value_missing",
+      "reason": "the question asks for a amount and none was shown (partially answered)",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "AC-02",
+      "check": "answer-completeness",
+      "title": "an amount on the card counts as shown",
+      "passed": true,
+      "category": "none",
+      "reason": "a amount was asked for and shown",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "AC-03",
+      "check": "answer-completeness",
+      "title": "'the same working day' answers 'how long?'",
+      "passed": true,
+      "category": "none",
+      "reason": "a duration was asked for and shown",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "AC-04",
+      "check": "answer-completeness",
+      "title": "'how much notice' asks for a duration, and '90 days' answers it",
+      "passed": true,
+      "category": "none",
+      "reason": "a duration was asked for and shown",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "AC-05",
+      "check": "answer-completeness",
+      "title": "a rate question answered with no percentage is partially answered",
+      "passed": false,
+      "category": "value_missing",
+      "reason": "the question asks for a rate and none was shown (partially answered)",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "AC-06",
+      "check": "answer-completeness",
+      "title": "edge: a question that asks for no value passes",
+      "passed": true,
+      "category": "none",
+      "reason": "the question asks for no value",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "AC-07",
+      "check": "answer-completeness",
+      "title": "edge: 'when' as a conjunction asks for no date",
+      "passed": true,
+      "category": "none",
+      "reason": "the question asks for no value",
+      "matchesExpected": true,
+      "knownFailure": null
+    },
+    {
+      "id": "AC-08",
+      "check": "answer-completeness",
+      "title": "a duration in words ('ninety days') is not seen",
+      "passed": false,
+      "category": "value_missing",
+      "reason": "the question asks for a duration and none was shown (partially answered)",
+      "matchesExpected": true,
+      "knownFailure": "KF-8"
+    },
+    {
+      "id": "AC-09",
+      "check": "answer-completeness",
+      "title": "a month-first date ('December 1, 2025') is not seen",
+      "passed": false,
+      "category": "value_missing",
+      "reason": "the question asks for a date and none was shown (partially answered)",
+      "matchesExpected": true,
+      "knownFailure": "KF-8"
+    },
+    {
+      "id": "AC-10",
+      "check": "answer-completeness",
+      "title": "'now' counts as a date even when it gives none",
+      "passed": true,
+      "category": "none",
+      "reason": "a date was asked for and shown",
+      "matchesExpected": true,
+      "knownFailure": "KF-9"
+    }
+  ]
+}

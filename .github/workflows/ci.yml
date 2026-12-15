@@ -5,11 +5,19 @@ on:
   # Re-enable push/pull_request triggers when budget constraints are lifted.
   workflow_dispatch: {}
 
+# Token permissions: GitHub hands every job a short-lived token (GITHUB_TOKEN)
+# for talking to this repository. Without this block it gets the repository's
+# default permissions, which can include writing. Every step here only reads
+# the code (checkout) and installs or runs tools, so read-only is enough; a
+# step that later needs more should ask for it in its own job, with a comment.
+permissions:
+  contents: read
+
 jobs:
   verify-content-artifacts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Verify lesson and book artifact integrity
         env:
@@ -26,10 +34,10 @@ jobs:
       run:
         working-directory: apps/ai-engine
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: "pip"
@@ -66,10 +74,10 @@ jobs:
       run:
         working-directory: apps/web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Node.js 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: "npm"
@@ -96,12 +104,12 @@ jobs:
       run:
         working-directory: eunomia
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -109,7 +117,7 @@ jobs:
         run: corepack enable
 
       - name: Set up .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: "10.0.x"
 

@@ -33,6 +33,10 @@ customer -> platform's app -> POST /public/v1/.../messages -> us
 2. **Code decides what to read, never the model.** The customer id comes
    from the conversation (set by the platform's key), never from the message
    or the model. The model never sees a URL, a host or a credential.
+   Code also builds every tool's input, and a built-in tool refuses an input
+   field its schema does not name (a `ToolContractError` on the input side,
+   which names the check but never the field or its value), so a customer id
+   or anything else slipped into a tool's input is refused, not ignored.
 3. **A write only from the customer's press on a card.** Reads run in
    the turn; a write (giving notice) is offered as a card and sent only
    when the customer confirms it (see "Writes" below).
@@ -80,8 +84,21 @@ Langfuse) and hand the answer back as a tool result.
   unspecified and multicast. The socket connects to the checked address, so a
   second DNS answer cannot swap it (no time-of-check gap).
 - No redirects are followed. A 3xx is a failure.
-- Limits: connect 2 s, whole call 5 s (inside the turn's deadline), response
-  256 KB, JSON only (`content-type: application/json`).
+- Limits: connect 2 s, whole call 5 s, response 256 KB, JSON only
+  (`content-type: application/json`). Every platform read made during a
+  customer's turn also gets the turn's deadline (20 s): the record tools,
+  the savings data reads (`listAccounts`, `listProducts`) and the reads that
+  fill a write card. So a turn that runs out of time stops waiting on them.
+  A write sent after the customer presses Confirm is not part of a turn: it
+  keeps the 5 s limit only.
+- Each tool call as a whole (built-in tools and record tools) also has its
+  own time limit of 8 s (`TOOL_TIME_LIMIT_MS` in `packages/tools/src/kit.ts`).
+  It sits above the 5 s request limit, so a slow platform fails with that
+  request's `timeout` first, and two tries still fit inside the 20 s turn
+  deadline. A call past it fails like a platform that does not answer: the
+  read is retried once, then the turn ends as `tool_unavailable` (the
+  customer is told their details cannot be reached right now and that
+  nothing has changed, and may try again).
 - Built on Node's own `node:https` and `node:net` (`BlockList`): no new
   dependency.
 - For local development and tests only, one setting allows a loopback
@@ -93,12 +110,22 @@ Langfuse) and hand the answer back as a tool result.
 - Traces follow the rule every tool already follows
   (`trace/langfuse-telemetry.ts`, `trace/trace-mask.ts`): the input and the
   checked output are recorded after masking, so personal fields (address,
-  postcode, names, account numbers, tokens) are replaced and money amounts
+  postcode, names, account numbers) and credential fields (any name ending
+  in secret, token, password, API key, signature or cookie, ignoring case,
+  dashes and underscores) are replaced and money amounts
   stay readable, because a trace that hides the figures cannot show why a
   reply was wrong. Only the checked output is recorded, so a field the
   platform sent but the schema does not name never reaches a trace. Added
   for platform tools: the host (not the path), the HTTP status and the time.
-  Never the request headers (the signature) or the secret.
+  Never the request headers (the signature) or the secret. The API's logger
+  hides the same field names as the trace mask (it calls the trace mask's
+  `isMaskedKey`), at any depth and ignoring case, in logged objects, errors
+  (including those inside an AggregateError), class instances, fields bound
+  with `log.child` and objects passed as `%j`/`%o` message arguments (a
+  credential inside a message string itself is not caught), and its pino
+  `redact` list also covers the `authorization`,
+  `cookie`, `set-cookie`, `x-api-key` and `eunomia-signature` headers
+  (`trace/log-redaction.ts`).
 - The platform's reply is personal data under the platform's control; we are
   its processor. Erasure already removes our copies; nothing new is kept.
 

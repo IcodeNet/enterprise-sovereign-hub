@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withUpstreamAuth, type UpstreamAuth } from "../../_lib/upstream-auth";
 
 const UPSTREAM_TRACE_ROUTE_PREFIX = "/v1/traces/";
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
@@ -43,9 +44,15 @@ async function fetchWithTimeout(url: URL, init: RequestInit, timeoutMs: number):
  * Server-side same-origin trace adapter. This keeps browser trace-export calls
  * on `/api/*` routes while forwarding auth to the Eunomia API trace endpoint.
  */
-export async function GET(
+export const GET = (
   request: Request,
   context: { params: Promise<{ traceId: string }> },
+): Promise<Response> => withUpstreamAuth(request, {}, (auth) => getTrace(request, context, auth));
+
+async function getTrace(
+  request: Request,
+  context: { params: Promise<{ traceId: string }> },
+  auth: Extract<UpstreamAuth, { ok: true }>,
 ): Promise<Response> {
   const { traceId } = await context.params;
   if (!traceId) {
@@ -54,7 +61,7 @@ export async function GET(
 
   const safeTraceId = encodeURIComponent(traceId);
   const upstreamUrl = new URL(`${UPSTREAM_TRACE_ROUTE_PREFIX}${safeTraceId}`, resolveApiBaseUrl());
-  const authorization = request.headers.get("authorization");
+  const authorization = auth.authorization;
   const accept = request.headers.get("accept") ?? "application/json";
 
   try {
