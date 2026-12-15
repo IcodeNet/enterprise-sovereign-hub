@@ -9,17 +9,21 @@
  * rules, from version 2.0 and 2.1). For example: a button or field with no
  * name a screen reader can say, or text with too little colour contrast.
  *
- * It checks three views of the chat page, the only page the web app has (the
+ * It checks four views of the chat page, the only page the web app has (the
  * home page "/" sends you to "/chat"):
  *  - the signed-out view, as a person sees it when web sign-in is on and they
  *    have not signed in (the "Sign in" link and the "Please sign in." notice).
  *    The sign-in screen itself belongs to the identity provider, not to this
  *    app; the test servers run with sign-in off, so the page's two sign-in
  *    answers are given by the test (see showSignedOutView);
- *  - the page as the demo customer, after one turn, in both the developer
- *    view and the "Customer view" (what a customer sees, tools hidden);
+ *  - the page as the demo customer, after one turn, in the developer view;
+ *  - the same page in the "Customer view" (what a customer sees, with the
+ *    developer tools hidden);
  *  - the page as the demo reviewer, with the staff panels open: the
  *    Observability pane, the Installation panel and the Policy Studio.
+ *
+ * One name is checked directly as well: the message box must be called
+ * "Message" (see expectMessageBoxNamed).
  *
  * Every fault fails the test unless KNOWN_ISSUES lists it, by view, rule and
  * element, with the reason it is not fixed yet. An entry that no longer
@@ -29,6 +33,7 @@
  */
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { waitForLivePage } from "./page-ready.js";
 
 /** WCAG 2.0 and 2.1, levels A and AA: the target in doc 23, item 2. */
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
@@ -89,7 +94,26 @@ async function expectNoNewFaults(page: Page, view: View): Promise<void> {
   );
 }
 
-/** Waits until the page has drawn its header and its developer panels' data. */
+/**
+ * The message box must be named "Message" by its own label (aria-label in
+ * EunomiaThread.tsx). axe alone does not catch a missing label here: with no
+ * label, the browser falls back to the placeholder ("Ask Eunomia something")
+ * as the name, and axe accepts that. We do not rely on the placeholder: it is
+ * an example of what to type, it disappears once the person starts typing,
+ * and it changes with each installation's assistant name. So the name is
+ * checked directly, in both customer views.
+ */
+async function expectMessageBoxNamed(page: Page): Promise<void> {
+  await expect(page.getByPlaceholder("Ask Eunomia something")).toHaveAccessibleName("Message");
+}
+
+/**
+ * Waits until the page has drawn its header and message box. The server
+ * draws both, so this alone does not mean the page responds yet: the
+ * customer and reviewer tests also wait for waitForLivePage (page-ready.ts)
+ * before they type or open a panel. The signed-out test waits for the
+ * "signed-out" notice instead, which only the page's own code can show.
+ */
 async function waitForChat(page: Page): Promise<void> {
   await expect(page.getByPlaceholder("Ask Eunomia something")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -156,13 +180,16 @@ test("the chat page as a customer, after one turn, has no new accessibility faul
 }) => {
   await page.goto("/chat");
   await waitForChat(page);
+  await waitForLivePage(page);
   await sendTurnAndWait(page, "what is my balance?");
   await expectNoNewFaults(page, "customer");
+  await expectMessageBoxNamed(page);
 
   // What a customer sees in production: every developer tool hidden.
   await page.getByTestId("customer-preview-switch").click();
   await expect(page.getByTestId("customer-preview-banner")).toBeVisible();
   await expectNoNewFaults(page, "customer-view");
+  await expectMessageBoxNamed(page);
 });
 
 test("the chat page as a reviewer, with the staff panels open, has no new accessibility faults", async ({
@@ -170,6 +197,14 @@ test("the chat page as a reviewer, with the staff panels open, has no new access
 }) => {
   await page.goto("/chat");
   await waitForChat(page);
+  // Issue #166: this test once waited over 5 s for "installation-folders" and
+  // passed on retry. It used to type the token and open the panels as soon as
+  // the server's page was drawn, before React had taken over the page. A
+  // click or a token given then is lost: a panel opened then closes again or
+  // never reads its data, which matches what was seen. The panel's own data
+  // comes back well within 5 s, so the usual limit stays, and the test waits
+  // for the live page instead.
+  await waitForLivePage(page);
   await signInAs(page, REVIEWER_TOKEN);
 
   await openDisclosure(page, "observability-disclosure");
