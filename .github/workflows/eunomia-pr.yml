@@ -137,6 +137,19 @@ jobs:
       - name: Gate manifest is up to date
         run: pnpm eval:manifest --check
 
+      # Partner API compatibility (E12, docs/industrialisation/22-e12-packaging-inventory.md,
+      # section 4, item 5). Compares docs/public-api.openapi.json (the spec
+      # generated from the API's code) with the frozen spec of the released
+      # version, docs/api-baselines/public-api.v1.openapi.json, and fails on a
+      # change that could break a partner's working code: a removed path or
+      # method, a removed or renamed response field, a new required request
+      # field or parameter, a narrowed type or allowed value, or a removed
+      # status code. Additions pass. Reads two files only. Its message names
+      # each change and its route; the baseline is replaced only for a new
+      # major version, an owner decision (docs/api-baselines/README.md).
+      - name: Partner API compatibility with v1
+        run: pnpm api:compat
+
       # Answer-check baseline (E05, eunomia/docs/industrialisation/15-e05-verifier-baseline.md).
       # The answer checks (the checks that test a reply against its evidence
       # before it is served) are run over a fixed table of cases, and the
