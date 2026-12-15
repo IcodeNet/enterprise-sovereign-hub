@@ -22,6 +22,10 @@ const CONFIG = {
 
 function signedInbound(externalMessageId: string) {
   const timestamp = String(Math.floor(Date.now() / 1000));
+  return signedInboundAt(externalMessageId, timestamp);
+}
+
+function signedInboundAt(externalMessageId: string, timestamp: string) {
   const fields = [
     ["channel", "telegram"],
     ["channelId", "telegram-bot-1"],
@@ -198,5 +202,73 @@ test("database unreachable: the inbound message is refused with 503 and Retry-Af
   } finally {
     await app.close();
     await pool.end();
+  }
+});
+
+test("a replay store error other than an unreachable database answers the generic 500, not 503", async () => {
+  // pg's own error for a missing table (SQLSTATE 42P01): a fault a retry does not fix.
+  const broken: InboundReplayGuard = {
+    claim: async () => {
+      throw Object.assign(
+        new pg.DatabaseError('relation "inbound_replay_keys" does not exist', 0, "error"),
+        { code: "42P01" },
+      );
+    },
+    forget: async () => {},
+  };
+  const app = buildApp({ inboundRouteConfig: CONFIG, inboundReplayGuard: broken });
+  try {
+    const response = await app.inject(signedInbound(`broken-${randomUUID()}`));
+    assert.equal(response.statusCode, 500, response.body);
+    assert.equal(response.headers["retry-after"], undefined);
+    assert.notEqual(response.json().error, "replay check unavailable");
+  } finally {
+    await app.close();
+  }
+});
+
+test(
+  "a server started with a database keeps the inbound replay check in PostgreSQL",
+  needsDatabase,
+  async () => {
+    // No inboundReplayGuard given: the server picks the store from EUNOMIA_DATABASE_URL.
+    const app = buildApp({ inboundRouteConfig: CONFIG });
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    const externalMessageId = `wiring-${randomUUID()}`;
+    const replayKey = `telegram:telegram-bot-1:customer-001:${externalMessageId}`;
+    try {
+      const first = await app.inject(signedInbound(externalMessageId));
+      assert.equal(first.statusCode, 200, first.body);
+      const stored = await pool.query("select 1 from inbound_replay_keys where replay_key = $1", [
+        replayKey,
+      ]);
+      assert.equal(stored.rowCount, 1, "the message id is kept in the shared table");
+    } finally {
+      await app.close();
+      await pool.query("delete from inbound_replay_keys where replay_key = $1", [replayKey]);
+      await pool.end();
+    }
+  },
+);
+
+test("a message id is still refused just inside the 5-minute signature window", async (t) => {
+  // A whole second, so the signed timestamp (in seconds) is exactly the moment of sending.
+  const sentAtMs = 1_900_000_000_000;
+  t.mock.timers.enable({ apis: ["Date"], now: sentAtMs });
+  const app = buildApp({
+    inboundRouteConfig: CONFIG,
+    inboundReplayGuard: new MemoryInboundReplayGuard(),
+  });
+  try {
+    const request = signedInboundAt(`window-${randomUUID()}`, String(sentAtMs / 1000));
+    const first = await app.inject(request);
+    assert.equal(first.statusCode, 200, first.body);
+    // One millisecond before the signature becomes too old: still a replay.
+    t.mock.timers.setTime(sentAtMs + CONFIG.maxSignatureAgeSeconds * 1000 - 1);
+    const replay = await app.inject(request);
+    assert.equal(replay.statusCode, 409, replay.body);
+    assert.deepEqual(replay.json(), { error: "duplicate external message" });
+  } finally {
+    await app.close();
   }
 });
