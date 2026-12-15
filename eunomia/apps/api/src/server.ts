@@ -448,10 +448,23 @@ function registerRoutes(
  * only. A result is reused for 30 seconds (a failure for 5), as the
  * dependency probes are, so frequent load-balancer polls never pile onto a
  * slow database or take the pool's few connections from real turns.
+ *
+ * The cached "ok" follows the pool: when the pool reports a lost connection
+ * (its "error" event, for example when the database restarts or is stopped),
+ * the next check asks the database again instead of trusting an "ok" up to
+ * 30 seconds old. So /ready notices a lost database by itself, not only
+ * through the server lock. To avoid flapping, those error-driven checks run at
+ * most once a second per store: a database that drops several connections at
+ * once (one error each), or keeps dropping them, costs one extra small read a
+ * second, not one per error or per poll. An error is never forgotten: one that
+ * arrives inside that second is checked as soon as the second is over. A
+ * cached failure is left alone; it already expires after 5 seconds.
  */
 const DATABASE_STORE_CHECK_CACHE_MS = 30_000;
 /** A failure is reused for less time, so a recovered database takes traffic again sooner. */
 const DATABASE_STORE_FAILURE_CACHE_MS = 5_000;
+/** The least time between two checks that a pool error asks for (see above). */
+const DATABASE_STORE_ERROR_RECHECK_MS = 1_000;
 
 export function databaseStoreCheck(
   pool: pg.Pool,
@@ -461,6 +474,13 @@ export function databaseStoreCheck(
   now: () => number = Date.now,
 ): () => Promise<string> {
   let last: { at: number; result: Promise<string>; failed: boolean } | null = null;
+  /** When the pool last reported a lost connection. */
+  let poolErrorAt: number | null = null;
+  /** When a pool error last made a check run early. */
+  let errorRecheckAt: number | null = null;
+  pool.on("error", () => {
+    poolErrorAt = now();
+  });
   const run = async () => {
     try {
       await store.ready();
@@ -471,15 +491,25 @@ export function databaseStoreCheck(
       return "unavailable: database not reachable or table not ready";
     }
   };
+  const start = () => {
+    const entry = { at: now(), result: run(), failed: false };
+    void entry.result.then((answer) => {
+      entry.failed = !answer.startsWith("ok");
+    });
+    last = entry;
+    return entry.result;
+  };
   return () => {
-    const keepFor = last?.failed ? DATABASE_STORE_FAILURE_CACHE_MS : DATABASE_STORE_CHECK_CACHE_MS;
-    if (last === null || now() - last.at >= keepFor) {
-      const entry = { at: now(), result: run(), failed: false };
-      void entry.result.then((answer) => {
-        entry.failed = !answer.startsWith("ok");
-      });
-      last = entry;
+    if (last === null) return start();
+    const keepFor = last.failed ? DATABASE_STORE_FAILURE_CACHE_MS : DATABASE_STORE_CHECK_CACHE_MS;
+    const errorSinceLastCheck = !last.failed && poolErrorAt !== null && poolErrorAt >= last.at;
+    const errorRecheckAllowed =
+      errorRecheckAt === null || now() - errorRecheckAt >= DATABASE_STORE_ERROR_RECHECK_MS;
+    if (errorSinceLastCheck && errorRecheckAllowed) {
+      errorRecheckAt = now();
+      return start();
     }
+    if (now() - last.at >= keepFor) return start();
     return last.result;
   };
 }

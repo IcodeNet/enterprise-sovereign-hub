@@ -4,6 +4,7 @@
  * usable makes /ready fail while /health still passes.
  */
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
@@ -151,16 +152,24 @@ test(
   },
 );
 
+/**
+ * A stand-in for a pg pool: it answers queries with the given function and,
+ * like the real pool, emits "error" when one of its idle connections is lost.
+ */
+function fakePool(query: () => Promise<unknown>) {
+  return Object.assign(new EventEmitter(), { query }) as unknown as Parameters<
+    Awaited<typeof import("../server.js")>["databaseStoreCheck"]
+  >[0];
+}
+
 test("a database store check is reused for 30 seconds, so polling cannot pile onto the database", async () => {
   const { databaseStoreCheck } = await import("../server.js");
   let queries = 0;
   let now = 0;
-  const pool = {
-    query: async () => {
-      queries += 1;
-      return { rows: [] };
-    },
-  } as unknown as Parameters<typeof databaseStoreCheck>[0];
+  const pool = fakePool(async () => {
+    queries += 1;
+    return { rows: [] };
+  });
   const warnings: object[] = [];
   const check = databaseStoreCheck(
     pool,
@@ -183,12 +192,10 @@ test("a failed database store check is logged and reused for only 5 seconds", as
   const { databaseStoreCheck } = await import("../server.js");
   let queries = 0;
   let now = 0;
-  const pool = {
-    query: async () => {
-      queries += 1;
-      throw new Error("connect ECONNREFUSED 10.0.0.5:5432");
-    },
-  } as unknown as Parameters<typeof databaseStoreCheck>[0];
+  const pool = fakePool(async () => {
+    queries += 1;
+    throw new Error("connect ECONNREFUSED 10.0.0.5:5432");
+  });
   const warnings: object[] = [];
   const check = databaseStoreCheck(
     pool,
@@ -205,4 +212,128 @@ test("a failed database store check is logged and reused for only 5 seconds", as
   await check();
   assert.equal(queries, 2);
   assert.equal(warnings.length, 2);
+});
+
+test("a lost pool connection clears a cached 'ok' at once, so the next /ready checks the database again", async () => {
+  const { databaseStoreCheck } = await import("../server.js");
+  let queries = 0;
+  let databaseUp = true;
+  let now = 0;
+  const pool = fakePool(async () => {
+    queries += 1;
+    if (!databaseUp) throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
+    return { rows: [] };
+  });
+  const check = databaseStoreCheck(
+    pool,
+    { ready: async () => undefined },
+    "traces",
+    { warn: () => {} },
+    () => now,
+  );
+  assert.equal(await check(), "ok (database)");
+  assert.equal(queries, 1);
+
+  // The database goes away 2 seconds later: the pool reports its idle connection lost.
+  now = 2_000;
+  databaseUp = false;
+  pool.emit("error", new Error("terminating connection due to administrator command"));
+
+  // Well inside the 30 seconds the "ok" would otherwise have been kept.
+  assert.equal(await check(), "unavailable: database not reachable or table not ready");
+  assert.equal(queries, 2);
+});
+
+test("a burst of pool errors causes at most one fresh store check a second", async () => {
+  const { databaseStoreCheck } = await import("../server.js");
+  let queries = 0;
+  let now = 0;
+  const pool = fakePool(async () => {
+    queries += 1;
+    return { rows: [] };
+  });
+  const check = databaseStoreCheck(
+    pool,
+    { ready: async () => undefined },
+    "approvals",
+    { warn: () => {} },
+    () => now,
+  );
+  await check();
+  assert.equal(queries, 1);
+
+  // Five pooled connections dropped together, then a probe straight after.
+  now = 100;
+  for (let i = 0; i < 5; i += 1) pool.emit("error", new Error("connection lost"));
+  await check();
+  assert.equal(queries, 2, "one fresh check, not one per error");
+
+  // Another error 0.2 s later (the database is flapping): polls inside the
+  // next second still reuse the fresh answer...
+  now = 300;
+  pool.emit("error", new Error("connection lost"));
+  await check();
+  now = 1_000;
+  await check();
+  assert.equal(queries, 2);
+  // ...and the error is not forgotten: once a second has passed it is checked again.
+  now = 1_100;
+  await check();
+  assert.equal(queries, 3);
+  // With no new error, the fresh "ok" is kept for the usual 30 seconds.
+  now = 30_000;
+  await check();
+  assert.equal(queries, 3);
+});
+
+test("a pool error does not shorten a cached failure", async () => {
+  const { databaseStoreCheck } = await import("../server.js");
+  let queries = 0;
+  let now = 0;
+  const pool = fakePool(async () => {
+    queries += 1;
+    throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
+  });
+  const check = databaseStoreCheck(
+    pool,
+    { ready: async () => undefined },
+    "policy_audit",
+    { warn: () => {} },
+    () => now,
+  );
+  await check();
+  now = 2_000;
+  pool.emit("error", new Error("connection lost"));
+  await check();
+  assert.equal(queries, 1, "the 5-second failure cache stands");
+});
+
+test("the once-a-second limit on error-driven checks ends exactly one second after the last one", async () => {
+  const { databaseStoreCheck } = await import("../server.js");
+  let queries = 0;
+  let now = 0;
+  const pool = fakePool(async () => {
+    queries += 1;
+    return { rows: [] };
+  });
+  const check = databaseStoreCheck(
+    pool,
+    { ready: async () => undefined },
+    "traces",
+    { warn: () => {} },
+    () => now,
+  );
+  await check();
+  now = 100;
+  pool.emit("error", new Error("connection lost"));
+  await check();
+  assert.equal(queries, 2);
+  now = 200;
+  pool.emit("error", new Error("connection lost"));
+  now = 1_099;
+  await check();
+  assert.equal(queries, 2, "999 ms after the last error-driven check: still waiting");
+  now = 1_100;
+  await check();
+  assert.equal(queries, 3, "exactly 1 second after it: checked again");
 });
