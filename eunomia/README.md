@@ -111,7 +111,8 @@ While open, classification uses deterministic rules only and skips upstream call
 Install first:
 
 - **Node.js 22**, the version CI and the images use. It is written in `.nvmrc` (so
-  `nvm use` or `fnm use` in this folder picks it) and in the `engines` field of
+  `nvm use` or `fnm use` in this folder picks it, if you use nvm or fnm, two tools
+  that install and switch between Node.js versions) and in the `engines` field of
   `package.json` (the field that names the Node.js and pnpm versions a project runs on).
 - **pnpm 11.13.1**, the version pinned in `package.json` (`packageManager`; `engines`
   allows any pnpm 11). If you do not have it, run `corepack enable` once: corepack

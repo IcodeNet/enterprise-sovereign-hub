@@ -159,7 +159,7 @@ How the workflows are hardened (see `eunomia/docs/industrialisation/18-e10-deplo
 
 - **Read-only token.** Each job gets a short-lived GitHub token for this repository; every workflow except `publish-book.yml` limits it to reading the code (`permissions: contents: read`), so a step cannot change the repository. `publish-book.yml` keeps the Pages permissions it needs to publish.
 - **Actions pinned by commit.** Each action is named by its full commit id with the version in a comment (`actions/checkout@<40-character commit> # v4.4.0`), not by a tag such as `@v4` that its owner could move to other code.
-- **Dependabot** (`.github/dependabot.yml`) opens weekly, grouped pull requests to update the Eunomia npm packages, the pinned actions and the Eunomia Docker base image. It only opens pull requests; each still needs review and green checks.
+- **Dependabot** (`.github/dependabot.yml`) opens weekly, grouped pull requests to update the Eunomia npm packages, the pinned actions and the Eunomia Docker base image. It only opens pull requests; each still needs review and green checks. It holds back three OpenTelemetry packages (the two trace exporters at 0.300 or later, `@opentelemetry/api` at 1.10 or later) until `@langfuse/otel`, which sends traces to Langfuse, accepts them.
 - `eunomia/scripts/workflows.test.mjs` (in Eunomia's `pnpm test`) fails if a workflow gains an unpinned action or loses its read-only `permissions` block.
 
 ## End-to-End Testing

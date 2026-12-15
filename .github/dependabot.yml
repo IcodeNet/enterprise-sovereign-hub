@@ -41,6 +41,21 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # Held back until @langfuse/otel (the package that sends traces to
+      # Langfuse) supports them. @langfuse/otel 6.2.0 accepts only exporter
+      # versions below 0.300, and the OpenTelemetry 2.12 core packages accept
+      # only @opentelemetry/api below 1.10 (PR #168 left these out for that
+      # reason). Dependabot counts a 0.x jump such as 0.2xx to 0.300 as a
+      # minor update, so without these lines the minor-and-patch group would
+      # keep offering them. Remove them once @langfuse/otel accepts the
+      # newer versions.
+      - dependency-name: "@opentelemetry/exporter-trace-otlp-http"
+        versions: [">= 0.300.0"]
+      - dependency-name: "@opentelemetry/otlp-exporter-base"
+        versions: [">= 0.300.0"]
+      - dependency-name: "@opentelemetry/api"
+        versions: [">= 1.10.0"]
     commit-message:
       prefix: "build(eunomia)"
 
