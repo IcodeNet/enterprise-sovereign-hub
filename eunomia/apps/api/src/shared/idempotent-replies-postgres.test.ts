@@ -2,7 +2,8 @@
  * Idempotent replies kept in PostgreSQL (E11, doc 19 section 4, item 9): two
  * API copies on one database replay the same reply, a retry that reaches
  * one copy while the other is still running the turn waits for it, and keys
- * stay per customer. Runs only with EUNOMIA_DATABASE_URL set.
+ * stay per customer. Expiry follows the database's clock, and a retry's wait
+ * stays inside its budget. Runs only with EUNOMIA_DATABASE_URL set.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -12,8 +13,6 @@ import test from "node:test";
 import pg from "pg";
 import { buildApp } from "../server.js";
 import {
-  CLAIM_TAKEOVER_MS,
-  DEFAULT_TTL_MS,
   PostgresIdempotentReplies,
   REPLAYED_HEADER,
   type Begin,
@@ -31,6 +30,8 @@ const ok = { status: 200, headers: { "content-type": "application/json" }, paylo
 const PREFIX = "idem-test-";
 
 const noop = () => {};
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const minutes = (n: number) => n * 60_000;
 const customer = () => `${PREFIX}${randomUUID()}`;
 const pools = (n: number) =>
   Array.from({ length: n }, () => new pg.Pool({ connectionString: databaseUrl }));
@@ -179,37 +180,100 @@ test(
 );
 
 test(
-  "Postgres store: a reply is kept for ten minutes, and a claim left by a stopped copy is taken over after two",
+  "Postgres store: a reply is kept for its time, and a claim left by a stopped copy is taken over after its time",
   needsDatabase,
   async () => {
     const pool = new pg.Pool({ connectionString: databaseUrl });
-    let now = Date.parse("2026-12-01T10:00:00Z");
-    const replies = new PostgresIdempotentReplies(pool, { now: () => now });
+    // Short times, so the test waits on the database's real clock.
+    const replies = new PostgresIdempotentReplies(pool, { ttlMs: 400, claimTakeoverMs: 400 });
     const me = customer();
     try {
       await replies.finish(claimOf(await replies.begin(me, "kept", "f")), ok);
-      now += DEFAULT_TTL_MS - 1;
       assert.equal((await replies.begin(me, "kept", "f")).kind, "replay", "kept until its time");
-      now += 1;
+      await sleep(600);
       assert.equal((await replies.begin(me, "kept", "f")).kind, "run", "then free again");
 
       // A claim with no reply, as a copy that stopped mid-turn leaves it.
       claimOf(await replies.begin(me, "orphan", "f"));
-      now += CLAIM_TAKEOVER_MS - 1;
       // A different store object stands for another copy, with no promise of this run.
-      const other = new PostgresIdempotentReplies(pool, {
-        now: () => now,
-        pollMs: 5,
-        remoteWaitMs: 20,
-      });
-      const waiting = await other.begin(me, "orphan", "f");
-      assert.equal(waiting.kind, "wait", "still held just before the takeover time");
+      const other = new PostgresIdempotentReplies(pool, { pollMs: 5 });
+      const waiting = await other.begin(me, "orphan", "f", 20);
+      assert.equal(waiting.kind, "wait", "still held before the takeover time");
       if (waiting.kind === "wait") await waiting.settled;
-      now += 1;
+      await sleep(600);
       assert.equal((await other.begin(me, "orphan", "f")).kind, "run", "taken over");
     } finally {
       await cleanUp(pool);
       await pool.end();
+    }
+  },
+);
+
+test(
+  "Postgres store: expiry follows the database's clock, so a copy whose clock is wrong neither replays too long nor drops a live key",
+  needsDatabase,
+  async (t) => {
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    const [a, b] = [new PostgresIdempotentReplies(pool), new PostgresIdempotentReplies(pool)];
+    const me = customer();
+    /** Sets this process's clock (Date only, timers run as normal) `ms` away from the real time. */
+    const skewClock = (ms: number) =>
+      t.mock.timers.enable({ apis: ["Date"], now: Date.now() + ms });
+    try {
+      // A copy whose clock is 11 minutes slow keeps a reply (kept for 10 minutes).
+      skewClock(-minutes(11));
+      await a.finish(claimOf(await a.begin(me, "slow-copy", "f")), ok);
+      t.mock.timers.reset();
+      // A copy on the right time still replays it: the database says it has 10 minutes left.
+      assert.equal(
+        (await b.begin(me, "slow-copy", "f")).kind,
+        "replay",
+        "a slow clock did not shorten the keep time",
+      );
+
+      // A reply kept a moment ago is replayed by a copy whose clock is 11 minutes fast.
+      await a.finish(claimOf(await a.begin(me, "fast-copy", "f")), ok);
+      skewClock(minutes(11));
+      const fast = await b.begin(me, "fast-copy", "f");
+      t.mock.timers.reset();
+      assert.equal(fast.kind, "replay", "a fast clock did not run the turn a second time");
+
+      // A turn still running on one copy is not taken over by a copy 3 minutes fast (takeover is 2).
+      claimOf(await a.begin(me, "running", "f"));
+      skewClock(minutes(3));
+      const retry = await b.begin(me, "running", "f", 0);
+      t.mock.timers.reset();
+      assert.equal(retry.kind, "wait", "the running turn keeps its key");
+      if (retry.kind === "wait") await retry.settled;
+    } finally {
+      t.mock.timers.reset();
+      await cleanUp(pool);
+      await pool.end();
+    }
+  },
+);
+
+test(
+  "Postgres store: a retry waits only for what is left of its budget for a run on another copy",
+  needsDatabase,
+  async () => {
+    const [poolA, poolB] = pools(2);
+    const [a, b] = [poolA!, poolB!].map(
+      (pool) => new PostgresIdempotentReplies(pool, { pollMs: 20 }),
+    );
+    const me = customer();
+    try {
+      // Copy A holds the key and never finishes.
+      claimOf(await a!.begin(me, "held", "f"));
+      const started = Date.now();
+      const waiting = await b!.begin(me, "held", "f", 200);
+      assert.equal(waiting.kind, "wait");
+      if (waiting.kind === "wait") await waiting.settled;
+      const waitedMs = Date.now() - started;
+      assert.ok(waitedMs < 2_000, `waited ${waitedMs} ms for a 200 ms budget`);
+    } finally {
+      await cleanUp(poolA!);
+      await Promise.all([poolA!.end(), poolB!.end()]);
     }
   },
 );
@@ -225,7 +289,7 @@ test("Postgres store: run-out rows are removed, live ones kept", needsDatabase, 
        values ($1, 'old', 'f', $2, now() - interval '1 hour')`,
       [me, randomUUID()],
     );
-    assert.ok((await replies.removeExpired(Date.now())) >= 1);
+    assert.ok((await replies.removeExpired()) >= 1);
     const left = await pool.query<{ idempotency_key: string }>(
       "select idempotency_key from idempotent_replies where customer_id = $1",
       [me],
