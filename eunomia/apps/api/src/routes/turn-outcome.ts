@@ -8,6 +8,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import type { LlmCall } from "../agent/llm-call.js";
 import type { PolicyAuditRecord } from "../policy-audit/contracts.js";
 import type { PolicyAuditService } from "../policy-audit/service.js";
+import { isDatabaseUnavailableError } from "../shared/database-unavailable.js";
 import { TraceWriteWaitExceededError, type TraceService } from "../trace/service.js";
 import {
   buildPolicyAuditRecord,
@@ -113,9 +114,12 @@ export async function persistTurnOutcomeWithPolicy(
 
 /**
  * Writes the turn's trace, waiting at most traceWaitLimitMs(). False
- * when the limit was hit: the caller answers "audit persistence unavailable"
- * and the policy audit record is not attempted, as for any turn not served.
- * Any other failure of the write is thrown as before (doc 19, item 4).
+ * when the limit was hit, or when the database could not be reached
+ * (isDatabaseUnavailableError: stopped, restarting, connection lost or too
+ * slow; doc 19, item 4): the caller answers "audit persistence unavailable"
+ * with Retry-After, and the policy audit record is not attempted, as for any
+ * turn not served. Any other failure of the write (a constraint violation, a
+ * bug) is thrown as before and stays the generic 500: a retry would not help.
  */
 async function recordTraceWithinLimit(
   input: PersistTurnOutcomeInput,
@@ -146,6 +150,13 @@ async function recordTraceWithinLimit(
     );
     return true;
   } catch (error) {
+    if (isDatabaseUnavailableError(error)) {
+      input.app.log.error(
+        { traceId: input.turn.traceId, customerId: input.turn.customerId, err: error, alert: true },
+        "trace write could not reach the database; turn not served",
+      );
+      return false;
+    }
     if (!(error instanceof TraceWriteWaitExceededError)) throw error;
     input.app.log.error(
       {

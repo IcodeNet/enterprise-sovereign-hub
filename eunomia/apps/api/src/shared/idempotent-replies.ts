@@ -34,6 +34,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { FastifyReply, FastifyRequest, onSendHookHandler } from "fastify";
 import type { Pool } from "pg";
 import { errorReplyBody, TurnError } from "../errors/catalogue.js";
+import { isDatabaseUnavailableError } from "./database-unavailable.js";
 import { runMigration } from "./postgres-migrate.js";
 import { isRetryableStatus } from "./retry.js";
 
@@ -87,7 +88,8 @@ export interface IdempotentReplyStore {
   /**
    * Claims the key for a new run, or says what to do instead. Throws when the
    * store cannot answer: the caller must then not run the turn, because it
-   * cannot tell a retry from a new request.
+   * cannot tell a retry from a new request (503 when the database is
+   * unreachable, 500 for any other error).
    */
   begin(customerId: string, key: string, fingerprint: string): Promise<Begin>;
   /** The run finished: keep a final reply, free the key for one that says "try again". */
@@ -471,19 +473,31 @@ export function idempotencyHooks(replies: IdempotentReplyStore) {
         begun = await replies.begin(customerId, key, fingerprint);
       } catch (error: unknown) {
         /*
-         * Fail closed: with the store unreachable the server cannot tell a
-         * retry from a new turn, so the turn is not run. Nothing has been
-         * done yet, so the same 503 and Retry-After as a turn whose trace
-         * could not be written invite a safe retry.
+         * Fail closed: when the store cannot answer, the server cannot tell
+         * a retry from a new turn, so the turn is not run. An unreachable
+         * database (shared/database-unavailable.ts) is a passing outage:
+         * nothing has been done yet, so the same 503 and Retry-After as a
+         * turn whose trace could not be written invite a safe retry. Any
+         * other store error is a fault for an operator: 500.
          */
         const traceId = randomUUID();
-        request.log.error({ traceId, err: error }, "idempotent reply store unavailable; not run");
+        const unavailable = isDatabaseUnavailableError(error);
+        request.log.error(
+          { traceId, err: error, ...(unavailable ? {} : { alert: true }) },
+          unavailable
+            ? "idempotent reply store unreachable; not run"
+            : "idempotent reply store failed; not run",
+        );
+        reply.header("x-trace-id", traceId);
+        if (!unavailable) {
+          return reply.status(500).send({
+            ...errorReplyBody(new TurnError("internal", "idempotency store failed"), traceId),
+            error: "idempotency store failed",
+          });
+        }
         return reply
           .status(503)
-          .headers({
-            "retry-after": String(STORE_UNAVAILABLE_RETRY_AFTER_SECONDS),
-            "x-trace-id": traceId,
-          })
+          .header("retry-after", String(STORE_UNAVAILABLE_RETRY_AFTER_SECONDS))
           .send({
             ...errorReplyBody(new TurnError("internal", "idempotency store unavailable"), traceId),
             error: "idempotency store unavailable",

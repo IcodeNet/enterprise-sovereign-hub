@@ -18,6 +18,7 @@ import {
   REPLAYED_HEADER,
   type Begin,
   type Claim,
+  type IdempotentReplyStore,
 } from "./idempotent-replies.js";
 import { withTempDir } from "./test-temp-dir.js";
 
@@ -325,4 +326,43 @@ test("database unreachable: a turn with a key is refused with 503 and Retry-Afte
     }
   });
   await pool.end();
+});
+
+test("any other store error: a turn with a key is refused with 500, no Retry-After, never run", async () => {
+  // A store that fails in a way that is not an unreachable database.
+  const broken: IdempotentReplyStore = {
+    begin: async () => {
+      throw new Error('column "claim_id" does not exist');
+    },
+    finish: async () => {},
+    abandon: async () => {},
+  };
+  let composed = 0;
+  await withTempDir("eunomia-idempotency-broken-", async (dir) => {
+    const app = buildApp({
+      ...(await copyPaths(dir, "copy")),
+      idempotentReplies: broken,
+      onlineComposer: async () => {
+        composed += 1;
+        return "never";
+      },
+    });
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/chat",
+        headers: { authorization: "Bearer demo-customer-001", "idempotency-key": "turn-broken-01" },
+        payload: { message: "What is my balance?", mode: "online", model: "gpt-4o-mini" },
+      });
+      assert.equal(response.statusCode, 500);
+      assert.equal(response.headers["retry-after"], undefined);
+      const body = response.json() as { error: string; traceId: string };
+      assert.equal(body.error, "idempotency store failed");
+      assert.match(body.traceId, /^[0-9a-f-]{36}$/);
+      assert.equal(response.headers["x-trace-id"], body.traceId);
+      assert.equal(composed, 0, "the turn was not run");
+    } finally {
+      await app.close();
+    }
+  });
 });

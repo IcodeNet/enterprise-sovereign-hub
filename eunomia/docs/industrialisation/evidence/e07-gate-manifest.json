@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 242,
-    "combinedSha256": "98ea05562e1435870e1730360f4fd0ae9a66bffe424e4b22cd793443e1379495",
+    "count": 243,
+    "combinedSha256": "b9bea54f08fcfa0471fab7f1b071acd138495cb85a0180aed48b154b743565f8",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -602,7 +602,7 @@
       {
         "path": "apps/api/src/routes/turn-outcome.ts",
         "kind": "code",
-        "sha256": "40976a5f8c156a67f0b1b6df5f603390085b2f7249277de20505019f5110a825"
+        "sha256": "d04ee4b4a9d330a2cc6ce3fbb59df9765021736c2de7bcf9571e7d02bcd9f46c"
       },
       {
         "path": "apps/api/src/routes/turn-runner.ts",
@@ -655,6 +655,11 @@
         "sha256": "1fe2c36b8a47748816f734bc52dca770c10443e44ae524a64dd50957205dcb21"
       },
       {
+        "path": "apps/api/src/shared/database-unavailable.ts",
+        "kind": "code",
+        "sha256": "d0222cb8325d96f214282551a42749ba34793fd134cad89304f5e0035d70ef94"
+      },
+      {
         "path": "apps/api/src/shared/dependency-probes.ts",
         "kind": "code",
         "sha256": "2b9eaacad0fbc6766b6758927b04f5e422c7841c6e36aee86a97a378c83185b5"
@@ -682,7 +687,7 @@
       {
         "path": "apps/api/src/shared/idempotent-replies.ts",
         "kind": "code",
-        "sha256": "b5331bb8ac9ff7028f33f97f562426db8499db522b1f6bc880c0e3076a29db3d"
+        "sha256": "5fa141cf0de91f26a39f1150c12f546c5230ddc055a8ba709755d59c4782f6ab"
       },
       {
         "path": "apps/api/src/shared/json-records-file.ts",
