@@ -43,6 +43,11 @@ import {
   PostgresInboundReplayGuard,
   type InboundReplayGuard,
 } from "./routes/inbound-replay.js";
+import {
+  MemoryIdempotentReplies,
+  PostgresIdempotentReplies,
+  type IdempotentReplyStore,
+} from "./shared/idempotent-replies.js";
 import { registerTraceRoutes } from "./routes/trace.js";
 import { registerPublicApiRoutes, type PublicApiDeps } from "./routes/public-api.js";
 import { publicErrorFromCatalogue } from "./platform/errors.js";
@@ -217,6 +222,8 @@ export interface BuildAppOptions {
   inboundRouteConfig?: InboundRouteConfig;
   /** Test seam: where inbound message ids are kept. Default: Postgres with a database, else memory. */
   inboundReplayGuard?: InboundReplayGuard;
+  /** Test seam: where Idempotency-Key replies are kept. Default: Postgres with a database, else memory. */
+  idempotentReplies?: IdempotentReplyStore;
   /** Test seam: the public API's stores. Default: Postgres, or no public API without a database. */
   publicApi?: Pick<PublicApiDeps, "keys" | "publicConversations" | "customerGrants">;
   inboundPolicyEvaluator?: (intent: Intent) => IntentPolicyDecision;
@@ -254,6 +261,7 @@ interface ChatRouteDeps {
   devTools: boolean;
   writes: WriteService;
   realtimeStreamLimits?: Partial<LiveStreamLimits>;
+  idempotentReplies: IdempotentReplyStore;
 }
 
 export function resolveExposeGuardrailVerdict(optionValue?: boolean, envValue?: string): boolean {
@@ -432,6 +440,7 @@ function registerRoutes(
       devTools: chatDeps.devTools,
       flaggedTurns: services.reviewOutbox ?? null,
       writes: chatDeps.writes,
+      idempotentReplies: chatDeps.idempotentReplies,
     },
   );
   registerApprovalRoutes(app, services.approvalService);
@@ -944,6 +953,15 @@ export function buildApp(options: BuildAppOptions = {}) {
     devTools: options.devTools ?? devToolsEnabled(),
     realtimeStreamLimits: options.realtimeStreamLimits,
     writes,
+    // Shared by every API copy on the database, so a retried turn is replayed whichever copy it reaches.
+    idempotentReplies:
+      options.idempotentReplies ??
+      (pool
+        ? new PostgresIdempotentReplies(pool, {
+            onBackgroundError: (error) =>
+              app.log.warn({ err: error }, "idempotent reply sweep or wait failed"),
+          })
+        : new MemoryIdempotentReplies()),
   };
   const inboundRouteDeps: InboundRouteDeps = {
     approvalService: services.approvalService,

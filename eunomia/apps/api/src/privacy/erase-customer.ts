@@ -7,7 +7,9 @@
  *   the customer, goals (every version),
  *   feedback, traces and their check verdicts, handoffs, approvals,
  *   our record of platform writes (the platform keeps its own),
- *   challenges;
+ *   challenges, and the chat replies kept for Idempotency-Key retries
+ *   (shared/idempotent-replies.ts; they hold the customer's answers for up
+ *   to ten minutes);
  * - kept, and said so: the policy audit log. It is a hash chain holding
  *   ids and decisions only (no words of the customer); removing entries
  *   would break the chain. What a regulator expects there is the owner's
@@ -34,6 +36,7 @@ const TABLES = [
   ["approvals", "customer_id"],
   ["platform_writes", "customer_id"],
   ["challenges", "customer_id"],
+  ["idempotent_replies", "customer_id"],
 ] as const;
 
 export interface ErasureReport {

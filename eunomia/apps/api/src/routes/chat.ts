@@ -1,7 +1,11 @@
 import { goalsFeatureFor, type GoalReader } from "../domain/goals-feature.js";
 import { noAlerts, type AlertGuard } from "../alerts/alert-guard.js";
 import { memoryHandoffChannel, type HandoffChannel } from "../care/handoff.js";
-import { idempotencyHooks, IdempotentReplies } from "../shared/idempotent-replies.js";
+import {
+  idempotencyHooks,
+  MemoryIdempotentReplies,
+  type IdempotentReplyStore,
+} from "../shared/idempotent-replies.js";
 import { devToolsEnabled } from "../shared/dev-tools.js";
 import { historyMessages, type ConversationStore } from "../conversation/store.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -131,8 +135,12 @@ interface ChatRouteOptions {
   conversations?: ConversationStore;
   /** Where complaints and customers who need care are handed to a person (roadmap 13). */
   handoff?: HandoffChannel;
-  /** Replies kept per Idempotency-Key; a fresh store per app when not given. */
-  idempotentReplies?: IdempotentReplies;
+  /**
+   * Replies kept per Idempotency-Key. The server passes the PostgreSQL store
+   * whenever it has a database, so every API copy replays the same replies;
+   * without one (and in route tests), a fresh store in this process's memory.
+   */
+  idempotentReplies?: IdempotentReplyStore;
   /** The customer's saved goals (owner decisions 2026-11-04); none in route tests that do not need them. */
   goals?: GoalReader;
   /** The platform's writes, offered as a card web chat can show (docs/platform-tools.md, Writes). */
@@ -607,7 +615,7 @@ export function registerChatRoutes(
   };
 
   // A retried turn (same Idempotency-Key) gets the first run's reply, never a second run.
-  const idempotency = idempotencyHooks(options.idempotentReplies ?? new IdempotentReplies());
+  const idempotency = idempotencyHooks(options.idempotentReplies ?? new MemoryIdempotentReplies());
   app.post(
     "/v1/chat",
     {

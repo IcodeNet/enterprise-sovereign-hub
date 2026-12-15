@@ -6,6 +6,7 @@ import { PostgresApprovalRepository } from "../approval/postgres-approval-reposi
 import { PostgresHandoffChannel } from "../care/postgres-handoff-channel.js";
 import { PostgresConversationStore } from "../conversation/postgres-conversation-store.js";
 import { PostgresFeedbackStore } from "../review/postgres-feedback-store.js";
+import { PostgresIdempotentReplies } from "../shared/idempotent-replies.js";
 import { PostgresTraceRepository } from "../trace/postgres-trace-repository.js";
 import { TraceService } from "../trace/service.js";
 import { eraseCustomer } from "./erase-customer.js";
@@ -54,6 +55,15 @@ async function seed(pool: pg.Pool, customerId: string) {
     expiresAt: "2026-11-06T11:03:00.000Z",
     status: "pending",
   });
+  // A chat reply kept for an Idempotency-Key retry holds the customer's answer.
+  const replies = new PostgresIdempotentReplies(pool);
+  const begun = await replies.begin(customerId, `key-${randomUUID()}`, "fingerprint");
+  if (begun.kind !== "run") throw new Error(`expected a fresh claim, got ${begun.kind}`);
+  await replies.finish(begun.claim, {
+    status: 200,
+    headers: { "content-type": "application/json" },
+    payload: '{"reply":"You have £157,500.00."}',
+  });
 }
 
 test(
@@ -73,8 +83,9 @@ test(
           dry.rows.feedback,
           dry.rows.handoffs,
           dry.rows.approvals,
+          dry.rows.idempotent_replies,
         ],
-        [1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1, 1],
       );
       assert.equal(dry.langfuseTraces, 1);
       // Nothing was deleted by the dry run.
