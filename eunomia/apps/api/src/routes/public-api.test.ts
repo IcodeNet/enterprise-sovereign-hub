@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
+import { RecordingBreakers } from "../shared/test-breakers.js";
 import { withoutEnv } from "../shared/test-env.js";
 import { newPlatformKey, MemoryPlatformKeyStore } from "../platform/keys.js";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
@@ -298,4 +299,23 @@ test("no stores, no public API: the routes do not exist", async () => {
       }
     });
   });
+});
+
+test("public API turns use the server's breakers (shared through PostgreSQL when it has a database)", async () => {
+  const breakers = new RecordingBreakers();
+  await withApi(
+    async ({ call, start }) => {
+      await start("c-breakers", ALEX);
+      const response = await call("POST", "/conversations/c-breakers/messages", {
+        id: "m-1",
+        body: BINS,
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      assert.ok(
+        breakers.asked.some((name) => name.startsWith("tool:")),
+        `the public API turn asked the server's breakers: ${breakers.asked.join(",")}`,
+      );
+    },
+    { breakers },
+  );
 });

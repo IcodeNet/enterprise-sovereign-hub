@@ -324,6 +324,7 @@ See:
 - `docs/evals-operator-playbook.md` for operator actions when eval gates fail,
   freeze, or recommend rollback.
 - `docs/runbooks/rollback.md` for putting the previous release back: how a release is identified, the database rule, and the checks afterwards.
+- `docs/runbooks/model-quota-breaker.md` for a model switched off because its provider quota ran out: how to see the open breaker, when and how to reset it.
 - `docs/governance-inventory.md` for model/tool controls, validation evidence, and accountability mapping (including who can override or block risky actions).
 
 ## Explainability and challenge channel

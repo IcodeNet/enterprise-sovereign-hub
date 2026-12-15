@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 243,
-    "combinedSha256": "4b4a6c22b089e651ebcc48320ebb4f030044dde8e507e7e37bd241b680f9f6d0",
+    "combinedSha256": "4a05195797de55d88c5262ecd03337d2b7548ef3ffd0ace3c4a86bc58e4b3885",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -507,12 +507,12 @@
       {
         "path": "apps/api/src/routes/chat-turn.ts",
         "kind": "code",
-        "sha256": "75f1c2d367a62b09ea0e6cff03d5492a2145a5c01d53bb5504de91a81b469382"
+        "sha256": "8f4be1cd4b4061f1fe5e60fe38d945b43f8f663782d0f6917b1b77e8dd30df0e"
       },
       {
         "path": "apps/api/src/routes/chat.ts",
         "kind": "code",
-        "sha256": "3da5dd1f3bb22e840d1540fd91feea96bf5aa163430404319e4c76a367c970d8"
+        "sha256": "b69034ddfdbcf407cf0652e674f8572d5cfd12a47358cfd3f75e6ef9b18e7d28"
       },
       {
         "path": "apps/api/src/routes/dev-customer-record.ts",
@@ -567,7 +567,7 @@
       {
         "path": "apps/api/src/routes/inbound.ts",
         "kind": "code",
-        "sha256": "ce158d76160704237dc3a6b6244bb78d847be900f77937a748304e3e3972f295"
+        "sha256": "2481d5cfddc01e63cc0f860adf01aaa5f9479a97b34ca6fe68748d72d45d8ce7"
       },
       {
         "path": "apps/api/src/routes/installation.ts",
@@ -587,7 +587,7 @@
       {
         "path": "apps/api/src/routes/public-api.ts",
         "kind": "code",
-        "sha256": "14ed2b7d1bb1580d267d78305bc3e2959acfc8a4df4bf4a7da71442e1ad7b721"
+        "sha256": "4e419003d50582d019a83c4ce7b17543d3ce14bb5df725619c43f17a4dd58a78"
       },
       {
         "path": "apps/api/src/routes/realtime.ts",
@@ -647,12 +647,12 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "3c458fc2047deec71354c6a20bf1fecde63729ad5250a968f05f402b523b644b"
+        "sha256": "0c876408cc55bb5eb5ce42bc186a00edbf26cecfa86312e41f522664d8e7da7f"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
         "kind": "code",
-        "sha256": "1fe2c36b8a47748816f734bc52dca770c10443e44ae524a64dd50957205dcb21"
+        "sha256": "16e3312854f5b663bb2b08cd18ee350bd7fc886494cd5554cdeb8e6004577dc9"
       },
       {
         "path": "apps/api/src/shared/database-unavailable.ts",
