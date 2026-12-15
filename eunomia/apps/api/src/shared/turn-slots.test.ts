@@ -4,9 +4,10 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ERROR_CATALOGUE } from "../errors/catalogue.js";
+import { ERROR_CATALOGUE, errorReplyBody, TurnError } from "../errors/catalogue.js";
 import {
   DEFAULT_MAX_TURNS_IN_FLIGHT,
+  MEASURED_KNEE_TURNS_IN_FLIGHT,
   maxTurnsInFlightFromEnv,
   OVERLOADED_RETRY_AFTER_SECONDS,
   overloadedResponse,
@@ -14,11 +15,10 @@ import {
   withTurnSlot,
 } from "./turn-slots.js";
 
-test("the default limit is the draft SLOs' throughput floor times their p95 target", () => {
-  // Doc 20: at least 200 offline turns a second per copy (section 6), p95 at most 500 ms (section 2).
-  const SLO_TURNS_PER_SECOND = 200;
-  const SLO_P95_SECONDS = 0.5;
-  assert.equal(DEFAULT_MAX_TURNS_IN_FLIGHT, SLO_TURNS_PER_SECOND * SLO_P95_SECONDS);
+test("the default limit is twice the measured knee, where the one thread is already full", () => {
+  // Doc 21: about 550 turns a second at about 18 ms each when throughput flattens (Little's law).
+  assert.equal(MEASURED_KNEE_TURNS_IN_FLIGHT, Math.round(550 * 0.018));
+  assert.equal(DEFAULT_MAX_TURNS_IN_FLIGHT, 2 * MEASURED_KNEE_TURNS_IN_FLIGHT);
 });
 
 test("slots are handed out up to the limit, then refused, and each is given back once", () => {
@@ -98,4 +98,11 @@ test("the refusal is the catalogue's overloaded class: 503, retryable, with Retr
   assert.equal(body.errorClass, "overloaded");
   assert.equal(body.retryable, true);
   assert.equal(body.traceId, "ref-1");
+});
+
+test("the refusal body is exactly what the catalogue's own builder gives", () => {
+  assert.deepEqual(
+    overloadedResponse("ref-2").body,
+    errorReplyBody(new TurnError("overloaded", "x"), "ref-2"),
+  );
 });

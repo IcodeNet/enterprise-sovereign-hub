@@ -302,7 +302,7 @@ internal cause cannot leak. Codes: `not_found`, `unauthenticated`,
 `internal`.
 
 **When the server is busy.** Each API process runs at most a set number of
-turns at once (`EUNOMIA_MAX_TURNS_IN_FLIGHT`, 100 by default), counted
+turns at once (`EUNOMIA_MAX_TURNS_IN_FLIGHT`, 20 by default), counted
 together for web chat, inbound channels and this API. A message that would
 be one too many is refused at once with `503 unavailable`, `retryable: true`
 and `retry-after: 1` (seconds), before its message id is recorded: sending

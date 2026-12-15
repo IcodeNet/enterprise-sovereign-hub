@@ -21,7 +21,11 @@ import { MemoryPlatformKeyStore, newPlatformKey } from "../platform/keys.js";
 import { PolicyAuditService } from "../policy-audit/service.js";
 import { JsonlPolicyAuditStore } from "../policy-audit/store.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
-import { OVERLOADED_RETRY_AFTER_SECONDS, TurnSlots } from "../shared/turn-slots.js";
+import {
+  OVERLOADED_RETRY_AFTER_SECONDS,
+  registerOverloadGate,
+  TurnSlots,
+} from "../shared/turn-slots.js";
 import { TraceService } from "../trace/service.js";
 import type { TraceRecord, TraceRepository } from "../trace/store.js";
 import type { TurnTelemetry } from "../trace/turn-telemetry.js";
@@ -152,6 +156,8 @@ async function withDoors(
       ...(turnDepsOverride ? { turnDepsOverride } : {}),
     };
     const app = Fastify({ logger: false });
+    // As server.ts does: the overload gate before any other work.
+    registerOverloadGate(app, slots);
     /**
      * A request sent with FILL_BEFORE_HANDLER takes the last slot after the
      * route's early check let it through and before its handler runs, as a

@@ -27,12 +27,7 @@ import type { PolicyAuditRecord } from "../policy-audit/contracts.js";
 import type { PolicyAuditService } from "../policy-audit/service.js";
 import { BreakerRegistry } from "../shared/circuit-breaker.js";
 import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
-import {
-  overloadedResponse,
-  refuseWhenFull,
-  withTurnSlot,
-  type TurnSlots,
-} from "../shared/turn-slots.js";
+import { sendOverloaded, withTurnSlot, type TurnSlots } from "../shared/turn-slots.js";
 import { unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
 import { turnContext } from "../trace/run-context.js";
 import type { TraceService } from "../trace/service.js";
@@ -180,19 +175,6 @@ const partnerWrites = (writes: WriteService, partnerId: string): ChatTurnDeps["w
   bound: (write) => writes.bound(write),
   offer: (input) => writes.offer({ ...input, partnerId }),
 });
-
-/**
- * Back-pressure (shared/turn-slots.ts): with the process full, a message is
- * refused at once with 503 and Retry-After, by the early check before its
- * body is read or its key checked, and again when the handler takes its
- * slot; in both cases before its conversation is read or its receipt
- * taken, so the retry that Retry-After invites is answered as a new
- * message, never refused as "being answered".
- */
-function refuseOverloaded(reply: FastifyReply) {
-  const refused = overloadedResponse(randomUUID());
-  return reply.status(503).headers(refused.headers).send(publicErrorFromCatalogue(refused.body));
-}
 
 export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDeps): void {
   const outputGuardCheck = composeOutputGuard(deps.outputGuardCheck);
@@ -428,15 +410,19 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
       return found ? writeView(found) : noWrite(reply);
     });
 
-    api.post(
-      "/conversations/:id/messages",
-      { ...runtime, onRequest: refuseWhenFull(deps.turnSlots, refuseOverloaded) },
-      (request, reply) =>
-        withTurnSlot(
-          deps.turnSlots,
-          () => refuseOverloaded(reply),
-          () => addMessage(request, reply),
-        ),
+    /**
+     * Back-pressure (shared/turn-slots.ts): the turn takes its slot before its
+     * conversation is read or its receipt taken, so a refused message is
+     * answered as new when sent again, never refused as "being answered".
+     * The overload gate (server.ts) usually refuses earlier, before the
+     * body is read or the key checked.
+     */
+    api.post("/conversations/:id/messages", runtime, (request, reply) =>
+      withTurnSlot(
+        deps.turnSlots,
+        () => sendOverloaded(reply, "public"),
+        () => addMessage(request, reply),
+      ),
     );
   };
 

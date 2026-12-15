@@ -127,7 +127,12 @@ import {
   type RateLimitConfig,
 } from "./shared/rate-limit.js";
 import { maintenanceResponse, readMaintenance } from "./shared/maintenance.js";
-import { maxTurnsInFlightFromEnv, TurnSlots } from "./shared/turn-slots.js";
+import {
+  maxTurnsInFlightFromEnv,
+  overloadLogController,
+  registerOverloadGate,
+  TurnSlots,
+} from "./shared/turn-slots.js";
 import { closeConnectionsWhileStopping, stopGracefullyOnSignals } from "./shared/graceful-stop.js";
 import { watchPoolErrors } from "./shared/pg-pool-errors.js";
 import { readiness } from "./shared/readiness.js";
@@ -652,7 +657,17 @@ function conversationStoreFor(
 export function buildApp(options: BuildAppOptions = {}) {
   // The installation's domain pack, checked in full before anything reads it (E04 gap G4).
   assertInstallationPack();
-  const app = Fastify({ logger: withLogRedaction(options.logger) });
+  /**
+   * One in-flight count for web chat, inbound and the public API (E11 doc 19
+   * item 8): they share this process's one thread and its write queues, so
+   * the limit is on the process, not on a door (shared/turn-slots.ts).
+   */
+  const turnSlots = new TurnSlots(options.maxTurnsInFlight ?? maxTurnsInFlightFromEnv());
+  const app = Fastify({
+    logger: withLogRedaction(options.logger),
+    // No request log lines for a turn the overload gate refuses (shared/turn-slots.ts).
+    logController: overloadLogController(() => turnSlots),
+  });
   // While stopping, replies end their connection, so kept-open connections do not hold the stop.
   closeConnectionsWhileStopping(app);
   // Before any route: a route with no sign-in check, and not listed as open, stops the start.
@@ -755,6 +770,12 @@ export function buildApp(options: BuildAppOptions = {}) {
     exposedHeaders: ["retry-after", "idempotent-replayed"],
   });
   void app.after(() => {
+    /**
+     * The overload gate first (after CORS, so a browser can read the 503):
+     * while the process is full, a turn is refused before the maintenance
+     * switch file is read, its body parsed or its caller signed in.
+     */
+    registerOverloadGate(app, turnSlots);
     app.addHook("onRequest", async (request, reply) => {
       const publicMessage =
         (request.url.startsWith("/public/v1/conversations/") &&
@@ -786,12 +807,6 @@ export function buildApp(options: BuildAppOptions = {}) {
 
   // One limiter for both channels: a customer's limit counts turns however they arrive.
   const rateLimiter = new CustomerRateLimiter(options.rateLimit ?? rateLimitFromEnv());
-  /**
-   * One in-flight count for web chat, inbound and the public API (E11 doc 19
-   * item 8): they share this process's one thread and its write queues, so
-   * the limit is on the process, not on a door (shared/turn-slots.ts).
-   */
-  const turnSlots = new TurnSlots(options.maxTurnsInFlight ?? maxTurnsInFlightFromEnv());
   const executors = options.approvalExecutors ?? defaultApprovalExecutors();
   // Refuse to start if an action the policy can send to a reviewer could never run.
   assertExecutorsCover(executors);

@@ -113,6 +113,13 @@ export const USAGE = `Usage: node scripts/load-offline.mjs [options]
                          Node.js flags for the API process only, given to it as NODE_OPTIONS,
                          for example "--cpu-prof --cpu-prof-dir=/tmp/prof" to profile it
                          (default: none). The value may start with --.
+  --respect-retry-after  Act like a polite caller: after a 503, wait as long as its
+                         Retry-After asks (1 s if it says nothing) before sending
+                         again on that connection. Default: send again at once, as
+                         autocannon does. Uses the script's own client, not autocannon.
+  --max-turns-in-flight <n>
+                         Start the API with EUNOMIA_MAX_TURNS_IN_FLIGHT=<n> (default:
+                         the API's own default)
   --help                 Show this text
 
 Model keys (${MODEL_KEY_NAMES.join(", ")}) must be empty; the script refuses to run otherwise.`;
@@ -126,6 +133,7 @@ const VALUE_FLAGS = [
   "--out",
   "--pg-bin",
   "--api-node-options",
+  "--max-turns-in-flight",
 ];
 
 /** Options whose value is itself a list of flags, so it may start with "--". */
@@ -150,12 +158,18 @@ export function parseArgs(argv) {
     outDir: DEFAULT_OUT_DIR,
     pgBinDir: null,
     apiNodeOptions: null,
+    respectRetryAfter: false,
+    maxTurnsInFlight: null,
     help: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
     if (flag === "--help" || flag === "-h") {
       options.help = true;
+      continue;
+    }
+    if (flag === "--respect-retry-after") {
+      options.respectRetryAfter = true;
       continue;
     }
     if (!VALUE_FLAGS.includes(flag)) {
@@ -194,6 +208,9 @@ export function parseArgs(argv) {
         break;
       case "--api-node-options":
         options.apiNodeOptions = value.trim();
+        break;
+      case "--max-turns-in-flight":
+        options.maxTurnsInFlight = positiveInteger(flag, value);
         break;
       default:
         throw new Error(`unknown option ${flag}`); // unreachable: VALUE_FLAGS is checked above
@@ -294,9 +311,111 @@ export function renderMarkdown(report) {
       `${conditions.cpuCount} CPUs (${conditions.cpuModel}), ${conditions.totalMemoryGb} GB memory, ` +
       `${conditions.platform}, Node.js ${conditions.nodeVersion}, ${conditions.postgres}; ` +
       `${conditions.durationSeconds} s per level after ${conditions.warmupSeconds} s warm-up; ` +
-      `model keys empty (offline turns only); load tool on the same machine as the API and database.`,
+      `model keys empty (offline turns only); load tool on the same machine as the API and database` +
+      `${conditions.client ? `; client: ${conditions.client}` : ""}` +
+      `${conditions.maxTurnsInFlight !== undefined ? `; turns in flight limit: ${conditions.maxTurnsInFlight}` : ""}.`,
   );
   return `${lines.join("\n")}\n`;
+}
+
+/** Longest wait a polite client honours, so a bad header cannot stall a level. */
+const MAX_POLITE_WAIT_MS = 10_000;
+
+/**
+ * How long a polite client waits before sending again on this connection:
+ * a 503 (the overload refusal) asks for its Retry-After in seconds, 1 s when
+ * it says nothing readable; any other reply, none.
+ */
+export function politeWaitMs(statusCode, retryAfter) {
+  if (statusCode !== 503) return 0;
+  const seconds = /^\d+$/.test(String(retryAfter ?? "").trim()) ? Number(retryAfter) : 1;
+  return Math.min(seconds * 1_000, MAX_POLITE_WAIT_MS);
+}
+
+/**
+ * One level with polite callers (--respect-retry-after): `connections`
+ * workers, each with its own kept-alive connection, sending one turn at a
+ * time like autocannon, but waiting out a 503's Retry-After before the next.
+ * Returns what `summariseLevel` returns.
+ */
+export async function runPoliteLevel(api, connections, durationSeconds) {
+  const { Agent, request } = await import("node:http");
+  const agent = new Agent({ keepAlive: true, maxSockets: connections });
+  const latenciesMs = [];
+  const servedLatenciesMs = [];
+  const refusedLatenciesMs = [];
+  const statusCounts = {};
+  let connectionErrors = 0;
+  let timeouts = 0;
+  const startedAt = performance.now();
+  const endAt = startedAt + durationSeconds * 1_000;
+  const url = new URL("/v1/chat", api.baseUrl);
+  const sendOne = (message) =>
+    new Promise((resolve) => {
+      const sentAt = performance.now();
+      const body = JSON.stringify({ message });
+      const call = request(
+        url,
+        {
+          method: "POST",
+          agent,
+          headers: {
+            "content-type": "application/json",
+            "content-length": Buffer.byteLength(body),
+            authorization: `Bearer ${api.token}`,
+          },
+          timeout: REQUEST_TIMEOUT_SECONDS * 1_000,
+        },
+        (response) => {
+          response.resume();
+          response.on("end", () =>
+            resolve({
+              status: response.statusCode,
+              retryAfter: response.headers["retry-after"],
+              ms: performance.now() - sentAt,
+            }),
+          );
+        },
+      );
+      call.on("timeout", () => {
+        timeouts += 1;
+        call.destroy(new Error("timeout"));
+      });
+      call.on("error", () => resolve(null));
+      call.end(body);
+    });
+  const worker = async (offset) => {
+    let index = offset;
+    while (performance.now() < endAt) {
+      const result = await sendOne(TURN_MESSAGES[index % TURN_MESSAGES.length]);
+      index += 1;
+      if (result === null) {
+        connectionErrors += 1;
+        continue;
+      }
+      latenciesMs.push(result.ms);
+      statusCounts[result.status] = (statusCounts[result.status] ?? 0) + 1;
+      if (result.status >= 200 && result.status < 300) servedLatenciesMs.push(result.ms);
+      if (result.status === 503) refusedLatenciesMs.push(result.ms);
+      const waitMs = Math.min(
+        politeWaitMs(result.status, result.retryAfter),
+        endAt - performance.now(),
+      );
+      if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  };
+  await Promise.all(Array.from({ length: connections }, (_, offset) => worker(offset)));
+  agent.destroy();
+  return summariseLevel({
+    connections,
+    latenciesMs,
+    servedLatenciesMs,
+    refusedLatenciesMs,
+    statusCounts,
+    connectionErrors,
+    timeouts,
+    elapsedSeconds: (performance.now() - startedAt) / 1_000,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -383,17 +502,23 @@ async function main() {
         description: `given by --database-url (${describeDatabaseUrl(options.databaseUrl)})`,
       }
     : await startThrowawayDatabase(options.pgBinDir, cleanups);
-  const api = await startApi(database.url, options.apiNodeOptions, cleanups);
+  const api = await startApi(database.url, options.apiNodeOptions, cleanups, {
+    maxTurnsInFlight: options.maxTurnsInFlight,
+  });
+  const loadLevel = (connections, seconds) =>
+    options.respectRetryAfter
+      ? runPoliteLevel(api, connections, seconds)
+      : runLevel(autocannon, api, connections, seconds);
 
   if (options.warmupSeconds > 0) {
     console.log(`Warm-up: ${options.warmupSeconds} s at 1 connection (not recorded)`);
-    await runLevel(autocannon, api, 1, options.warmupSeconds);
+    await loadLevel(1, options.warmupSeconds);
   }
   const levels = [];
   for (const connections of options.connections) {
     if (stopping) return;
     console.log(`Load: ${connections} connection(s) for ${options.durationSeconds} s`);
-    const level = await runLevel(autocannon, api, connections, options.durationSeconds);
+    const level = await loadLevel(connections, options.durationSeconds);
     level.apiMemoryMb = residentMemoryMb(api.pid);
     levels.push(level);
   }
@@ -410,6 +535,10 @@ async function main() {
       postgres: database.description,
       durationSeconds: options.durationSeconds,
       apiNodeOptions: options.apiNodeOptions,
+      client: options.respectRetryAfter
+        ? "polite: waits out a 503's Retry-After (--respect-retry-after)"
+        : "autocannon: sends again at once, whatever the reply",
+      maxTurnsInFlight: options.maxTurnsInFlight ?? "the API's default",
       warmupSeconds: options.warmupSeconds,
       requestTimeoutSeconds: REQUEST_TIMEOUT_SECONDS,
       rateLimitPerMinute: LOAD_RATE_LIMIT_PER_MINUTE,

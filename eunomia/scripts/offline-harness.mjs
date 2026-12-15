@@ -155,6 +155,7 @@ export function apiEnvironment({
   port,
   token,
   nodeOptions = null,
+  maxTurnsInFlight = null,
   sourceEnv = process.env,
 }) {
   const env = {
@@ -178,6 +179,8 @@ export function apiEnvironment({
   for (const name of MODEL_KEY_NAMES) env[name] = "";
   // Only from --api-node-options (for example a CPU profile); never from the shell's NODE_OPTIONS.
   if (nodeOptions) env.NODE_OPTIONS = nodeOptions;
+  // Only from --max-turns-in-flight; otherwise the API uses its own default.
+  if (maxTurnsInFlight !== null) env.EUNOMIA_MAX_TURNS_IN_FLIGHT = String(maxTurnsInFlight);
   return env;
 }
 
@@ -391,7 +394,12 @@ async function waitForReady(baseUrl, child) {
 }
 
 /** Starts the API from source the way its image does, offline, signed in with a fresh private token. */
-export async function startApi(databaseUrl, nodeOptions, cleanups) {
+export async function startApi(
+  databaseUrl,
+  nodeOptions,
+  cleanups,
+  { maxTurnsInFlight = null } = {},
+) {
   const port = await freePort();
   const token = `load-${randomBytes(18).toString("hex")}`;
   const child = spawn(
@@ -399,7 +407,7 @@ export async function startApi(databaseUrl, nodeOptions, cleanups) {
     ["--import", "../../scripts/legacy-env-guard-preload.mjs", "--import", "tsx", "src/server.ts"],
     {
       cwd: API_DIR,
-      env: apiEnvironment({ databaseUrl, port, token, nodeOptions }),
+      env: apiEnvironment({ databaseUrl, port, token, nodeOptions, maxTurnsInFlight }),
       stdio: ["ignore", "ignore", "pipe"],
     },
   );

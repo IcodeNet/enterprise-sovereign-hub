@@ -18,9 +18,12 @@ import {
   describeDatabaseUrl,
   parseArgs,
   percentile,
+  politeWaitMs,
   renderMarkdown,
+  runPoliteLevel,
   summariseLevel,
 } from "./load-offline.mjs";
+import { createServer } from "node:http";
 
 test("with no options, the defaults are doc 19's levels and durations, and a throwaway database", () => {
   assert.deepEqual(parseArgs([]), {
@@ -31,6 +34,8 @@ test("with no options, the defaults are doc 19's levels and durations, and a thr
     outDir: DEFAULT_OUT_DIR,
     pgBinDir: null,
     apiNodeOptions: null,
+    respectRetryAfter: false,
+    maxTurnsInFlight: null,
     help: false,
   });
   assert.deepEqual(DEFAULT_CONNECTIONS, [1, 10, 50]);
@@ -310,4 +315,58 @@ test("the markdown table has one row per level and states its conditions", () =>
   assert.match(markdown, /Node\.js 22\.0\.0/);
   assert.match(markdown, /20 s per level after 3 s warm-up/);
   assert.doesNotMatch(markdown, /uncommitted/);
+});
+
+test("--respect-retry-after takes no value; --max-turns-in-flight takes a whole number of at least 1", () => {
+  const options = parseArgs(["--respect-retry-after", "--max-turns-in-flight", "12"]);
+  assert.equal(options.respectRetryAfter, true);
+  assert.equal(options.maxTurnsInFlight, 12);
+  assert.throws(() => parseArgs(["--max-turns-in-flight", "0"]), /--max-turns-in-flight/);
+  assert.throws(() => parseArgs(["--max-turns-in-flight"]), /needs a value/);
+});
+
+test("--max-turns-in-flight reaches the API as EUNOMIA_MAX_TURNS_IN_FLIGHT, and only then", () => {
+  const base = {
+    databaseUrl: "postgres://x@127.0.0.1:5999/db",
+    port: 1,
+    token: "t",
+    sourceEnv: {},
+  };
+  assert.equal(apiEnvironment(base).EUNOMIA_MAX_TURNS_IN_FLIGHT, undefined);
+  assert.equal(apiEnvironment({ ...base, maxTurnsInFlight: 12 }).EUNOMIA_MAX_TURNS_IN_FLIGHT, "12");
+});
+
+test("a polite client waits out a 503's Retry-After, and nothing else", () => {
+  assert.equal(politeWaitMs(503, "1"), 1_000);
+  assert.equal(politeWaitMs(503, "3"), 3_000);
+  assert.equal(politeWaitMs(503, undefined), 1_000, "a 503 without the header waits a second");
+  assert.equal(politeWaitMs(503, "nonsense"), 1_000);
+  assert.equal(politeWaitMs(200, "5"), 0);
+  assert.equal(politeWaitMs(429, "5"), 0, "only the overload refusal is waited out");
+});
+
+test("a polite level sends again only after the wait a 503 asks for", async () => {
+  let calls = 0;
+  const server = createServer((request, response) => {
+    request.resume();
+    calls += 1;
+    if (calls === 1) {
+      response.writeHead(503, { "retry-after": "1", "content-type": "application/json" });
+      response.end("{}");
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    setTimeout(() => response.end("{}"), 100);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  try {
+    const level = await runPoliteLevel({ baseUrl: `http://127.0.0.1:${port}`, token: "t" }, 1, 1.5);
+    // One 503, then a 1 s wait, then about 0.5 s of 100 ms turns: a hammering client would send hundreds.
+    assert.equal(level.statusCounts[503], 1);
+    assert.ok(level.statusCounts[200] >= 2 && level.statusCounts[200] <= 6, JSON.stringify(level));
+    assert.equal(level.connections, 1);
+  } finally {
+    server.close();
+  }
 });

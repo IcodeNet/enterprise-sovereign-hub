@@ -26,30 +26,42 @@
  * limits (`shared/rate-limit.ts`); this limit only stops the whole process
  * from being overloaded.
  */
-import type { FastifyReply, FastifyRequest } from "fastify";
-import { errorReplyBody, TurnError } from "../errors/catalogue.js";
+import { randomUUID } from "node:crypto";
+import {
+  LogController,
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+} from "fastify";
+import { ERROR_CATALOGUE } from "../errors/catalogue.js";
+import { publicErrorFromCatalogue } from "../platform/errors.js";
+
+/**
+ * How many turns one process has in flight when its one thread is already
+ * fully used: doc 21 measured throughput flattening by about 10 parallel
+ * connections, at about 550 turns a second with a median of about 18 ms,
+ * and Little's law (turns in flight = turns a second × time each takes)
+ * gives 550 × 0.018 s ≈ 10. Past it, more turns in flight only wait longer.
+ */
+export const MEASURED_KNEE_TURNS_IN_FLIGHT = 10;
 
 /**
  * At most this many turns run at once in one API process, unless
- * EUNOMIA_MAX_TURNS_IN_FLIGHT says otherwise. 100 comes from the draft
- * SLOs (doc 20) by Little's law (turns waiting = turns a second × time each
- * waits): a copy must complete at least 200 offline turns a second (doc 20,
- * section 6) with a p95 of at most 500 ms (section 2), and
- * 200 a second × 0.5 s = 100 turns. So at the slowest a copy may be and
- * still meet its throughput target, the last of 100 queued turns is
- * answered within the latency target; one more could only wait longer.
- * On the two-core workspace of doc 21 (about 500 turns a second) 100 turns
- * take about 0.2 s to clear. The load script's usual 50 connections stay
- * under it (each connection has at most one turn in flight), so normal
- * load is never refused. The number follows the SLOs: when the owner
- * approves or changes them, this changes with them.
+ * EUNOMIA_MAX_TURNS_IN_FLIGHT says otherwise: twice the knee above, so a
+ * short burst is absorbed instead of refused, while a turn let in waits at
+ * most about 20 turns' worth of the thread (tens of milliseconds, far
+ * inside the draft SLO's 500 ms p95). Chosen by measurement (doc 19,
+ * section 4, item 8): with callers that wait as Retry-After asks, 10, 20,
+ * 50 and 100 were run at 50 and 200 connections; 20 kept throughput and
+ * held the served p95 near 70 ms, where 100 let it reach about 200 ms and
+ * no limit about 600 ms at 200 connections.
  */
-export const DEFAULT_MAX_TURNS_IN_FLIGHT = 100;
+export const DEFAULT_MAX_TURNS_IN_FLIGHT = 2 * MEASURED_KNEE_TURNS_IN_FLIGHT;
 
 /**
  * The Retry-After of an overload refusal, in seconds: the smallest whole
  * second the header can say. A full process clears its turns in well under
- * a second (100 turns at 200 to 500 a second: 0.2 to 0.5 s), so asking for
+ * a second (20 turns at about 500 a second: about 0.04 s), so asking for
  * longer would leave the API idle; the web app waits out a Retry-After of up
  * to 5 s by itself (`MAX_AUTO_WAIT_MS` in apps/web/app/chat/model/turn-retry.ts).
  */
@@ -77,6 +89,11 @@ export class TurnSlots {
     }
   }
 
+  /** Whether every slot is taken, so a new turn would be refused. */
+  public get full(): boolean {
+    return this.running >= this.max;
+  }
+
   /** Turns running in this process now. */
   public get inFlight(): number {
     return this.running;
@@ -97,12 +114,126 @@ export class TurnSlots {
   }
 }
 
+/**
+ * The catalogue body of an overload refusal, built directly from the
+ * catalogue entry: its wording has no installation placeholders, so it
+ * needs neither a TurnError (whose stack trace costs a little on every
+ * refusal) nor the installation's wording lookup. A test keeps it equal to
+ * what `errorReplyBody` would give.
+ */
+function overloadedBody(reference: string) {
+  return {
+    errorClass: "overloaded" as const,
+    reply: ERROR_CATALOGUE.overloaded.customerMessage,
+    retryable: true,
+    traceId: reference,
+  };
+}
+
 /** The 503 body and Retry-After for a turn refused because the process is full. */
 export function overloadedResponse(reference: string) {
   return {
     headers: { "retry-after": String(OVERLOADED_RETRY_AFTER_SECONDS) },
-    body: errorReplyBody(new TurnError("overloaded", "too many turns in flight"), reference),
+    body: overloadedBody(reference),
   };
+}
+
+/** Which door a request is, if it is a customer turn: chat and inbound share a body shape. */
+export type TurnDoor = "chat" | "inbound" | "public";
+
+const TURN_ROUTES: ReadonlyMap<string, TurnDoor> = new Map([
+  ["/v1/chat", "chat"],
+  ["/v1/inbound/:channel", "inbound"],
+  ["/public/v1/conversations/:id/messages", "public"],
+]);
+
+/** The door of a customer turn, from the matched route; null for anything else. */
+export function turnDoor(request: FastifyRequest): TurnDoor | null {
+  if (request.method !== "POST") return null;
+  return TURN_ROUTES.get(request.routeOptions.url ?? "") ?? null;
+}
+
+/** Sends the overload refusal in the door's own error shape (the public API has its own). */
+export function sendOverloaded(reply: FastifyReply, door: TurnDoor) {
+  const reference = randomUUID();
+  const refused = overloadedResponse(reference);
+  reply.status(503).headers(refused.headers);
+  if (door === "public") return reply.send(publicErrorFromCatalogue(refused.body));
+  if (door === "chat") reply.header("x-trace-id", reference);
+  return reply.send(refused.body);
+}
+
+/** Requests refused by the gate, so their "request completed" line is not written. */
+const refusedRequests = new WeakSet<object>();
+/** How often, at most, a summary of refusals is logged. */
+const REFUSAL_SUMMARY_EVERY_MS = 1_000;
+
+/**
+ * The overload gate: an app-level onRequest hook that refuses a customer
+ * turn while the process is full. Register it before any other onRequest
+ * hook that does work (server.ts registers it after CORS, which a browser
+ * needs to read the 503, and before the maintenance switch's file read).
+ * onRequest runs before the body is read and before sign-in, so a refusal
+ * parses nothing and checks no key. That order is safe: a caller who is not
+ * signed in learns only that the server is busy, and cannot make it busy,
+ * because a turn takes its slot in the handler, after sign-in.
+ *
+ * Each refusal writes no request log line (see `overloadLogController`);
+ * instead one warning at most once a second says how many were refused, so
+ * an operator still sees overload without a log line per refusal.
+ *
+ * The handler still takes its slot with `withTurnSlot`: the gate only saves
+ * work when the answer is already "full".
+ */
+export function registerOverloadGate(app: FastifyInstance, slots: TurnSlots): void {
+  let refusedSinceSummary = 0;
+  let lastSummaryAt = 0;
+  app.addHook("onRequest", async (request, reply) => {
+    if (!slots.full) return;
+    const door = turnDoor(request);
+    if (door === null) return;
+    refusedRequests.add(request);
+    refusedSinceSummary += 1;
+    const now = Date.now();
+    if (now - lastSummaryAt >= REFUSAL_SUMMARY_EVERY_MS) {
+      app.log.warn(
+        { refused: refusedSinceSummary, inFlight: slots.inFlight, max: slots.max },
+        "turns refused: process full",
+      );
+      refusedSinceSummary = 0;
+      lastSummaryAt = now;
+    }
+    return sendOverloaded(reply, door);
+  });
+}
+
+/**
+ * Fastify's per-request log lines ("incoming request", "request completed"),
+ * left out for a turn the gate refuses: two lines with their redaction cost
+ * about an eighth of the thread per refusal in the 200-connection profile.
+ * "incoming request" is written before any hook runs, so it is left out for
+ * a turn that arrives while the process is full; in the rare case a slot
+ * frees before the gate looks, that turn runs without its "incoming request"
+ * line, but its "request completed" line (with `responseTime`, which the
+ * SLOs are measured from) is always written for a turn that was not refused.
+ */
+export function overloadLogController(slots: () => TurnSlots | undefined): LogController {
+  class OverloadLogController extends LogController {
+    public override incomingRequest(request: FastifyRequest, reply: FastifyReply): void {
+      if (slots()?.full && turnDoor(request) !== null) return;
+      super.incomingRequest(request, reply);
+    }
+
+    public override requestCompleted(
+      error: Error | null | undefined,
+      request: FastifyRequest,
+      reply: FastifyReply,
+    ): void {
+      if (refusedRequests.has(request)) return;
+      super.requestCompleted(error, request, reply);
+    }
+  }
+  return new OverloadLogController();
 }
 
 /**
@@ -124,26 +255,4 @@ export async function withTurnSlot<T>(
   } finally {
     slot.release();
   }
-}
-
-/**
- * A route's onRequest hook that refuses a turn while the process is full,
- * before its body is read, its caller signed in (for the public API, a
- * database read of the key) or the maintenance switch file opened, so a
- * refusal costs as little of the one thread as Fastify allows. The handler
- * still takes its slot with `withTurnSlot`, which is what counts: this early
- * look only saves work when the answer is already "full".
- *
- * Measured (doc 19, section 4, item 8): it did not change what happens when
- * callers send again at once, ignoring Retry-After. The load script's
- * clients do that, and at 200 of them the refusals (about 8,500 a second)
- * still took most of the thread; see doc 19 for the numbers.
- */
-export function refuseWhenFull(
-  slots: TurnSlots | undefined,
-  respond: (reply: FastifyReply) => FastifyReply,
-) {
-  return async (_request: FastifyRequest, reply: FastifyReply) => {
-    if (slots && slots.inFlight >= slots.max) return respond(reply);
-  };
 }
