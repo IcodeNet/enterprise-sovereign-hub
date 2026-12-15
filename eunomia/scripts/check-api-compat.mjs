@@ -18,15 +18,28 @@
  *   - a new required request field or parameter, or an optional one made
  *     required; a request body made required;
  *   - a request field's type or enum narrowed, or a tighter limit on it
- *     (length, number range, pattern, no extra fields);
- *   - a response status code or a content type removed.
+ *     (length, number range, pattern, no extra fields, fewer allowed key
+ *     names through propertyNames);
+ *   - a response list that no longer describes its entries (its items
+ *     schema removed);
+ *   - a response status code or a content type removed;
+ *   - a stricter sign-in (security): a caller signed in the way v1 allowed
+ *     can no longer call the operation, because a sign-in method, a scope or
+ *     a second method is now needed, or a method's definition changed.
  * Additive changes pass: new paths, methods, status codes, optional request
  * fields, response fields, and new enum values in responses (partners ignore
  * what they do not know: docs/public-api.md, "Versioning").
  *
- * Scope: only the OpenAPI and JSON Schema features this spec uses (listed in
- * SCHEMA_KEYWORDS). Any other keyword, such as $ref or oneOf, stops the check
- * with exit code 2 and says so, instead of passing something it cannot read.
+ * A looser sign-in (an operation that now accepts a caller v1 refused, or no
+ * sign-in at all) does not break a partner's code, so it passes, but it is
+ * printed as a note to review: opening a route up is a security decision the
+ * pull request's reviewer should see.
+ *
+ * Scope: only the OpenAPI and JSON Schema features this spec uses: the
+ * schema keywords in SCHEMA_KEYWORDS and the keys in OPENAPI_KEYS. Anything
+ * else, such as $ref, oneOf, a response's headers or an operation's
+ * callbacks, stops the check with exit code 2 and says so, instead of passing
+ * something it cannot read.
  * A path parameter's name is not part of the promise: /a/{id} and
  * /a/{conversation_id} are the same route to a caller.
  *
@@ -73,8 +86,78 @@ const SCHEMA_KEYWORDS = new Set([
   "default",
 ]);
 
+/**
+ * The OpenAPI keys this check understands, for each kind of object it reads.
+ * Some are only words for people and tools (summary, description and so on);
+ * the rest are compared. Any other key, at any of these levels, stops the
+ * check, so a feature that changes what partners send or get (a response's
+ * headers, path-level parameters, a parameter's style) cannot pass unread.
+ * Extension keys ("x-...") are refused too: the check cannot know what a tool
+ * does with them.
+ */
+const OPENAPI_KEYS = {
+  "the spec": ["openapi", "info", "paths", "components", "security", "tags", "externalDocs"],
+  "a path": [...METHODS, "summary", "description"],
+  "an operation": [
+    "summary",
+    "description",
+    "operationId",
+    "tags",
+    "externalDocs",
+    "deprecated",
+    "security",
+    "parameters",
+    "requestBody",
+    "responses",
+  ],
+  "a parameter": ["name", "in", "required", "schema", "description", "deprecated", "example"],
+  "a request body": ["required", "content", "description"],
+  "a response": ["description", "content"],
+  "a content type": ["schema", "example", "examples"],
+};
+
 /** A spec this check cannot read safely. */
 export class UnsupportedSpecError extends Error {}
+
+function checkKeys(value, kind, where) {
+  if (!isObject(value)) throw new UnsupportedSpecError(`${where}: ${kind} must be an object`);
+  const allowed = OPENAPI_KEYS[kind];
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) {
+      throw new UnsupportedSpecError(
+        `${where}: the key "${key}" in ${kind} is not understood by this check; ` +
+          "extend scripts/check-api-compat.mjs (and its tests) before using it",
+      );
+    }
+  }
+}
+
+/** Checks every object of a spec this check reads for keys it does not know. */
+function checkSpecKeys(spec, label) {
+  checkKeys(spec, "the spec", `the ${label}`);
+  for (const [path, item] of Object.entries(spec.paths)) {
+    checkKeys(item, "a path", `the ${label}, ${path}`);
+    for (const method of METHODS) {
+      const op = item[method];
+      if (op === undefined) continue;
+      const where = `the ${label}, ${method.toUpperCase()} ${path}`;
+      checkKeys(op, "an operation", where);
+      for (const param of op.parameters ?? []) checkKeys(param, "a parameter", where);
+      if (op.requestBody !== undefined) {
+        checkKeys(op.requestBody, "a request body", where);
+        for (const media of Object.values(op.requestBody.content ?? {})) {
+          checkKeys(media, "a content type", where);
+        }
+      }
+      for (const response of Object.values(op.responses ?? {})) {
+        checkKeys(response, "a response", where);
+        for (const media of Object.values(response.content ?? {})) {
+          checkKeys(media, "a content type", where);
+        }
+      }
+    }
+  }
+}
 
 /** "/a/{id}/b" -> "/a/{}/b": the route as a caller sees it. */
 function routeKey(path) {
@@ -231,6 +314,25 @@ function compareRequestSchema(before, after, field, where, report) {
   if (before.items && after.items) {
     compareRequestSchema(before.items, after.items, `${name}[]`, where, report);
   }
+  // propertyNames is the rule every key name must follow (key names are always
+  // strings, so no rule means "any string"). A stricter rule refuses requests
+  // whose key names the old one accepted.
+  if (after.propertyNames !== undefined) {
+    compareRequestSchema(
+      keyNameRule(before.propertyNames),
+      keyNameRule(after.propertyNames),
+      `${name} (its key names)`,
+      where,
+      report,
+    );
+  }
+}
+
+/** A propertyNames schema with its implied type: key names are strings. */
+function keyNameRule(schema) {
+  if (schema === undefined) return { type: "string" };
+  if (!isObject(schema)) return schema; // checkKeywords refuses it with a clear message.
+  return schema.type === undefined && !schema.anyOf ? { ...schema, type: "string" } : schema;
 }
 
 /**
@@ -296,7 +398,15 @@ function compareResponseSchema(before, after, field, where, report) {
   }
   if (before.items && after.items) {
     compareResponseSchema(before.items, after.items, `${name}[]`, where, report);
+  } else if (before.items) {
+    report(
+      `response field ${name} no longer describes its entries (its items schema was ` +
+        "removed), so they could now be anything",
+    );
   }
+  // propertyNames in a response is not compared: a stricter rule for key names
+  // only means partners see fewer kinds of key, and a looser one is like a new
+  // field, which partners must ignore.
 }
 
 /**
@@ -310,9 +420,122 @@ function parametersByKey(list) {
   );
 }
 
-function compareOperation(method, path, before, after, report) {
+/**
+ * The sign-in methods a spec defines, each as a canonical text of what a caller
+ * must send, so that two methods with the same definition match whatever they
+ * are called. Words for people (description, bearerFormat) are left out.
+ */
+function signInMethods(spec, label) {
+  const schemes = spec.components?.securitySchemes ?? {};
+  if (!isObject(schemes)) {
+    throw new UnsupportedSpecError(`the ${label}'s components.securitySchemes is not an object`);
+  }
+  const canonical = new Map();
+  for (const [name, scheme] of Object.entries(schemes)) {
+    if (!isObject(scheme)) {
+      throw new UnsupportedSpecError(`the ${label}'s sign-in method ${name} is not an object`);
+    }
+    const { description: _description, bearerFormat: _bearerFormat, ...rest } = scheme;
+    // The HTTP scheme name (bearer, basic) is not case-sensitive.
+    if (typeof rest.scheme === "string") rest.scheme = rest.scheme.toLowerCase();
+    canonical.set(name, stableText(rest));
+  }
+  return canonical;
+}
+
+/** JSON text with object keys sorted, so equal definitions give equal text. */
+function stableText(value) {
+  if (Array.isArray(value)) return `[${value.map(stableText).join(",")}]`;
+  if (isObject(value)) {
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${stableText(value[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * An operation's sign-in requirement as a list of alternatives (a caller must
+ * meet one); each alternative is a list of methods a caller must use together,
+ * each with the scopes (named permissions) it must carry. An empty list of
+ * alternatives, or none at all, means anyone may call it: one alternative
+ * that needs nothing.
+ */
+function signInAlternatives(spec, op, methods, where) {
+  const list = op.security ?? spec.security ?? [];
+  if (!Array.isArray(list)) throw new UnsupportedSpecError(`${where}: security must be a list`);
+  if (list.length === 0) return [[]];
+  return list.map((alternative) => {
+    if (!isObject(alternative)) {
+      throw new UnsupportedSpecError(`${where}: each security entry must be an object`);
+    }
+    return Object.entries(alternative).map(([name, scopes]) => {
+      if (!methods.has(name)) {
+        throw new UnsupportedSpecError(
+          `${where}: the sign-in method ${name} is not defined in components.securitySchemes`,
+        );
+      }
+      if (!Array.isArray(scopes)) {
+        throw new UnsupportedSpecError(`${where}: the scopes of ${name} must be a list`);
+      }
+      return { name, method: methods.get(name), scopes: new Set(scopes) };
+    });
+  });
+}
+
+/** True when a caller who meets `held` also meets `needed`. */
+function meets(held, needed) {
+  return needed.every((need) =>
+    held.some(
+      (have) =>
+        have.method === need.method && [...need.scopes].every((scope) => have.scopes.has(scope)),
+    ),
+  );
+}
+
+function describeAlternative(alternative) {
+  if (alternative.length === 0) return "no sign-in";
+  return alternative
+    .map(({ name, scopes }) =>
+      scopes.size === 0 ? name : `${name} with the scope(s) ${[...scopes].sort().join(", ")}`,
+    )
+    .join(" together with ");
+}
+
+function describeSignIn(alternatives) {
+  return alternatives.map(describeAlternative).join(" or ");
+}
+
+/**
+ * Sign-in (the operation's security). Stricter is breaking: a caller who
+ * signed in the way v1 allowed is refused. Looser goes to `note` only: see
+ * the file comment.
+ */
+function compareSignIn(before, after, context, where, say, note) {
+  const old = signInAlternatives(context.baseline, before, context.baselineMethods, where);
+  const now = signInAlternatives(context.current, after, context.currentMethods, where);
+  for (const held of old) {
+    if (!now.some((needed) => meets(held, needed))) {
+      say(
+        `the sign-in it needs is stricter: a caller using ${describeAlternative(held)} is now ` +
+          `refused (it now needs ${describeSignIn(now)})`,
+      );
+    }
+  }
+  for (const held of now) {
+    if (!old.some((needed) => meets(held, needed))) {
+      note(
+        `the sign-in it needs is looser: a caller using ${describeAlternative(held)} is now ` +
+          `accepted (v1 needed ${describeSignIn(old)}). This does not break partners, but ` +
+          "check that opening it up was meant",
+      );
+    }
+  }
+}
+
+function compareOperation(method, path, before, after, context) {
   const where = `${method.toUpperCase()} ${path}`;
-  const say = (message) => report({ where, message });
+  const say = (message) => context.report({ where, message });
+  compareSignIn(before, after, context, where, say, (message) => context.note({ where, message }));
 
   const oldParams = parametersByKey(before.parameters);
   const newParams = parametersByKey(after.parameters);
@@ -358,14 +581,18 @@ function compareOperation(method, path, before, after, report) {
   // with the same content types and every field it promised.
   for (const [status, response] of Object.entries(before.responses ?? {})) {
     const match = after.responses?.[status];
-    const label = status === "default" ? "the default (error) response" : `status ${status}`;
+    // "status 201" or "default (error) response" before a field's message;
+    // "the status 201 response" or "the default (error) response" on its own.
+    const label = status === "default" ? "default (error) response" : `status ${status}`;
+    const whole =
+      status === "default" ? "the default (error) response" : `the status ${status} response`;
     if (!match) {
-      say(`response ${label} was removed`);
+      say(`${whole} was removed`);
       continue;
     }
     for (const [type, media] of Object.entries(response.content ?? {})) {
       const newMedia = match.content?.[type];
-      if (!newMedia) say(`response ${label} no longer returns ${type}`);
+      if (!newMedia) say(`${whole} no longer returns ${type}`);
       else if (media.schema && newMedia.schema) {
         compareResponseSchema(media.schema, newMedia.schema, "", where, (message) =>
           say(`${label}: ${message}`),
@@ -379,9 +606,10 @@ function compareOperation(method, path, before, after, report) {
  * Every breaking change from `baseline` to `current`, as
  * [{ where: "POST /public/v1/conversations", message: "..." }], in a stable
  * order. Empty means compatible. Throws UnsupportedSpecError for a spec the
- * check cannot read.
+ * check cannot read. Changes worth a reviewer's look that break nothing (a
+ * looser sign-in) are pushed to `notes`, in the same shape, when it is given.
  */
-export function compareSpecs(baseline, current) {
+export function compareSpecs(baseline, current, notes = []) {
   for (const [label, spec] of [
     ["baseline", baseline],
     ["current spec", current],
@@ -394,9 +622,18 @@ export function compareSpecs(baseline, current) {
         `the ${label} uses $ref, which this check does not follow; extend it first`,
       );
     }
+    checkSpecKeys(spec, label);
   }
   const problems = [];
   const report = (problem) => problems.push(problem);
+  const context = {
+    baseline,
+    current,
+    baselineMethods: signInMethods(baseline, "baseline"),
+    currentMethods: signInMethods(current, "current spec"),
+    report,
+    note: (item) => notes.push(item),
+  };
   const currentRoutes = new Map(
     Object.entries(current.paths).map(([path, item]) => [routeKey(path), item]),
   );
@@ -409,7 +646,7 @@ export function compareSpecs(baseline, current) {
       } else if (!match[method]) {
         report({ where: `${method.toUpperCase()} ${path}`, message: "the method was removed" });
       } else {
-        compareOperation(method, path, item[method], match[method], report);
+        compareOperation(method, path, item[method], match[method], context);
       }
     }
   }
@@ -459,14 +696,16 @@ function main(argv) {
   const current = readSpec(currentPath, "current spec");
 
   let problems;
+  const notes = [];
   try {
-    problems = compareSpecs(baseline, current);
+    problems = compareSpecs(baseline, current, notes);
   } catch (error) {
     if (!(error instanceof UnsupportedSpecError)) throw error;
     console.error(`check-api-compat: cannot check: ${error.message}`);
     process.exit(2);
   }
 
+  for (const { where, message } of notes) console.log(`Note: ${where}: ${message}.`);
   if (problems.length === 0) {
     console.log(
       `API compatibility check passed: ${show(currentPath)} keeps every promise of ` +

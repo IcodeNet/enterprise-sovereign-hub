@@ -320,7 +320,8 @@ with the frozen v1 specification,
 [`docs/api-baselines/public-api.v1.openapi.json`](api-baselines/public-api.v1.openapi.json),
 and fails on a change that could break a partner's working code: a removed
 path or method, a removed or renamed response field, a new required request
-field or parameter, a narrowed type or allowed value, or a removed status code.
+field or parameter, a narrowed type or allowed value, a removed status code,
+or a stricter sign-in (a looser one passes with a note for the reviewer).
 Additions pass. When it fails, make the change additive or ask the owner for
 `/public/v2`; the baseline is replaced only for a deliberate new major version,
 an owner decision ([`docs/api-baselines/README.md`](api-baselines/README.md)).
