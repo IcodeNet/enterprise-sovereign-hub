@@ -316,10 +316,12 @@ version running for a stated period (a contract term, owner to set).
 > proposes that an addition raises the middle (MINOR) part of the
 > specification's own version number, `info.version` (today `1.0.0`), while the
 > path stays `/public/v1`. Until the owner approves that proposal, the rule above
-> stands: an addition changes no version number. The version number and the
-> support period for an old version are owner decisions
+> stands: an addition changes no version number. The version rule, a new major
+> version (`/public/v2`) and the support period for an old version are owner
+> decisions
 > ([doc 22](industrialisation/22-e12-packaging-inventory.md#4-next-small-prs),
-> items 13 and 15).
+> item 6 for the version rule, item 15 for a new major version and its
+> support period).
 
 The specification is generated from the code's own schemas, and a test fails
 if a route is missing from it.
