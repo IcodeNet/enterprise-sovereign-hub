@@ -39,6 +39,7 @@
     "format:check": "oxfmt --check ."
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "^1.55.0",
     "@secretlint/secretlint-rule-preset-recommend": "13.1.0",
     "autocannon": "8.0.0",

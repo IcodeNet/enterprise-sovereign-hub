@@ -899,7 +899,7 @@ test("the turn rail and the observability cards stay in sync, both ways", async 
   await expect(coverageCard).toHaveAttribute("data-selected", "false");
 
   // Observability -> rail and chat: pick the second turn's card.
-  await coverageCard.getByRole("button", { name: /Show this turn/ }).click();
+  await coverageCard.getByRole("button", { name: /^Show in chat: / }).click();
   await expect(ticks.nth(1)).toHaveAttribute("aria-current", "true");
   await expect(coverageCard).toHaveAttribute("data-selected", "true");
   // The customer's own message: the balance answer's pill now shows the same question.

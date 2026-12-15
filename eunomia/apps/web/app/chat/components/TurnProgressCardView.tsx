@@ -39,7 +39,8 @@ export function TurnProgressCardView({
           type="button"
           className={styles.progressCardSelect}
           onClick={() => card.messageId && onSelect(card.messageId)}
-          aria-label={`Show this turn in the chat: ${card.queryPreview}`}
+          // The name starts with the words on the button, so a person using voice control can say them (WCAG 2.5.3).
+          aria-label={`Show in chat: ${card.queryPreview}`}
         >
           Show in chat
         </button>
