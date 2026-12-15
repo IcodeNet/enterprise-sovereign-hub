@@ -15,6 +15,7 @@
     "dist/**",
     ".next/**",
     "**/.next-playwright-qa/**",
+    "**/.next-playwright-qa-dev-tools-off/**",
     "**/next-env.d.ts",
     "playwright-report/**",
     "test-results/**",

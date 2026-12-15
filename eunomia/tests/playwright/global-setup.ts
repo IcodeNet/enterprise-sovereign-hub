@@ -82,11 +82,24 @@ function urlSegment(segment: string): string {
   return segment.replace(ESCAPED_UNDERSCORE, "_");
 }
 
-export default async function globalSetup(config: FullConfig): Promise<void> {
-  const baseURL = config.projects[0]?.use.baseURL;
-  if (!baseURL) {
-    throw new Error("Playwright global setup needs use.baseURL to warm the web app's routes.");
+/**
+ * Every web app the tests open: each project's base address, once. Two
+ * projects run against two web apps (developer tools on and off, see
+ * e2e-servers.ts), and both are cold `next dev` servers, so both are warmed;
+ * warming only the first left the second compiling routes inside a test.
+ */
+export function baseURLsToWarm(config: Pick<FullConfig, "projects">): string[] {
+  const urls = config.projects.map((project) => project.use.baseURL);
+  if (urls.length === 0 || urls.some((url) => !url)) {
+    throw new Error(
+      "Playwright global setup needs use.baseURL on every project to warm the web app's routes.",
+    );
   }
+  return [...new Set(urls as string[])];
+}
+
+export default async function globalSetup(config: FullConfig): Promise<void> {
+  const baseURLs = baseURLsToWarm(config);
 
   if (!config.configFile) {
     throw new Error("Playwright global setup needs the config file's folder to find the routes.");
@@ -95,12 +108,16 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 
   // One at a time: next dev compiles one thing at a time anyway, and asking
   // for all of them at once only makes each request wait longer.
-  for (const path of apiRoutePaths(routesDir)) {
-    const response = await warm(path, baseURL);
-    if (!response.ok) {
-      // A route that fails to compile here would fail its tests later with a
-      // less clear message, so stop now and name it.
-      throw new Error(`Warming ${path} failed: OPTIONS answered ${response.status}.`);
+  for (const baseURL of baseURLs) {
+    for (const path of apiRoutePaths(routesDir)) {
+      const response = await warm(path, baseURL);
+      if (!response.ok) {
+        // A route that fails to compile here would fail its tests later with a
+        // less clear message, so stop now and name it.
+        throw new Error(
+          `Warming ${path} at ${baseURL} failed: OPTIONS answered ${response.status}.`,
+        );
+      }
     }
   }
 }
