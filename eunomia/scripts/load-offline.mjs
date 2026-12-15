@@ -113,6 +113,10 @@ export const USAGE = `Usage: node scripts/load-offline.mjs [options]
                          Node.js flags for the API process only, given to it as NODE_OPTIONS,
                          for example "--cpu-prof --cpu-prof-dir=/tmp/prof" to profile it
                          (default: none). The value may start with --.
+  --respect-retry-after  Act like a polite caller: after a 503, wait as long as its
+                         Retry-After asks (1 s if it says nothing) before sending
+                         again on that connection. Default: send again at once, as
+                         autocannon does. Uses the script's own client, not autocannon.
   --help                 Show this text
 
 Model keys (${MODEL_KEY_NAMES.join(", ")}) must be empty; the script refuses to run otherwise.`;
@@ -150,12 +154,17 @@ export function parseArgs(argv) {
     outDir: DEFAULT_OUT_DIR,
     pgBinDir: null,
     apiNodeOptions: null,
+    respectRetryAfter: false,
     help: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
     if (flag === "--help" || flag === "-h") {
       options.help = true;
+      continue;
+    }
+    if (flag === "--respect-retry-after") {
+      options.respectRetryAfter = true;
       continue;
     }
     if (!VALUE_FLAGS.includes(flag)) {
@@ -202,10 +211,24 @@ export function parseArgs(argv) {
   return options;
 }
 
+/** p50, p95 and the slowest of one kind of reply, in ms. */
+function shortLatency(values) {
+  const ordered = [...values].sort((a, b) => a - b);
+  return {
+    p50: roundTo(percentile(ordered, 50), 1),
+    p95: roundTo(percentile(ordered, 95), 1),
+    max: roundTo(ordered.at(-1) ?? null, 1),
+  };
+}
+
 /**
  * Sums one level up.
  *
  * - `latenciesMs`: the time of every reply received (any status), in ms.
+ * - `servedLatenciesMs`: the same for 2xx replies only, and
+ *   `refusedLatenciesMs` for 503 replies only (E11 doc 19 item 8: a fast
+ *   503 mixed in with slow turns would hide how slow the turns are). Both
+ *   optional.
  * - `statusCounts`: replies per HTTP status code.
  * - `connectionErrors`: requests that got no reply at all (refused, reset,
  *   timed out), as autocannon counts them in `errors`.
@@ -217,6 +240,8 @@ export function parseArgs(argv) {
 export function summariseLevel({
   connections,
   latenciesMs,
+  servedLatenciesMs = [],
+  refusedLatenciesMs = [],
   statusCounts,
   connectionErrors,
   timeouts = 0,
@@ -244,6 +269,8 @@ export function summariseLevel({
     errorRate: requests === 0 ? null : roundTo((non2xx + connectionErrors) / requests, 4),
     turnsPerSecond: elapsedSeconds > 0 ? roundTo(served / elapsedSeconds, 1) : null,
     latencyMs: { ...latency, max: roundTo(sorted.at(-1) ?? null, 1) },
+    servedLatencyMs: shortLatency(servedLatenciesMs),
+    refused503: { count: statusCounts[503] ?? 0, latencyMs: shortLatency(refusedLatenciesMs) },
     statusCounts,
   };
 }
@@ -256,8 +283,8 @@ function cell(value, suffix = "") {
 export function renderMarkdown(report) {
   const { conditions, levels } = report;
   const lines = [
-    "| Connections | Turns a second | p50 | p95 | p99 | Slowest | Requests | Error rate | API memory after |",
-    "|-------------|----------------|-----|-----|-----|---------|----------|------------|------------------|",
+    "| Connections | Turns a second | p50 | p95 | p99 | Slowest | Requests | Error rate | API memory after | Served p95 | 503 replies (p95) |",
+    "|-------------|----------------|-----|-----|-----|---------|----------|------------|------------------|------------|-------------------|",
   ];
   for (const level of levels) {
     const errorRate = level.errorRate === null ? "n/a" : `${roundTo(level.errorRate * 100, 2)}%`;
@@ -265,7 +292,9 @@ export function renderMarkdown(report) {
       `| ${level.connections} | ${cell(level.turnsPerSecond)} | ${cell(level.latencyMs.p50, " ms")} | ` +
         `${cell(level.latencyMs.p95, " ms")} | ${cell(level.latencyMs.p99, " ms")} | ` +
         `${cell(level.latencyMs.max, " ms")} | ${level.requests} | ${errorRate} | ` +
-        `${level.apiMemoryMb === null || level.apiMemoryMb === undefined ? "n/a" : `${level.apiMemoryMb} MB`} |`,
+        `${level.apiMemoryMb === null || level.apiMemoryMb === undefined ? "n/a" : `${level.apiMemoryMb} MB`} | ` +
+        `${cell(level.servedLatencyMs?.p95, " ms")} | ` +
+        `${level.refused503?.count ?? 0} (${cell(level.refused503?.latencyMs.p95, " ms")}) |`,
     );
   }
   lines.push(
@@ -274,9 +303,122 @@ export function renderMarkdown(report) {
       `${conditions.cpuCount} CPUs (${conditions.cpuModel}), ${conditions.totalMemoryGb} GB memory, ` +
       `${conditions.platform}, Node.js ${conditions.nodeVersion}, ${conditions.postgres}; ` +
       `${conditions.durationSeconds} s per level after ${conditions.warmupSeconds} s warm-up; ` +
-      `model keys empty (offline turns only); load tool on the same machine as the API and database.`,
+      `model keys empty (offline turns only); load tool on the same machine as the API and database` +
+      `${conditions.client ? `; client: ${conditions.client}` : ""}.`,
+    "",
+    REPLY_TIME_NOTE,
   );
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * What every reply time in the results measures, written under each table:
+ * a polite client's waits after a 503 are not reply time.
+ */
+export const REPLY_TIME_NOTE =
+  "Reply times run from sending each request to its full answer; the waits a polite client " +
+  "(--respect-retry-after) makes after a 503 are left out, as is any time between requests.";
+
+/** Longest wait a polite client honours, so a bad header cannot stall a level. */
+export const MAX_POLITE_WAIT_MS = 10_000;
+
+/**
+ * How long a polite client waits before sending again on this connection:
+ * a 503 ("unavailable, try again", which the API answers with Retry-After)
+ * asks for its Retry-After in seconds, 1 s when it says nothing readable;
+ * any other reply, none (a 429 is the per-customer limit, which the load
+ * raises out of the way).
+ */
+export function politeWaitMs(statusCode, retryAfter) {
+  if (statusCode !== 503) return 0;
+  const seconds = /^\d+$/.test(String(retryAfter ?? "").trim()) ? Number(retryAfter) : 1;
+  return Math.min(seconds * 1_000, MAX_POLITE_WAIT_MS);
+}
+
+/**
+ * One level with polite callers (--respect-retry-after): `connections`
+ * workers, each with its own kept-alive connection, sending one turn at a
+ * time like autocannon, but waiting out a 503's Retry-After before the next.
+ * Returns what `summariseLevel` returns.
+ */
+export async function runPoliteLevel(api, connections, durationSeconds) {
+  const { Agent, request } = await import("node:http");
+  const agent = new Agent({ keepAlive: true, maxSockets: connections });
+  const latenciesMs = [];
+  const servedLatenciesMs = [];
+  const refusedLatenciesMs = [];
+  const statusCounts = {};
+  let connectionErrors = 0;
+  let timeouts = 0;
+  const startedAt = performance.now();
+  const endAt = startedAt + durationSeconds * 1_000;
+  const url = new URL("/v1/chat", api.baseUrl);
+  const sendOne = (message) =>
+    new Promise((resolve) => {
+      const sentAt = performance.now();
+      const body = JSON.stringify({ message });
+      const call = request(
+        url,
+        {
+          method: "POST",
+          agent,
+          headers: {
+            "content-type": "application/json",
+            "content-length": Buffer.byteLength(body),
+            authorization: `Bearer ${api.token}`,
+          },
+          timeout: REQUEST_TIMEOUT_SECONDS * 1_000,
+        },
+        (response) => {
+          response.resume();
+          response.on("end", () =>
+            resolve({
+              status: response.statusCode,
+              retryAfter: response.headers["retry-after"],
+              ms: performance.now() - sentAt,
+            }),
+          );
+        },
+      );
+      call.on("timeout", () => {
+        timeouts += 1;
+        call.destroy(new Error("timeout"));
+      });
+      call.on("error", () => resolve(null));
+      call.end(body);
+    });
+  const worker = async (offset) => {
+    let index = offset;
+    while (performance.now() < endAt) {
+      const result = await sendOne(TURN_MESSAGES[index % TURN_MESSAGES.length]);
+      index += 1;
+      if (result === null) {
+        connectionErrors += 1;
+        continue;
+      }
+      latenciesMs.push(result.ms);
+      statusCounts[result.status] = (statusCounts[result.status] ?? 0) + 1;
+      if (result.status >= 200 && result.status < 300) servedLatenciesMs.push(result.ms);
+      if (result.status === 503) refusedLatenciesMs.push(result.ms);
+      const waitMs = Math.min(
+        politeWaitMs(result.status, result.retryAfter),
+        endAt - performance.now(),
+      );
+      if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  };
+  await Promise.all(Array.from({ length: connections }, (_, offset) => worker(offset)));
+  agent.destroy();
+  return summariseLevel({
+    connections,
+    latenciesMs,
+    servedLatenciesMs,
+    refusedLatenciesMs,
+    statusCounts,
+    connectionErrors,
+    timeouts,
+    elapsedSeconds: (performance.now() - startedAt) / 1_000,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -289,6 +431,8 @@ let currentLoad = null;
 
 async function runLevel(autocannon, api, connections, durationSeconds) {
   const latenciesMs = [];
+  const servedLatenciesMs = [];
+  const refusedLatenciesMs = [];
   const statusCounts = {};
   const instance = autocannon({
     url: api.baseUrl,
@@ -305,6 +449,8 @@ async function runLevel(autocannon, api, connections, durationSeconds) {
   currentLoad = instance;
   instance.on("response", (_client, statusCode, _bytes, responseTime) => {
     latenciesMs.push(responseTime);
+    if (statusCode >= 200 && statusCode < 300) servedLatenciesMs.push(responseTime);
+    if (statusCode === 503) refusedLatenciesMs.push(responseTime);
     statusCounts[statusCode] = (statusCounts[statusCode] ?? 0) + 1;
   });
   const result = await instance;
@@ -312,6 +458,8 @@ async function runLevel(autocannon, api, connections, durationSeconds) {
   return summariseLevel({
     connections,
     latenciesMs,
+    servedLatenciesMs,
+    refusedLatenciesMs,
     statusCounts,
     connectionErrors: result.errors,
     timeouts: result.timeouts,
@@ -358,16 +506,20 @@ async function main() {
       }
     : await startThrowawayDatabase(options.pgBinDir, cleanups);
   const api = await startApi(database.url, options.apiNodeOptions, cleanups);
+  const loadLevel = (connections, seconds) =>
+    options.respectRetryAfter
+      ? runPoliteLevel(api, connections, seconds)
+      : runLevel(autocannon, api, connections, seconds);
 
   if (options.warmupSeconds > 0) {
     console.log(`Warm-up: ${options.warmupSeconds} s at 1 connection (not recorded)`);
-    await runLevel(autocannon, api, 1, options.warmupSeconds);
+    await loadLevel(1, options.warmupSeconds);
   }
   const levels = [];
   for (const connections of options.connections) {
     if (stopping) return;
     console.log(`Load: ${connections} connection(s) for ${options.durationSeconds} s`);
-    const level = await runLevel(autocannon, api, connections, options.durationSeconds);
+    const level = await loadLevel(connections, options.durationSeconds);
     level.apiMemoryMb = residentMemoryMb(api.pid);
     levels.push(level);
   }
@@ -384,6 +536,10 @@ async function main() {
       postgres: database.description,
       durationSeconds: options.durationSeconds,
       apiNodeOptions: options.apiNodeOptions,
+      replyTime: REPLY_TIME_NOTE,
+      client: options.respectRetryAfter
+        ? "polite: waits out a 503's Retry-After (--respect-retry-after)"
+        : "autocannon: sends again at once, whatever the reply",
       warmupSeconds: options.warmupSeconds,
       requestTimeoutSeconds: REQUEST_TIMEOUT_SECONDS,
       rateLimitPerMinute: LOAD_RATE_LIMIT_PER_MINUTE,
