@@ -164,6 +164,7 @@ and a `turn_failed` live event. The web UI renders a retry button when
 | `auth_unavailable` | Identity service down or timed out | 503 | yes | "We can't confirm it's you right now. Please try again shortly." |
 | `auth_invalid` | Bad or expired token | 401 | no | Sign-in prompt |
 | `maintenance` | Maintenance switch on | 503 + `Retry-After` | later | "Eunomia is down for planned maintenance until {time}." |
+| `overloaded` | More turns already running in the process than its in-flight limit (`EUNOMIA_MAX_TURNS_IN_FLIGHT`, E11 doc 19 item 8) | 503 + `Retry-After` | after wait | "We're busier than usual. Please try again in a moment." |
 | `audit_unavailable` | Audit write failed | 503 | yes | "Something went wrong on our side. Nothing has changed. Please try again." |
 | `tool_unavailable` | Tool API down, timeout, network | 200, degraded | yes | "I can't reach your account details right now. Nothing has changed. Please try again in a few minutes." |
 | `tool_invalid_output` | Tool output failed its schema | 200, degraded | no | Same as above; alert |

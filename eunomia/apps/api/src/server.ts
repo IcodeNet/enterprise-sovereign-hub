@@ -126,6 +126,7 @@ import {
   type RateLimitConfig,
 } from "./shared/rate-limit.js";
 import { maintenanceResponse, readMaintenance } from "./shared/maintenance.js";
+import { maxTurnsInFlightFromEnv, TurnSlots } from "./shared/turn-slots.js";
 import { closeConnectionsWhileStopping, stopGracefullyOnSignals } from "./shared/graceful-stop.js";
 import { watchPoolErrors } from "./shared/pg-pool-errors.js";
 import { readiness } from "./shared/readiness.js";
@@ -188,6 +189,8 @@ export interface BuildAppOptions {
   rateLimit?: RateLimitConfig;
   /** Maintenance switch file; default EUNOMIA_MAINTENANCE_FILE or ./data/maintenance.json. */
   maintenanceFile?: string;
+  /** Turns running at once before new ones get 503; default EUNOMIA_MAX_TURNS_IN_FLIGHT or 100. */
+  maxTurnsInFlight?: number;
   /** What runs after a reviewer approves, per action type; defaults to the production set. */
   approvalExecutors?: ApprovalExecutors;
   approvalStorePath?: string;
@@ -235,6 +238,7 @@ interface ChatRouteDeps {
   turnDepsOverride?: Partial<ChatTurnDeps>;
   turnDeadlineMs?: number;
   rateLimiter: CustomerRateLimiter;
+  turnSlots: TurnSlots;
   turnTelemetry: TurnTelemetry;
   spendGuard: SpendGuard;
   alertGuard: AlertGuard;
@@ -412,6 +416,7 @@ function registerRoutes(
       turnDepsOverride: chatDeps.turnDepsOverride,
       turnDeadlineMs: chatDeps.turnDeadlineMs,
       rateLimiter: chatDeps.rateLimiter,
+      turnSlots: chatDeps.turnSlots,
       turnTelemetry: chatDeps.turnTelemetry,
       spendGuard: chatDeps.spendGuard,
       alertGuard: chatDeps.alertGuard,
@@ -777,6 +782,12 @@ export function buildApp(options: BuildAppOptions = {}) {
 
   // One limiter for both channels: a customer's limit counts turns however they arrive.
   const rateLimiter = new CustomerRateLimiter(options.rateLimit ?? rateLimitFromEnv());
+  /**
+   * One in-flight count for web chat, inbound and the public API (E11 doc 19
+   * item 8): they share this process's one thread and its write queues, so
+   * the limit is on the process, not on a door (shared/turn-slots.ts).
+   */
+  const turnSlots = new TurnSlots(options.maxTurnsInFlight ?? maxTurnsInFlightFromEnv());
   const executors = options.approvalExecutors ?? defaultApprovalExecutors();
   // Refuse to start if an action the policy can send to a reviewer could never run.
   assertExecutorsCover(executors);
@@ -924,6 +935,7 @@ export function buildApp(options: BuildAppOptions = {}) {
     turnDepsOverride: options.chatTurnDeps,
     turnDeadlineMs,
     rateLimiter,
+    turnSlots,
     turnTelemetry,
     spendGuard,
     alertGuard,
@@ -944,6 +956,7 @@ export function buildApp(options: BuildAppOptions = {}) {
     turnDepsOverride: options.chatTurnDeps,
     turnDeadlineMs,
     rateLimiter,
+    turnSlots,
     turnTelemetry,
     spendGuard,
     alertGuard,

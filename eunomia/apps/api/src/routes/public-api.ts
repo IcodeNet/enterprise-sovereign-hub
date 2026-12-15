@@ -27,6 +27,12 @@ import type { PolicyAuditRecord } from "../policy-audit/contracts.js";
 import type { PolicyAuditService } from "../policy-audit/service.js";
 import { BreakerRegistry } from "../shared/circuit-breaker.js";
 import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
+import {
+  overloadedResponse,
+  refuseWhenFull,
+  withTurnSlot,
+  type TurnSlots,
+} from "../shared/turn-slots.js";
 import { unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
 import { turnContext } from "../trace/run-context.js";
 import type { TraceService } from "../trace/service.js";
@@ -82,6 +88,8 @@ export interface PublicApiDeps {
   handoff?: HandoffChannel;
   goals?: GoalReader;
   alertGuard?: AlertGuard;
+  /** The process's in-flight turn limit, shared with web chat and inbound; none in most route tests. */
+  turnSlots?: TurnSlots;
   /**
    * The platform's writes (giving notice): a turn that asks for one returns
    * its card, and the platform relays its customer's press. Missing: no
@@ -172,6 +180,19 @@ const partnerWrites = (writes: WriteService, partnerId: string): ChatTurnDeps["w
   bound: (write) => writes.bound(write),
   offer: (input) => writes.offer({ ...input, partnerId }),
 });
+
+/**
+ * Back-pressure (shared/turn-slots.ts): with the process full, a message is
+ * refused at once with 503 and Retry-After, by the early check before its
+ * body is read or its key checked, and again when the handler takes its
+ * slot; in both cases before its conversation is read or its receipt
+ * taken, so the retry that Retry-After invites is answered as a new
+ * message, never refused as "being answered".
+ */
+function refuseOverloaded(reply: FastifyReply) {
+  const refused = overloadedResponse(randomUUID());
+  return reply.status(503).headers(refused.headers).send(publicErrorFromCatalogue(refused.body));
+}
 
 export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDeps): void {
   const outputGuardCheck = composeOutputGuard(deps.outputGuardCheck);
@@ -407,55 +428,66 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
       return found ? writeView(found) : noWrite(reply);
     });
 
-    api.post("/conversations/:id/messages", runtime, async (request, reply) => {
-      const parsed = AddMessage.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
-      const conversation = await ownConversation(request);
-      if (!conversation) return notFound(reply);
-      const messageId = parsed.data.id;
-      const now = Date.now();
-      // The receipt comes before the status check, so a retry of the very message that
-      // handed the conversation over still gets its own reply.
-      const receipt = await stores.beginReceipt({
-        conversationId: conversation.id,
-        messageId,
-        customerId: conversation.customerId,
-        bodyHash: createHash("sha256").update(parsed.data.body).digest("hex"),
-        at: new Date(now).toISOString(),
-        staleBefore: new Date(now - RECEIPT_TAKEOVER_MS).toISOString(),
-      });
-      if (receipt.kind === "done") {
-        return reply.header("idempotent-replayed", "true").send(receipt.response);
-      }
-      if (receipt.kind === "conflict") {
-        return sendPublicError(reply, 409, "already_exists", "That message id has another body.");
-      }
-      if (receipt.kind === "in_progress") {
-        reply.header("retry-after", "1");
-        return sendPublicError(reply, 409, "already_exists", "That message is being answered.", {
-          retryable: true,
-        });
-      }
-      const abandon = () => stores.abandonReceipt(conversation.id, messageId);
-      if (conversation.status !== "open") {
-        await abandon();
-        return sendPublicError(
-          reply,
-          409,
-          "failed_precondition",
-          conversation.status === "finished"
-            ? "The conversation has finished."
-            : "The conversation is with a person; use your own channel for this message.",
-        );
-      }
-      try {
-        return await answer(request, reply, conversation, parsed.data.body, messageId, abandon);
-      } catch (error) {
-        await abandon().catch(() => undefined);
-        throw error;
-      }
-    });
+    api.post(
+      "/conversations/:id/messages",
+      { ...runtime, onRequest: refuseWhenFull(deps.turnSlots, refuseOverloaded) },
+      (request, reply) =>
+        withTurnSlot(
+          deps.turnSlots,
+          () => refuseOverloaded(reply),
+          () => addMessage(request, reply),
+        ),
+    );
   };
+
+  async function addMessage(request: FastifyRequest, reply: FastifyReply) {
+    const parsed = AddMessage.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    const conversation = await ownConversation(request);
+    if (!conversation) return notFound(reply);
+    const messageId = parsed.data.id;
+    const now = Date.now();
+    // The receipt comes before the status check, so a retry of the very message that
+    // handed the conversation over still gets its own reply.
+    const receipt = await stores.beginReceipt({
+      conversationId: conversation.id,
+      messageId,
+      customerId: conversation.customerId,
+      bodyHash: createHash("sha256").update(parsed.data.body).digest("hex"),
+      at: new Date(now).toISOString(),
+      staleBefore: new Date(now - RECEIPT_TAKEOVER_MS).toISOString(),
+    });
+    if (receipt.kind === "done") {
+      return reply.header("idempotent-replayed", "true").send(receipt.response);
+    }
+    if (receipt.kind === "conflict") {
+      return sendPublicError(reply, 409, "already_exists", "That message id has another body.");
+    }
+    if (receipt.kind === "in_progress") {
+      reply.header("retry-after", "1");
+      return sendPublicError(reply, 409, "already_exists", "That message is being answered.", {
+        retryable: true,
+      });
+    }
+    const abandon = () => stores.abandonReceipt(conversation.id, messageId);
+    if (conversation.status !== "open") {
+      await abandon();
+      return sendPublicError(
+        reply,
+        409,
+        "failed_precondition",
+        conversation.status === "finished"
+          ? "The conversation has finished."
+          : "The conversation is with a person; use your own channel for this message.",
+      );
+    }
+    try {
+      return await answer(request, reply, conversation, parsed.data.body, messageId, abandon);
+    } catch (error) {
+      await abandon().catch(() => undefined);
+      throw error;
+    }
+  }
 
   async function answer(
     request: FastifyRequest,

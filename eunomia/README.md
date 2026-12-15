@@ -202,6 +202,30 @@ Ctrl+C. CI runs only its unit tests (`scripts/load-offline.test.mjs`), not the
 load: shared runners make the numbers too noisy. On Linux as root it runs
 PostgreSQL's commands as the `postgres` user, because PostgreSQL refuses root.
 See `docs/industrialisation/19-e11-resilience-inventory.md`, section 4, item 2.
+Each level also reports the time of 2xx replies alone ("Served p95") and the
+number and time of 503 replies, so quick refusals cannot hide slow turns.
+
+### Turns in flight (back-pressure)
+
+**Back-pressure** means a busy service says "not now" at once instead of
+accepting more work than it can finish in good time. Each API process runs
+at most `EUNOMIA_MAX_TURNS_IN_FLIGHT` customer turns at once (default **100**;
+a whole number of at least 1, anything else keeps the default). Web chat
+(`POST /v1/chat`), the inbound channels (`POST /v1/inbound/:channel`) and the
+public API's messages (`POST /public/v1/conversations/:id/messages`) share
+that one count, because they share the process's one JavaScript thread and
+its trace and audit write queues. A turn that would be one too many gets
+**503** with `Retry-After: 1` (seconds) and the catalogue class `overloaded`
+("We're busier than usual. Please try again in a moment."), before anything is
+read or recorded, so sending the same message again (same inbound message id,
+same public API message id, same `Idempotency-Key`) is answered as new.
+
+Why 100: the draft SLOs ([doc 20](docs/industrialisation/20-e11-slo-draft.md))
+ask a copy for at least 200 offline turns a second with a p95 of at most
+500 ms, and 200 a second × 0.5 s = 100 turns in flight (Little's law: turns
+waiting = turns a second × time each waits). Callers must wait as
+`Retry-After` asks: a caller that sends again at once turns the refusals
+themselves into the load (measured in doc 19, section 4, item 8).
 
 ### Database fault test
 

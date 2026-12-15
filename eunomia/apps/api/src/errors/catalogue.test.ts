@@ -12,7 +12,7 @@ import {
 
 test("every error class from the design review has exactly one entry", () => {
   assert.deepEqual(Object.keys(ERROR_CATALOGUE).sort(), [...ERROR_CLASSES].sort());
-  assert.equal(ERROR_CLASSES.length, 13);
+  assert.equal(ERROR_CLASSES.length, 14);
 });
 
 test("every class decides status, retry and wording; only model fallbacks stay silent", () => {
@@ -26,7 +26,12 @@ test("every class decides status, retry and wording; only model fallbacks stay s
 });
 
 test("control-plane failures never answer 200, and internal never leaks its cause", () => {
-  for (const errorClass of ["auth_unavailable", "audit_unavailable", "maintenance"] as const) {
+  for (const errorClass of [
+    "auth_unavailable",
+    "audit_unavailable",
+    "maintenance",
+    "overloaded",
+  ] as const) {
     assert.equal(ERROR_CATALOGUE[errorClass].httpStatus, 503, errorClass);
   }
   const body = errorReplyBody(new TurnError("internal", "db password wrong at line 42"), "trace-1");

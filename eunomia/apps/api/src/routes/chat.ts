@@ -53,6 +53,12 @@ import { noopTurnTelemetry, type TurnTelemetry } from "../trace/turn-telemetry.j
 import { principalIdForToken, unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
 import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
 import { turnRecordRef } from "../shared/turn-facts.js";
+import {
+  overloadedResponse,
+  refuseWhenFull,
+  withTurnSlot,
+  type TurnSlots,
+} from "../shared/turn-slots.js";
 
 const ChatRequest = z.object({
   message: z.string().min(1).max(2000),
@@ -102,6 +108,8 @@ const ChatRequest = z.object({
 });
 
 interface ChatRouteOptions {
+  /** The process's in-flight turn limit, shared with the other doors; none in most route tests. */
+  turnSlots?: TurnSlots;
   strictAuditOutcomes?: Set<PolicyAuditRecord["outcome"]>;
   outputGuardCheck?: (reply: string) => GuardrailResult;
   exposeGuardrailVerdict?: boolean;
@@ -231,6 +239,21 @@ function buildChatResponse(parts: ChatResponseParts, devTools: boolean) {
   return customerReply;
 }
 
+/**
+ * The answer when the process is full (back-pressure, shared/turn-slots.ts),
+ * from the route's early check or from the handler's own slot check, before
+ * the rate limiter counts the turn or anything is read or written.
+ */
+function refuseOverloaded(reply: FastifyReply) {
+  const traceId = randomUUID();
+  const refused = overloadedResponse(traceId);
+  return reply
+    .status(503)
+    .header("x-trace-id", traceId)
+    .headers(refused.headers)
+    .send(refused.body);
+}
+
 export function registerChatRoutes(
   app: FastifyInstance,
   approvalService: ApprovalService,
@@ -263,7 +286,14 @@ export function registerChatRoutes(
     ...options.turnDepsOverride,
   };
 
-  const handleChatTurn = async (request: FastifyRequest, reply: FastifyReply) => {
+  const handleChatTurn = (request: FastifyRequest, reply: FastifyReply) =>
+    withTurnSlot(
+      options.turnSlots,
+      () => refuseOverloaded(reply),
+      () => runChatTurn(request, reply),
+    );
+
+  const runChatTurn = async (request: FastifyRequest, reply: FastifyReply) => {
     const traceId = randomUUID();
     const turnStartedAt = Date.now();
     reply.header("x-trace-id", traceId);
@@ -611,6 +641,13 @@ export function registerChatRoutes(
   app.post(
     "/v1/chat",
     {
+      /**
+       * Back-pressure (shared/turn-slots.ts): with the process full, refused
+       * at once, before sign-in, the Idempotency-Key or the rate limiter;
+       * the handler takes the slot itself. A 503 is never kept for its
+       * Idempotency-Key, so the retry runs the turn.
+       */
+      onRequest: refuseWhenFull(options.turnSlots, refuseOverloaded),
       preHandler: [authenticateRequest, idempotency.preHandler],
       onSend: idempotency.onSend,
       onResponse: idempotency.onResponse,

@@ -202,10 +202,24 @@ export function parseArgs(argv) {
   return options;
 }
 
+/** p50, p95 and the slowest of one kind of reply, in ms. */
+function shortLatency(values) {
+  const ordered = [...values].sort((a, b) => a - b);
+  return {
+    p50: roundTo(percentile(ordered, 50), 1),
+    p95: roundTo(percentile(ordered, 95), 1),
+    max: roundTo(ordered.at(-1) ?? null, 1),
+  };
+}
+
 /**
  * Sums one level up.
  *
  * - `latenciesMs`: the time of every reply received (any status), in ms.
+ * - `servedLatenciesMs`: the same for 2xx replies only, and
+ *   `refusedLatenciesMs` for 503 replies only (E11 doc 19 item 8: under
+ *   overload, accepted turns must keep a bounded time and refused ones must
+ *   be refused fast, which the mixed figure hides). Both optional.
  * - `statusCounts`: replies per HTTP status code.
  * - `connectionErrors`: requests that got no reply at all (refused, reset,
  *   timed out), as autocannon counts them in `errors`.
@@ -217,6 +231,8 @@ export function parseArgs(argv) {
 export function summariseLevel({
   connections,
   latenciesMs,
+  servedLatenciesMs = [],
+  refusedLatenciesMs = [],
   statusCounts,
   connectionErrors,
   timeouts = 0,
@@ -244,6 +260,8 @@ export function summariseLevel({
     errorRate: requests === 0 ? null : roundTo((non2xx + connectionErrors) / requests, 4),
     turnsPerSecond: elapsedSeconds > 0 ? roundTo(served / elapsedSeconds, 1) : null,
     latencyMs: { ...latency, max: roundTo(sorted.at(-1) ?? null, 1) },
+    servedLatencyMs: shortLatency(servedLatenciesMs),
+    refused503: { count: statusCounts[503] ?? 0, latencyMs: shortLatency(refusedLatenciesMs) },
     statusCounts,
   };
 }
@@ -256,8 +274,8 @@ function cell(value, suffix = "") {
 export function renderMarkdown(report) {
   const { conditions, levels } = report;
   const lines = [
-    "| Connections | Turns a second | p50 | p95 | p99 | Slowest | Requests | Error rate | API memory after |",
-    "|-------------|----------------|-----|-----|-----|---------|----------|------------|------------------|",
+    "| Connections | Turns a second | p50 | p95 | p99 | Slowest | Requests | Error rate | API memory after | Served p95 | 503 replies (p95) |",
+    "|-------------|----------------|-----|-----|-----|---------|----------|------------|------------------|------------|-------------------|",
   ];
   for (const level of levels) {
     const errorRate = level.errorRate === null ? "n/a" : `${roundTo(level.errorRate * 100, 2)}%`;
@@ -265,7 +283,9 @@ export function renderMarkdown(report) {
       `| ${level.connections} | ${cell(level.turnsPerSecond)} | ${cell(level.latencyMs.p50, " ms")} | ` +
         `${cell(level.latencyMs.p95, " ms")} | ${cell(level.latencyMs.p99, " ms")} | ` +
         `${cell(level.latencyMs.max, " ms")} | ${level.requests} | ${errorRate} | ` +
-        `${level.apiMemoryMb === null || level.apiMemoryMb === undefined ? "n/a" : `${level.apiMemoryMb} MB`} |`,
+        `${level.apiMemoryMb === null || level.apiMemoryMb === undefined ? "n/a" : `${level.apiMemoryMb} MB`} | ` +
+        `${cell(level.servedLatencyMs?.p95, " ms")} | ` +
+        `${level.refused503?.count ?? 0} (${cell(level.refused503?.latencyMs.p95, " ms")}) |`,
     );
   }
   lines.push(
@@ -289,6 +309,8 @@ let currentLoad = null;
 
 async function runLevel(autocannon, api, connections, durationSeconds) {
   const latenciesMs = [];
+  const servedLatenciesMs = [];
+  const refusedLatenciesMs = [];
   const statusCounts = {};
   const instance = autocannon({
     url: api.baseUrl,
@@ -305,6 +327,8 @@ async function runLevel(autocannon, api, connections, durationSeconds) {
   currentLoad = instance;
   instance.on("response", (_client, statusCode, _bytes, responseTime) => {
     latenciesMs.push(responseTime);
+    if (statusCode >= 200 && statusCode < 300) servedLatenciesMs.push(responseTime);
+    if (statusCode === 503) refusedLatenciesMs.push(responseTime);
     statusCounts[statusCode] = (statusCounts[statusCode] ?? 0) + 1;
   });
   const result = await instance;
@@ -312,6 +336,8 @@ async function runLevel(autocannon, api, connections, durationSeconds) {
   return summariseLevel({
     connections,
     latenciesMs,
+    servedLatenciesMs,
+    refusedLatenciesMs,
     statusCounts,
     connectionErrors: result.errors,
     timeouts: result.timeouts,

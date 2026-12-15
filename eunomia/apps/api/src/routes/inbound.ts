@@ -3,7 +3,7 @@ import type { GoalReader } from "../domain/goals-feature.js";
 import { noAlerts, type AlertGuard } from "../alerts/alert-guard.js";
 import { memoryHandoffChannel, type HandoffChannel } from "../care/handoff.js";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import type { Intent } from "../agent/intent-classifier.js";
 import { evaluateIntentPolicy, type IntentPolicyDecision } from "../agent/action-policy.js";
@@ -25,6 +25,12 @@ import { noopTurnTelemetry, type TurnTelemetry } from "../trace/turn-telemetry.j
 import { unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
 import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
 import { turnRecordRef } from "../shared/turn-facts.js";
+import {
+  overloadedResponse,
+  refuseWhenFull,
+  withTurnSlot,
+  type TurnSlots,
+} from "../shared/turn-slots.js";
 
 const InboundBody = z.object({
   customerId: z.string().min(1).max(128),
@@ -72,6 +78,8 @@ export interface InboundRouteDeps {
   goals?: GoalReader;
   /** Langfuse alerts that pause live models; none in route tests. */
   alertGuard?: AlertGuard;
+  /** The process's in-flight turn limit, shared with the other doors; none in most route tests. */
+  turnSlots?: TurnSlots;
 }
 
 function allowedChannelIds(raw: string | undefined): Set<string> {
@@ -217,6 +225,18 @@ function rememberReplayKey(key: string, nowMs: number, maxAgeSeconds: number): b
   return true;
 }
 
+/**
+ * Back-pressure (shared/turn-slots.ts): with the process full, a message is
+ * refused at once with 503 and Retry-After, by the early check before its
+ * body is read and again when the handler takes its slot, in both cases
+ * before its message id is remembered, so the retry that Retry-After
+ * invites is accepted rather than refused as a duplicate.
+ */
+function refuseOverloaded(reply: FastifyReply) {
+  const refused = overloadedResponse(randomUUID());
+  return reply.status(503).headers(refused.headers).send(refused.body);
+}
+
 export function registerInboundRoutes(
   app: FastifyInstance,
   deps: InboundRouteDeps,
@@ -261,167 +281,181 @@ export function registerInboundRoutes(
       ),
   );
 
-  app.post("/v1/inbound/:channel", async (request, reply) => {
-    const params = InboundParams.safeParse(request.params);
-    const body = InboundBody.safeParse(request.body);
-    if (params.success === false || body.success === false) {
-      return reply.status(400).send({ error: "invalid request" });
-    }
+  app.post(
+    "/v1/inbound/:channel",
+    { onRequest: refuseWhenFull(deps.turnSlots, refuseOverloaded) },
+    async (request, reply) => {
+      const params = InboundParams.safeParse(request.params);
+      const body = InboundBody.safeParse(request.body);
+      if (params.success === false || body.success === false) {
+        return reply.status(400).send({ error: "invalid request" });
+      }
 
-    const secret = inboundSecret;
-    if (secret === null) {
-      request.log.error("Missing EUNOMIA_CHANNEL_SECRET for inbound channel auth");
-      return reply.status(503).send({ error: "inbound channel auth not configured" });
-    }
+      const secret = inboundSecret;
+      if (secret === null) {
+        request.log.error("Missing EUNOMIA_CHANNEL_SECRET for inbound channel auth");
+        return reply.status(503).send({ error: "inbound channel auth not configured" });
+      }
 
-    const bindings = inboundBindings;
-    if (bindings === null) {
-      request.log.error("Invalid EUNOMIA_INBOUND_CHANNEL_CUSTOMERS_JSON config");
-      return reply.status(503).send({ error: "inbound channel auth not configured" });
-    }
+      const bindings = inboundBindings;
+      if (bindings === null) {
+        request.log.error("Invalid EUNOMIA_INBOUND_CHANNEL_CUSTOMERS_JSON config");
+        return reply.status(503).send({ error: "inbound channel auth not configured" });
+      }
 
-    const channelId = String(request.headers["channel-id"] ?? "").trim();
-    const signature = String(request.headers["channel-signature"] ?? "").trim();
-    const timestampHeader = String(request.headers["channel-timestamp"] ?? "").trim();
-    if (channelId === "" || signature === "" || timestampHeader === "") {
-      return reply.status(401).send({ error: "missing channel auth headers" });
-    }
+      const channelId = String(request.headers["channel-id"] ?? "").trim();
+      const signature = String(request.headers["channel-signature"] ?? "").trim();
+      const timestampHeader = String(request.headers["channel-timestamp"] ?? "").trim();
+      if (channelId === "" || signature === "" || timestampHeader === "") {
+        return reply.status(401).send({ error: "missing channel auth headers" });
+      }
 
-    if (inboundAllowedChannelIds.has(channelId) === false) {
-      return reply.status(403).send({ error: "channel id not allowed" });
-    }
+      if (inboundAllowedChannelIds.has(channelId) === false) {
+        return reply.status(403).send({ error: "channel id not allowed" });
+      }
 
-    if (channelCanServeCustomer(bindings, channelId, body.data.customerId) === false) {
-      return reply.status(403).send({ error: "channel not allowed for customer" });
-    }
+      if (channelCanServeCustomer(bindings, channelId, body.data.customerId) === false) {
+        return reply.status(403).send({ error: "channel not allowed for customer" });
+      }
 
-    const timestampSeconds = parseTimestampSeconds(timestampHeader);
-    if (timestampSeconds === null) {
-      return reply.status(401).send({ error: "invalid timestamp" });
-    }
+      const timestampSeconds = parseTimestampSeconds(timestampHeader);
+      if (timestampSeconds === null) {
+        return reply.status(401).send({ error: "invalid timestamp" });
+      }
 
-    const maxAgeSeconds = inboundMaxSignatureAgeSeconds;
-    const nowMs = Date.now();
-    if (isFreshTimestamp(timestampSeconds, nowMs, maxAgeSeconds) === false) {
-      return reply.status(401).send({ error: "stale signature" });
-    }
+      const maxAgeSeconds = inboundMaxSignatureAgeSeconds;
+      const nowMs = Date.now();
+      if (isFreshTimestamp(timestampSeconds, nowMs, maxAgeSeconds) === false) {
+        return reply.status(401).send({ error: "stale signature" });
+      }
 
-    const expected = expectedSignature(
-      params.data.channel,
-      channelId,
-      body.data.customerId,
-      body.data.message,
-      secret,
-      body.data.externalMessageId,
-      timestampSeconds,
-    );
-    if (signaturesMatch(signature, expected) === false) {
-      return reply.status(401).send({ error: "invalid signature" });
-    }
+      const expected = expectedSignature(
+        params.data.channel,
+        channelId,
+        body.data.customerId,
+        body.data.message,
+        secret,
+        body.data.externalMessageId,
+        timestampSeconds,
+      );
+      if (signaturesMatch(signature, expected) === false) {
+        return reply.status(401).send({ error: "invalid signature" });
+      }
 
-    const replayKey = `${params.data.channel}:${channelId}:${body.data.customerId}:${body.data.externalMessageId}`;
-    if (rememberReplayKey(replayKey, nowMs, maxAgeSeconds) === false) {
-      return reply.status(409).send({ error: "duplicate external message" });
-    }
+      // Back-pressure: the handler takes its slot before the message id is remembered (see above).
+      return withTurnSlot(
+        deps.turnSlots,
+        () => refuseOverloaded(reply),
+        async () => {
+          const replayKey = `${params.data.channel}:${channelId}:${body.data.customerId}:${body.data.externalMessageId}`;
+          if (rememberReplayKey(replayKey, nowMs, maxAgeSeconds) === false) {
+            return reply.status(409).send({ error: "duplicate external message" });
+          }
 
-    const traceId = randomUUID();
-    const turnStartedAt = Date.now();
-    const customerId = body.data.customerId;
-    const auditUnavailable = () =>
-      reply
-        .status(503)
-        .header("retry-after", String(AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS))
-        .send({ error: "audit persistence unavailable", traceId });
+          const traceId = randomUUID();
+          const turnStartedAt = Date.now();
+          const customerId = body.data.customerId;
+          const auditUnavailable = () =>
+            reply
+              .status(503)
+              .header("retry-after", String(AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS))
+              .send({ error: "audit persistence unavailable", traceId });
 
-    // The same per-customer limit as web chat.
-    const decision = deps.rateLimiter?.take(customerId) ?? { allowed: true };
-    if (!decision.allowed) {
-      const limited = rateLimitedResponse(decision.retryAfterSeconds, traceId);
-      return reply.status(429).headers(limited.headers).send(limited.body);
-    }
-    // Inbound classifier model calls are counted under the channel, one allowance per channel.
-    const turn = {
-      traceId,
-      customerId,
-      startedAt: turnStartedAt,
-      principalId: `inbound:${params.data.channel}`,
-    };
-    const channel = params.data.channel;
-    // The goal is context, not a precondition: unreadable, the turn goes on without it.
-    const goal = deps.goals
-      ? await deps.goals.current(customerId).catch((error: unknown) => {
-          request.log.warn({ traceId, err: error }, "goal could not be read; turn runs without it");
-          return null;
-        })
-      : null;
-    const ctx = newTurnContext({
-      turn,
-      channel: {
-        receivedMessage: `[${channel}] inbound message accepted`,
-        approvalKeyPrefix: `inbound:${channel}`,
-        liveModels: "configured",
-      },
-      message: body.data.message,
-    });
-    ctx.goal = goal;
-    const { search: faqSearch } = await turnFaq(defaultFaqSource(), (error) =>
-      request.log.error({ err: error, alert: true }, "FAQ corpus unavailable; not used"),
-    );
-    if (faqSearch) ctx.faqSearch = faqSearch;
-    const stepDeps = turnDeps(request.log);
-    const turnTelemetry = deps.turnTelemetry ?? noopTurnTelemetry;
-    const traceStart = {
-      traceId,
-      // One inbound conversation per customer and channel until the channel sends its own thread id.
-      sessionId: `inbound:${channel}:${customerId}`,
-      customerId,
-      channel: "inbound" as const,
-      input: [{ role: "user" as const, content: body.data.message }],
-      goal: turnRecordRef(goal),
-    };
-    const turnReply = await turnTelemetry.inTurn(traceStart, async (root) => {
-      const { turnReply: endReply } = await runTurn({
-        ctx,
-        deps: stepDeps,
-        telemetry: turnTelemetry,
-        root,
-        log: request.log,
-        ...(deps.turnDeadlineMs === undefined ? {} : { deadlineMs: deps.turnDeadlineMs }),
-      });
-      return endReply;
-    });
-    const outcome = turnReply.outcome;
-    const persisted = await persistTurnOutcomeWithPolicy({
-      app,
-      requestArrivedAt: requestArrivedAt(reply),
-      traceService: deps.traceService,
-      policyAuditService: deps.policyAuditService,
-      strictAuditOutcomes: deps.strictAuditOutcomes,
-      turn,
-      outcome: outcome.outcome,
-      intent: outcome.intent,
-      model: outcome.model,
-      toolName: outcome.toolName,
-      policy: outcome.policy,
-      degradationReason: outcome.degradationReason,
-      classifierPrimaryAttempted: outcome.classifierUsage?.primaryAttempted ?? null,
-      classifierPrimaryAttempts: outcome.classifierUsage?.primaryAttempts ?? null,
-      classifierFallbackUsed: outcome.classifierUsage?.fallbackUsed ?? null,
-      errorClass: outcome.errorClass ?? null,
-      writeTrace: outcome.writeTrace,
-      consent: outcome.consent ?? null,
-      goal: turnRecordRef(goal),
-    });
-    if (persisted === false) {
-      forgetReplayKey(replayKey);
-      return auditUnavailable();
-    }
-    if (turnReply.kind === "error") {
-      return reply.status(turnReply.status).send(turnReply.body);
-    }
-    turnReply.onPersisted?.();
-    return reply.send(inboundResponse(turnReply, { traceId, channel, customerId }));
-  });
+          // The same per-customer limit as web chat.
+          const decision = deps.rateLimiter?.take(customerId) ?? { allowed: true };
+          if (!decision.allowed) {
+            const limited = rateLimitedResponse(decision.retryAfterSeconds, traceId);
+            return reply.status(429).headers(limited.headers).send(limited.body);
+          }
+          // Inbound classifier model calls are counted under the channel, one allowance per channel.
+          const turn = {
+            traceId,
+            customerId,
+            startedAt: turnStartedAt,
+            principalId: `inbound:${params.data.channel}`,
+          };
+          const channel = params.data.channel;
+          // The goal is context, not a precondition: unreadable, the turn goes on without it.
+          const goal = deps.goals
+            ? await deps.goals.current(customerId).catch((error: unknown) => {
+                request.log.warn(
+                  { traceId, err: error },
+                  "goal could not be read; turn runs without it",
+                );
+                return null;
+              })
+            : null;
+          const ctx = newTurnContext({
+            turn,
+            channel: {
+              receivedMessage: `[${channel}] inbound message accepted`,
+              approvalKeyPrefix: `inbound:${channel}`,
+              liveModels: "configured",
+            },
+            message: body.data.message,
+          });
+          ctx.goal = goal;
+          const { search: faqSearch } = await turnFaq(defaultFaqSource(), (error) =>
+            request.log.error({ err: error, alert: true }, "FAQ corpus unavailable; not used"),
+          );
+          if (faqSearch) ctx.faqSearch = faqSearch;
+          const stepDeps = turnDeps(request.log);
+          const turnTelemetry = deps.turnTelemetry ?? noopTurnTelemetry;
+          const traceStart = {
+            traceId,
+            // One inbound conversation per customer and channel until the channel sends its own thread id.
+            sessionId: `inbound:${channel}:${customerId}`,
+            customerId,
+            channel: "inbound" as const,
+            input: [{ role: "user" as const, content: body.data.message }],
+            goal: turnRecordRef(goal),
+          };
+          const turnReply = await turnTelemetry.inTurn(traceStart, async (root) => {
+            const { turnReply: endReply } = await runTurn({
+              ctx,
+              deps: stepDeps,
+              telemetry: turnTelemetry,
+              root,
+              log: request.log,
+              ...(deps.turnDeadlineMs === undefined ? {} : { deadlineMs: deps.turnDeadlineMs }),
+            });
+            return endReply;
+          });
+          const outcome = turnReply.outcome;
+          const persisted = await persistTurnOutcomeWithPolicy({
+            app,
+            requestArrivedAt: requestArrivedAt(reply),
+            traceService: deps.traceService,
+            policyAuditService: deps.policyAuditService,
+            strictAuditOutcomes: deps.strictAuditOutcomes,
+            turn,
+            outcome: outcome.outcome,
+            intent: outcome.intent,
+            model: outcome.model,
+            toolName: outcome.toolName,
+            policy: outcome.policy,
+            degradationReason: outcome.degradationReason,
+            classifierPrimaryAttempted: outcome.classifierUsage?.primaryAttempted ?? null,
+            classifierPrimaryAttempts: outcome.classifierUsage?.primaryAttempts ?? null,
+            classifierFallbackUsed: outcome.classifierUsage?.fallbackUsed ?? null,
+            errorClass: outcome.errorClass ?? null,
+            writeTrace: outcome.writeTrace,
+            consent: outcome.consent ?? null,
+            goal: turnRecordRef(goal),
+          });
+          if (persisted === false) {
+            forgetReplayKey(replayKey);
+            return auditUnavailable();
+          }
+          if (turnReply.kind === "error") {
+            return reply.status(turnReply.status).send(turnReply.body);
+          }
+          turnReply.onPersisted?.();
+          return reply.send(inboundResponse(turnReply, { traceId, channel, customerId }));
+        },
+      );
+    },
+  );
 }
 
 /**

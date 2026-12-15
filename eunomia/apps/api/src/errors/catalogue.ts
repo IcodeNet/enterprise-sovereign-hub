@@ -18,6 +18,7 @@ export const ERROR_CLASSES = [
   "auth_unavailable",
   "auth_invalid",
   "maintenance",
+  "overloaded",
   "audit_unavailable",
   "tool_unavailable",
   "tool_invalid_output",
@@ -79,6 +80,18 @@ export const ERROR_CATALOGUE = {
     retry: "after_wait",
     customerMessage:
       "{assistantName} is down for planned maintenance. Please come back a little later.",
+    auditOutcome: null,
+    alert: false,
+  },
+  /**
+   * Too many turns already running in this process (the in-flight limit,
+   * shared/turn-slots.ts): refused at once so the turns already accepted
+   * keep a bounded wait. A passing blip, not a fault: no alert.
+   */
+  overloaded: {
+    httpStatus: 503,
+    retry: "after_wait",
+    customerMessage: "We're busier than usual. Please try again in a moment.",
     auditOutcome: null,
     alert: false,
   },

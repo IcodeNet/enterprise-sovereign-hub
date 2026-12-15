@@ -301,6 +301,15 @@ internal cause cannot leak. Codes: `not_found`, `unauthenticated`,
 `resource_exhausted`, `already_exists`, `unavailable`, `deadline_exceeded`,
 `internal`.
 
+**When the server is busy.** Each API process runs at most a set number of
+turns at once (`EUNOMIA_MAX_TURNS_IN_FLIGHT`, 100 by default), counted
+together for web chat, inbound channels and this API. A message that would
+be one too many is refused at once with `503 unavailable`, `retryable: true`
+and `retry-after: 1` (seconds), before its message id is recorded: sending
+the same message id again after the wait is answered as a new message, not
+refused as "being answered". This is **back-pressure**: a quick "try again"
+instead of a slow queue that makes every message late.
+
 **A refusal is not an error.** A blocked message or an out-of-area resident
 is a 200 with the reply and an `outcome`. Non-2xx means the API could not do
 the job, so a client's retry logic never resends a refused message.

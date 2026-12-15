@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 240,
-    "combinedSha256": "becd3b1de5069d3bc138f210bbcfb1cd3cfd62a4bc685a49f5a34a910f297bf6",
+    "count": 241,
+    "combinedSha256": "cfa94102263c0b483a092b515c736151f1fdb9e0de516f5d1202f7af700e798e",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -307,7 +307,7 @@
       {
         "path": "apps/api/src/errors/catalogue.ts",
         "kind": "code",
-        "sha256": "200e990b72c29f59243dad9ce3c7a9ed938d2dedaa03573af86026e266c19c48"
+        "sha256": "c7361eeb743f9d0d5d2ab9b8eaa292305e48fe5fa8c690d01147fae72e5681f5"
       },
       {
         "path": "apps/api/src/goals/goal-cues.ts",
@@ -357,7 +357,7 @@
       {
         "path": "apps/api/src/platform/errors.ts",
         "kind": "code",
-        "sha256": "e7a8f187e566b5321cd1c33c634a057475bb3df8b6693b78becb85795a63a1ec"
+        "sha256": "7fb2d1dd403447f5be2e5bc56a3a157b935c6636db62824e9b57be91f45d275e"
       },
       {
         "path": "apps/api/src/platform/keys.ts",
@@ -507,7 +507,7 @@
       {
         "path": "apps/api/src/routes/chat.ts",
         "kind": "code",
-        "sha256": "6a4d868038cf143e5f7c7b8bb1ea8aea3922e64d13f7377a16764f24a7c0bdd8"
+        "sha256": "f016a699ad4d05bcf195e993447beeaa4dc9fa162fdb9f904355af009ce4325b"
       },
       {
         "path": "apps/api/src/routes/dev-customer-record.ts",
@@ -557,7 +557,7 @@
       {
         "path": "apps/api/src/routes/inbound.ts",
         "kind": "code",
-        "sha256": "3f0d913bc34f8e082b93c58e8f7ee30b63b85efaf81d2e236f6b950b9fd8f869"
+        "sha256": "aab233d7042738383003bed841ee2fcfa0ea7aa0538c7d2e83142963f7cf9017"
       },
       {
         "path": "apps/api/src/routes/installation.ts",
@@ -577,7 +577,7 @@
       {
         "path": "apps/api/src/routes/public-api.ts",
         "kind": "code",
-        "sha256": "55f85e76efecfe8690c06caf92c4da090e84a2f151e43eef6b9513ad1a697fbb"
+        "sha256": "21580a997f9e2e514f7ccff99bdd3a3a245d5ebe7425aaf9cdebdfd6938e46b2"
       },
       {
         "path": "apps/api/src/routes/realtime.ts",
@@ -637,7 +637,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "66f334786e8d32b1773f725349649dfa0d3d9e9bb54f6bde0b8b9846cfa4e744"
+        "sha256": "4bc349264e9c9097bd2a339b51f359130455a7921aa2bf84b57c5741d6c61f53"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -738,6 +738,11 @@
         "path": "apps/api/src/shared/turn-facts.ts",
         "kind": "code",
         "sha256": "f5551bd5f58d22b8251557a78a8d2ae45b905a6b26b2f4a8d6deef82f42bd2fa"
+      },
+      {
+        "path": "apps/api/src/shared/turn-slots.ts",
+        "kind": "code",
+        "sha256": "71565ff323b007dfca1d09cd2a616cd117a9b1040c97af028b21c0b9b1aaf3e1"
       },
       {
         "path": "apps/api/src/shared/write-json-records-file.ts",
@@ -1635,6 +1640,7 @@
       "EUNOMIA_LANGFUSE_WEBHOOK_SECRET",
       "EUNOMIA_MAINTENANCE_FILE",
       "EUNOMIA_MAX_HIGH_RISK_FAILURES",
+      "EUNOMIA_MAX_TURNS_IN_FLIGHT",
       "EUNOMIA_MIN_FAMILY_PASS_RATE",
       "EUNOMIA_MIN_PASS_RATE",
       "EUNOMIA_MIN_REVIEWER_CALIBRATION_AGREEMENT_RATE",

@@ -24,6 +24,7 @@ export const CODE_FOR_CLASS: Record<ErrorClass, PublicErrorCode> = {
   auth_unavailable: "unavailable",
   auth_invalid: "unauthenticated",
   maintenance: "unavailable",
+  overloaded: "unavailable",
   audit_unavailable: "unavailable",
   tool_unavailable: "unavailable",
   tool_invalid_output: "internal",
