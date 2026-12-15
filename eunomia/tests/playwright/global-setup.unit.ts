@@ -7,11 +7,13 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { ROUTE_FILE_EXTENSIONS, apiRoutePaths } from "./global-setup.ts";
+import type { FullConfig } from "@playwright/test";
+import globalSetup, { ROUTE_FILE_EXTENSIONS, apiRoutePaths } from "./global-setup.ts";
 
 const WEB_APP = fileURLToPath(new URL("../../apps/web/", import.meta.url));
 
@@ -65,4 +67,36 @@ test("the route file endings match the ones Next uses for this app", async () =>
     undefined,
     "next.config.mjs sets pageExtensions: use the same list in global-setup.ts",
   );
+});
+
+/** A local port with nothing listening: bound by the system, then let go. */
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  assert.ok(address && typeof address === "object");
+  return address.port;
+}
+
+test("a web app that is down gives an error naming the route and the server", async (t) => {
+  const root = routeTree(["apps/web/app/api/approvals/[id]/route.ts"]);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const baseURL = `http://127.0.0.1:${await freePort()}`;
+  const config = {
+    configFile: join(root, "playwright.config.ts"),
+    projects: [{ use: { baseURL } }],
+  } as unknown as FullConfig;
+
+  await assert.rejects(globalSetup(config), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.equal(
+      error.message,
+      `Warming /api/approvals/warm-up failed: no answer from the web app at ${baseURL}.`,
+    );
+    // The original error from fetch is kept, so its own detail is not lost.
+    assert.ok(error.cause instanceof Error);
+    assert.equal(error.cause.message, "fetch failed");
+    return true;
+  });
 });
