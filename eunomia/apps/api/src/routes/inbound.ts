@@ -24,7 +24,7 @@ import { BreakerRegistry } from "../shared/circuit-breaker.js";
 import { runTurn, sharedTurnPorts } from "./turn-runner.js";
 import { noopTurnTelemetry, type TurnTelemetry } from "../trace/turn-telemetry.js";
 import { unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
-import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
+import { checkRateLimit, type RateLimiter } from "../shared/rate-limit.js";
 import { turnRecordRef } from "../shared/turn-facts.js";
 import { MemoryInboundReplayGuard, type InboundReplayGuard } from "./inbound-replay.js";
 
@@ -63,7 +63,7 @@ export interface InboundRouteDeps {
   /** Test seam: replace chosen turn ports. */
   turnDepsOverride?: Partial<ChatTurnDeps>;
   turnDeadlineMs?: number;
-  rateLimiter?: CustomerRateLimiter;
+  rateLimiter?: RateLimiter;
   /** Where turn spans go; nothing is traced when absent. */
   turnTelemetry?: TurnTelemetry;
   /** Denial-of-wallet guard; the server always passes one (unguarded only in route tests). */
@@ -334,10 +334,17 @@ export function registerInboundRoutes(
         .send({ error: "audit persistence unavailable", traceId });
 
     // The same per-customer limit as web chat.
-    const decision = deps.rateLimiter?.take(customerId) ?? { allowed: true };
-    if (!decision.allowed) {
-      const limited = rateLimitedResponse(decision.retryAfterSeconds, traceId);
-      return reply.status(429).headers(limited.headers).send(limited.body);
+    const limit = await checkRateLimit(deps.rateLimiter, customerId, traceId, request.log);
+    if (limit.kind === "failed") {
+      // Nothing was run: forget the message id so the retry the 503 invites is accepted (as below).
+      replayGuard
+        .forget(replayKey)
+        .catch((error: unknown) =>
+          request.log.error({ traceId, err: error }, "inbound message id could not be forgotten"),
+        );
+    }
+    if (limit.kind !== "allowed") {
+      return reply.status(limit.status).headers(limit.headers).send(limit.body);
     }
     // Inbound classifier model calls are counted under the channel, one allowance per channel.
     const turn = {

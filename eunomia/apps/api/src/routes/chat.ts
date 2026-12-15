@@ -55,7 +55,7 @@ import { runTurn, sharedTurnPorts } from "./turn-runner.js";
 import type { WriteService } from "../writes/service.js";
 import { noopTurnTelemetry, type TurnTelemetry } from "../trace/turn-telemetry.js";
 import { principalIdForToken, unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
-import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
+import { checkRateLimit, type RateLimiter } from "../shared/rate-limit.js";
 import { turnRecordRef } from "../shared/turn-facts.js";
 
 const ChatRequest = z.object({
@@ -116,7 +116,7 @@ interface ChatRouteOptions {
   /** Test seam: replace chosen turn ports. */
   turnDepsOverride?: Partial<ChatTurnDeps>;
   turnDeadlineMs?: number;
-  rateLimiter?: CustomerRateLimiter;
+  rateLimiter?: RateLimiter;
   /** Where turn spans go; nothing is traced when absent. */
   turnTelemetry?: TurnTelemetry;
   /** Denial-of-wallet guard; the server always passes one (unguarded only in route tests). */
@@ -282,10 +282,15 @@ export function registerChatRoutes(
         .send({ error: "audit persistence unavailable", traceId });
 
     // Over the per-customer limit: refuse before any work is done.
-    const decision = options.rateLimiter?.take(request.user.customerId) ?? { allowed: true };
-    if (!decision.allowed) {
-      const limited = rateLimitedResponse(decision.retryAfterSeconds, traceId);
-      return reply.status(429).headers(limited.headers).send(limited.body);
+    // Refused with 503 or 500 when the limit store cannot answer (fail closed).
+    const limit = await checkRateLimit(
+      options.rateLimiter,
+      request.user.customerId,
+      traceId,
+      request.log,
+    );
+    if (limit.kind !== "allowed") {
+      return reply.status(limit.status).headers(limit.headers).send(limit.body);
     }
 
     const parsed = ChatRequest.safeParse(request.body);

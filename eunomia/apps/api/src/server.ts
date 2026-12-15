@@ -133,8 +133,11 @@ import type { ChatTurnDeps } from "./routes/chat-turn.js";
 import { ERROR_CATALOGUE, errorReplyBody, TurnError } from "./errors/catalogue.js";
 import {
   CustomerRateLimiter,
+  PostgresRateLimiter,
   rateLimitFromEnv,
   type RateLimitConfig,
+  type RateLimiter,
+  type RateLimitScope,
 } from "./shared/rate-limit.js";
 import { maintenanceResponse, readMaintenance } from "./shared/maintenance.js";
 import { closeConnectionsWhileStopping, stopGracefullyOnSignals } from "./shared/graceful-stop.js";
@@ -197,6 +200,8 @@ export interface BuildAppOptions {
   turnDeadlineMs?: number;
   /** Per-customer turn limit; default EUNOMIA_RATE_LIMIT_PER_MINUTE (30) per minute. */
   rateLimit?: RateLimitConfig;
+  /** The per-customer limiter itself (tests); otherwise built from `rateLimit` as below. */
+  rateLimiter?: RateLimiter;
   /** Maintenance switch file; default EUNOMIA_MAINTENANCE_FILE or ./data/maintenance.json. */
   maintenanceFile?: string;
   /** What runs after a reviewer approves, per action type; defaults to the production set. */
@@ -251,7 +256,7 @@ interface ChatRouteDeps {
   onlineComposer?: OnlineComposer;
   turnDepsOverride?: Partial<ChatTurnDeps>;
   turnDeadlineMs?: number;
-  rateLimiter: CustomerRateLimiter;
+  rateLimiter: RateLimiter;
   turnTelemetry: TurnTelemetry;
   spendGuard: SpendGuard;
   alertGuard: AlertGuard;
@@ -795,8 +800,31 @@ export function buildApp(options: BuildAppOptions = {}) {
     });
   });
 
-  // One limiter for both channels: a customer's limit counts turns however they arrive.
-  const rateLimiter = new CustomerRateLimiter(options.rateLimit ?? rateLimitFromEnv());
+  /*
+   * Rate limits are kept in PostgreSQL when this server keeps its turns'
+   * records there, so every API copy on the database shares one count (doc
+   * 19 section 4, item 9). A server given a trace file (tests, e2e) is a
+   * single copy: its limits stay in memory, so test files running side by
+   * side never share a customer's count.
+   */
+  const limiterFor = (config: RateLimitConfig, scope: RateLimitScope): RateLimiter => {
+    const shared = Boolean(pool && !options.traceStorePath);
+    // Said once at start, so an operator running several copies can see the count is shared.
+    app.log.info(
+      { rateLimitScope: scope, rateLimitStore: shared ? "postgres" : "memory" },
+      shared
+        ? "rate limit kept in PostgreSQL: shared by every API copy on this database"
+        : "rate limit kept in this process's memory: each API copy counts on its own",
+    );
+    return pool && shared
+      ? new PostgresRateLimiter(pool, config, scope, {
+          onBackgroundError: (error) => app.log.warn({ err: error }, "rate limit sweep failed"),
+        })
+      : new CustomerRateLimiter(config);
+  };
+  // One limiter for every channel: a customer's limit counts turns however they arrive.
+  const rateLimiter =
+    options.rateLimiter ?? limiterFor(options.rateLimit ?? rateLimitFromEnv(), "customer");
   const executors = options.approvalExecutors ?? defaultApprovalExecutors();
   // Refuse to start if an action the policy can send to a reviewer could never run.
   assertExecutorsCover(executors);
@@ -1104,10 +1132,7 @@ export function buildApp(options: BuildAppOptions = {}) {
       conversations,
       writes,
       ...(presence ? { serverLockHeld: () => presence.held() } : {}),
-      keyLimiter: new CustomerRateLimiter({
-        maxPerWindow: keyLimitPerMinute,
-        windowMs: 60_000,
-      }),
+      keyLimiter: limiterFor({ maxPerWindow: keyLimitPerMinute, windowMs: 60_000 }, "platform_key"),
     });
   }
   registerFeedbackRoutes(app, feedbackService, services.traceService);
