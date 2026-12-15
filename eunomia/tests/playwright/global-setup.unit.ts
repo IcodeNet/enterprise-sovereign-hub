@@ -1,6 +1,9 @@
 /**
- * Unit tests for the warm-up's route scan (issue #133), run by `pnpm test`
- * with Node's own test runner. The name ends in `.unit.ts`, not `.test.ts`,
+ * Unit tests for the Playwright warm-up (`global-setup.ts`), run by `pnpm test`
+ * with Node's own test runner. They cover its scan of the web app's API routes
+ * (issue #133, "warm-up setup follows Next's route rules") and the error it
+ * gives when the web app is not running (PR #148): the message names the route
+ * it tried and the server's address, and keeps fetch's own error as its cause. The name ends in `.unit.ts`, not `.test.ts`,
  * because Playwright would otherwise collect it as a browser test from this
  * folder.
  */

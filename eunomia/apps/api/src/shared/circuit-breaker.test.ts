@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BreakerRegistry, CircuitBreaker } from "./circuit-breaker.js";
+import { BreakerRegistry, CircuitBreaker, QUOTA_BREAKER_SHARED_MS } from "./circuit-breaker.js";
 
 function fakeClock(start = 1_000) {
   let now = start;
@@ -54,4 +54,13 @@ test("one breaker per dependency: one provider tripping leaves the others alone"
   registry.get("compose:gpt-4o").recordFailure();
   assert.equal(registry.get("compose:gpt-4o").isOpen(), true);
   assert.equal(registry.get("compose:gpt-4o-mini").isOpen(), false);
+});
+
+test("an exhausted quota is shared for 1 hour, not longer (QUOTA_BREAKER_SHARED_MS)", () => {
+  /*
+   * With a database, an exhausted-quota breaker closes on every API copy after
+   * this long, and the runbook (docs/runbooks/model-quota-breaker.md) promises
+   * 1 hour. A much longer value would leave the model off with nobody told.
+   */
+  assert.equal(QUOTA_BREAKER_SHARED_MS, 60 * 60 * 1_000);
 });

@@ -1337,12 +1337,18 @@ export const composeReply: ChatTurnStep<Tooled, Composed> = {
             composeError instanceof ProviderError &&
             composeError.providerCode === "insufficient_quota"
           ) {
-            // Retrying cannot help: stop calling until an operator resets it, and alert.
+            /*
+             * Retrying cannot help: stop calling, and alert. When the shared
+             * table records it, the breaker closes on every copy after
+             * QUOTA_BREAKER_SHARED_MS (1 hour); with no database, or if that
+             * write failed, this copy keeps it open until it restarts. An
+             * operator can close it sooner (docs/runbooks/model-quota-breaker.md).
+             */
             await breaker.openUntilReset("insufficient_quota");
             modelMode.fallbackReason = "model_quota_exhausted";
             deps.log.error(
               { traceId: ctx.turn.traceId, model, errorClass: "model_quota_exhausted" },
-              "model provider quota exhausted; online mode off for this model until reset",
+              "model provider quota exhausted; online mode off for this model until its breaker closes: after 1 hour if the database recorded it, otherwise at the next restart; an operator can reset it sooner",
             );
           } else if (
             composeError instanceof ProviderError &&
