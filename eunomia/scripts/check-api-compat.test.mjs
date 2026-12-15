@@ -28,9 +28,11 @@ const PATH = "/public/v1/things/{id}";
 const FIXTURE = {
   openapi: "3.1.0",
   info: { title: "fixture", version: "1.0.0" },
+  components: { securitySchemes: { platformKey: { type: "http", scheme: "bearer" } } },
   paths: {
     [PATH]: {
       get: {
+        security: [{ platformKey: [] }],
         parameters: [
           { name: "id", in: "path", required: true, schema: { type: "string" } },
           { name: "customer_id", in: "query", required: false, schema: { type: "string" } },
@@ -65,6 +67,7 @@ const FIXTURE = {
         },
       },
       post: {
+        security: [{ platformKey: [] }],
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
         requestBody: {
           required: true,
@@ -316,12 +319,120 @@ test("a removed response status code is breaking", () => {
       item.post.responses = { 200: item.post.responses[201], default: item.post.responses.default };
     }),
     "POST",
-    /response status 201 was removed$/,
+    /: the status 201 response was removed$/,
   );
   assertOne(
     changed((item) => delete item.get.responses.default),
     "GET",
-    /response the default \(error\) response was removed$/,
+    /: the default \(error\) response was removed$/,
+  );
+});
+
+// Rule 6: a stricter sign-in (the operation's security).
+test("a stricter sign-in is breaking", () => {
+  // A scope (a named permission) now needed.
+  assertOne(
+    changed((item) => {
+      item.get.security = [{ platformKey: ["read"] }];
+    }),
+    "GET",
+    /: the sign-in it needs is stricter: a caller using platformKey is now refused \(it now needs platformKey with the scope\(s\) read\)$/,
+  );
+  // A second sign-in method needed together with the first.
+  const twoMethods = changed((item) => {
+    item.post.security = [{ platformKey: [], partnerCert: [] }];
+  });
+  twoMethods.components.securitySchemes.partnerCert = { type: "mutualTLS" };
+  assertOne(twoMethods, "POST", /now needs platformKey together with partnerCert\)$/);
+  // The method itself changed: a key in a header instead of a bearer token.
+  const otherMethod = structuredClone(FIXTURE);
+  otherMethod.components.securitySchemes.platformKey = {
+    type: "apiKey",
+    in: "header",
+    name: "X-Key",
+  };
+  assert.deepEqual(problems(otherMethod), [
+    `GET ${PATH}: the sign-in it needs is stricter: a caller using platformKey is now refused (it now needs platformKey)`,
+    `POST ${PATH}: the sign-in it needs is stricter: a caller using platformKey is now refused (it now needs platformKey)`,
+  ]);
+  // An operation anyone could call now needs a sign-in.
+  const open = changed((item) => {
+    item.get.security = [];
+  });
+  const found = compareSpecs(open, FIXTURE).map(({ where, message }) => `${where}: ${message}`);
+  assert.deepEqual(found, [
+    `GET ${PATH}: the sign-in it needs is stricter: a caller using no sign-in is now refused (it now needs platformKey)`,
+  ]);
+});
+
+test("the same sign-in written another way passes", () => {
+  const after = structuredClone(FIXTURE);
+  // Set once for the whole spec instead of on each operation, under a new name,
+  // with words for people added and the scheme name in capitals.
+  after.components.securitySchemes = {
+    partnerKey: { type: "http", scheme: "Bearer", bearerFormat: "opaque", description: "A key" },
+  };
+  after.security = [{ partnerKey: [] }];
+  delete after.paths[PATH].get.security;
+  delete after.paths[PATH].post.security;
+  const notes = [];
+  assert.deepEqual(compareSpecs(FIXTURE, after, notes), []);
+  assert.deepEqual(notes, []);
+});
+
+test("a looser sign-in passes, with a note for the reviewer", () => {
+  const notes = [];
+  const after = changed((item) => {
+    item.get.security = [];
+    item.post.security = [{ platformKey: [] }, {}];
+  });
+  assert.deepEqual(compareSpecs(FIXTURE, after, notes), []);
+  assert.deepEqual(
+    notes.map(({ where, message }) => `${where}: ${message}`),
+    [
+      `GET ${PATH}: the sign-in it needs is looser: a caller using no sign-in is now accepted (v1 needed platformKey). This does not break partners, but check that opening it up was meant`,
+      `POST ${PATH}: the sign-in it needs is looser: a caller using no sign-in is now accepted (v1 needed platformKey). This does not break partners, but check that opening it up was meant`,
+    ],
+  );
+  const result = run(FIXTURE, after);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    result.stdout,
+    new RegExp(`Note: GET ${escape(PATH)}: the sign-in it needs is looser`),
+  );
+});
+
+// Rule 7: fewer allowed key names (propertyNames) in a request.
+test("a stricter rule for a request field's key names is breaking", () => {
+  assertOne(
+    changed((item) => {
+      postBody(item).properties.metadata.propertyNames = { type: "string", maxLength: 40 };
+    }),
+    "POST",
+    /: request field metadata \(its key names\) lowered its maximum length from none to 40$/,
+  );
+  assertOne(
+    changed((item) => {
+      postBody(item).properties.metadata.propertyNames = { enum: ["source", "campaign"] };
+    }),
+    "POST",
+    /: request field metadata \(its key names\) now accepts only "source", "campaign"$/,
+  );
+  const before = changed((item) => {
+    postBody(item).properties.metadata.propertyNames = { pattern: "^[a-z]+$" };
+  });
+  const after = changed((item) => {
+    postBody(item).properties.metadata.propertyNames = { pattern: "^[a-z]{1,8}$" };
+  });
+  assert.equal(compareSpecs(before, after).length, 1);
+});
+
+// Rule 8: a response list that no longer describes its entries.
+test("a response list whose items schema was removed is breaking", () => {
+  assertOne(
+    changed((item) => delete getResponse(item).properties.turns.items),
+    "GET",
+    /status 200: response field turns no longer describes its entries \(its items schema was removed\), so they could now be anything$/,
   );
 });
 
@@ -341,6 +452,10 @@ test("additive changes pass", () => {
     postBody(item).properties.id.maxLength = 512;
     postBody(item).properties.channel.enum.push("api");
     postBody(item).properties.amount = { type: "number", exclusiveMinimum: 0 };
+    // Key names: stating that they are strings narrows nothing; a response's
+    // rule for key names may change freely.
+    postBody(item).properties.metadata.propertyNames = { type: "string" };
+    getResponse(item).properties.labels = { type: "object", propertyNames: { maxLength: 8 } };
     // A renamed path parameter is the same route to a caller.
     item.put = { responses: { 200: { description: "Success" } } };
   });
@@ -359,6 +474,40 @@ test("a keyword the check does not understand stops it instead of passing", () =
     postBody(item).properties.metadata = { $ref: "#/components/schemas/Metadata" };
   });
   assert.throws(() => compareSpecs(FIXTURE, withRef), /\$ref/);
+});
+
+test("an OpenAPI key the check does not read stops it instead of passing", () => {
+  const cases = [
+    [(item) => (item.get.callbacks = {}), /GET .*the key "callbacks" in an operation/],
+    [(item) => (item.get["x-rate-limit"] = 10), /the key "x-rate-limit" in an operation/],
+    [(item) => (item.parameters = []), /the key "parameters" in a path/],
+    [(item) => (item.get.parameters[1].style = "form"), /the key "style" in a parameter/],
+    [(item) => (item.get.responses[200].headers = {}), /the key "headers" in a response/],
+    [
+      (item) => (item.post.requestBody.content["application/json"].encoding = {}),
+      /the key "encoding" in a content type/,
+    ],
+  ];
+  for (const [edit, pattern] of cases) {
+    const after = changed(edit);
+    assert.throws(() => compareSpecs(FIXTURE, after), UnsupportedSpecError);
+    assert.throws(() => compareSpecs(FIXTURE, after), pattern);
+    // In the baseline too, so a key cannot hide by being removed.
+    assert.throws(() => compareSpecs(after, FIXTURE), pattern);
+  }
+  assert.throws(
+    () => compareSpecs(FIXTURE, { ...structuredClone(FIXTURE), webhooks: {} }),
+    /the key "webhooks" in the spec/,
+  );
+  const unknownMethod = changed((item) => (item.get.security = [{ nobody: [] }]));
+  assert.throws(() => compareSpecs(FIXTURE, unknownMethod), /nobody is not defined/);
+
+  const result = run(
+    FIXTURE,
+    changed((item) => (item.get.callbacks = {})),
+  );
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /cannot check: .*"callbacks"/);
 });
 
 /** Runs the command line on two specs written to a temporary folder. */

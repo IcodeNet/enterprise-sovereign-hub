@@ -26,7 +26,21 @@ partner's working code from working. These count as breaking:
   required;
 - a narrowed type or list of allowed values (an enum), or a tighter limit on
   what a request may send (length, number range, pattern);
-- a response status code removed.
+- fewer allowed key names (`propertyNames`) for an object in a request;
+- a response list that no longer describes its entries (its `items` removed);
+- a response status code removed;
+- a stricter sign-in: an operation's `security` changed so that a caller
+  signed in the way the baseline allowed is refused (a new scope, a second
+  sign-in method, or a changed definition of the method).
+
+A looser sign-in (an operation that now lets in a caller the baseline refused,
+or anyone) passes, since no partner's code breaks, but the check prints it as
+a "Note:" line for the reviewer: opening a route up is a security decision.
+
+The check reads only the OpenAPI keys and schema keywords this spec uses. Any
+other one, such as `$ref`, `oneOf`, a response's `headers` or an operation's
+`callbacks`, stops it with exit code 2 instead of passing something it has
+not read; extend the script and its tests first.
 
 Adding things passes: new paths, new optional request fields, new response
 fields and new enum values in responses (partners must ignore what they do not
