@@ -943,7 +943,8 @@ test("the customer view hides every developer tool, and exiting brings them back
   await expect(reply.first()).toContainText("£157,500.00");
   // Roadmap item 3: the card says where its figures came from, in the customer view too.
   await expect(reply.first().getByTestId("evidence-source")).toContainText(
-    /Source: Account records · as of \d{1,2} \w{3} \d{4}, \d\d:\d\d/,
+    // The month is three letters, except September, which UK English shortens to "Sept".
+    /Source: Account records · as of \d{1,2} \w{3,4} \d{4}, \d\d:\d\d/,
   );
   // The turn rail's hover card is for customers too (owner decision 2026-11-04).
   await page
@@ -1039,28 +1040,47 @@ for (const width of [1478, 820]) {
   });
 }
 
-/** Roadmap 18: planned maintenance shows a calm banner with the time, and pauses sending. */
-test("planned maintenance shows a banner with the time and pauses sending", async ({ page }) => {
-  // The page calls its own proxy (/api/chat), which passes the API's Retry-After through.
-  await page.route("**/api/chat", (route) =>
-    route.fulfill({
-      status: 503,
-      headers: { "content-type": "application/json", "retry-after": "3600" },
-      body: JSON.stringify({
-        errorClass: "maintenance",
-        reply: "Eunomia is down for planned maintenance. Please come back a little later.",
-        retryable: true,
-        traceId: "maintenance-test",
+/**
+ * Roadmap 18: planned maintenance shows a calm banner with the time, and pauses sending.
+ * The banner names the day only when maintenance ends on a later day in the UK
+ * (apps/web/app/chat/model/maintenance.ts), so the page's clock is fixed: run at
+ * the real time, this test failed whenever it ran within an hour of midnight.
+ * Both clock times are in December, when UK time is the same as UTC, so the
+ * times below read the same in either.
+ */
+const MAINTENANCE_SECONDS = 60 * 60;
+const MAINTENANCE_CLOCKS = [
+  { name: "at midday", now: "2026-12-14T12:00:00Z", until: "until 13:00 (UK time)" },
+  // 14 December 2026 is a Monday, so an hour after 23:30 is early on Tuesday.
+  { name: "late at night", now: "2026-12-14T23:30:00Z", until: "until Tuesday 00:30 (UK time)" },
+];
+for (const clock of MAINTENANCE_CLOCKS) {
+  test(`planned maintenance shows a banner with the time and pauses sending (${clock.name})`, async ({
+    page,
+  }) => {
+    // Fixes what the page reads as "now"; its timers still run, so the page works as usual.
+    await page.clock.setFixedTime(new Date(clock.now));
+    // The page calls its own proxy (/api/chat), which passes the API's Retry-After through.
+    await page.route("**/api/chat", (route) =>
+      route.fulfill({
+        status: 503,
+        headers: { "content-type": "application/json", "retry-after": String(MAINTENANCE_SECONDS) },
+        body: JSON.stringify({
+          errorClass: "maintenance",
+          reply: "Eunomia is down for planned maintenance. Please come back a little later.",
+          retryable: true,
+          traceId: "maintenance-test",
+        }),
       }),
-    }),
-  );
-  await page.goto("/chat");
-  await sendTurn(page, "what is my balance?");
-  const banner = page.getByTestId("maintenance-banner");
-  await expect(banner).toBeVisible();
-  await expect(banner).toContainText(/until \d\d:\d\d \(UK time\)/);
-  await expect(page.getByRole("textbox", { name: "Message" })).toBeDisabled();
-});
+    );
+    await page.goto("/chat");
+    await sendTurn(page, "what is my balance?");
+    const banner = page.getByTestId("maintenance-banner");
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText(clock.until);
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeDisabled();
+  });
+}
 
 /**
  * Owner decision 2026-11-04: Eunomia asks for the customer's goal first, on a
