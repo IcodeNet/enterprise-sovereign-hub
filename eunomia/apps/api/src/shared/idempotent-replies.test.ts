@@ -4,47 +4,77 @@ import test from "node:test";
 import type { Conversation } from "../conversation/store.js";
 import { buildApp } from "../server.js";
 import { FileJsonRecordStore } from "./file-json-record-store.js";
-import { IdempotentReplies, isRetryableStatus, REPLAYED_HEADER } from "./idempotent-replies.js";
+import {
+  isRetryableStatus,
+  keptReply,
+  MAX_KEPT_REPLY_BYTES,
+  MemoryIdempotentReplies,
+  REPLAYED_HEADER,
+} from "./idempotent-replies.js";
 import { withTempDir } from "./test-temp-dir.js";
 
 const ok = { status: 200, headers: { "content-type": "application/json" }, payload: "{}" };
 
-test("a final reply is replayed; a 'try again' reply frees the key so the retry runs", () => {
-  const replies = new IdempotentReplies();
-  assert.equal(replies.begin("c:k1", "f").kind, "run");
-  assert.equal(replies.begin("c:k1", "f").kind, "wait");
-  replies.finish("c:k1", ok);
-  assert.deepEqual(replies.begin("c:k1", "f"), { kind: "replay", reply: ok });
-  assert.equal(replies.begin("c:k1", "other body").kind, "conflict");
+async function claimOf(replies: MemoryIdempotentReplies, key: string, fingerprint = "f") {
+  const begun = await replies.begin("c", key, fingerprint);
+  assert.equal(begun.kind, "run");
+  if (begun.kind !== "run") throw new Error("not claimed");
+  return begun.claim;
+}
+
+test("a final reply is replayed; a 'try again' reply frees the key so the retry runs", async () => {
+  const replies = new MemoryIdempotentReplies();
+  const claim = await claimOf(replies, "k1");
+  assert.equal((await replies.begin("c", "k1", "f")).kind, "wait");
+  await replies.finish(claim, ok);
+  assert.deepEqual(await replies.begin("c", "k1", "f"), { kind: "replay", reply: ok });
+  assert.equal((await replies.begin("c", "k1", "other body")).kind, "conflict");
+  // Keys are per customer: the same key for another customer is a new run.
+  assert.equal((await replies.begin("another", "k1", "f")).kind, "run");
 
   for (const status of [408, 425, 429, 500, 502, 503]) {
-    assert.equal(replies.begin(`c:${status}`, "f").kind, "run");
-    replies.finish(`c:${status}`, { ...ok, status });
-    assert.equal(replies.begin(`c:${status}`, "f").kind, "run", `${status} is retried`);
+    const held = await claimOf(replies, `s${status}`);
+    await replies.finish(held, { ...ok, status });
+    assert.equal((await replies.begin("c", `s${status}`, "f")).kind, "run", `${status} is retried`);
   }
   for (const status of [200, 400, 401, 404, 409]) assert.equal(isRetryableStatus(status), false);
 });
 
+test("a reply too large to keep is replayed as a 409 'already handled', never run again", async () => {
+  const replies = new MemoryIdempotentReplies();
+  const claim = await claimOf(replies, "big");
+  const payload = "x".repeat(MAX_KEPT_REPLY_BYTES + 1);
+  await replies.finish(claim, { ...ok, headers: { ...ok.headers, "x-trace-id": "t-1" }, payload });
+  const again = await replies.begin("c", "big", "f");
+  assert.equal(again.kind, "replay");
+  if (again.kind !== "replay") return;
+  assert.equal(again.reply.status, 409);
+  assert.equal(again.reply.headers["x-trace-id"], "t-1");
+  assert.match(JSON.parse(again.reply.payload).error, /already handled/);
+  // A reply at the limit is kept word for word.
+  const exact = { ...ok, payload: "y".repeat(MAX_KEPT_REPLY_BYTES) };
+  assert.deepEqual(keptReply(exact), exact);
+});
+
 test("kept replies expire, a client that went away frees its key, and the store stays bounded", async () => {
   let now = 0;
-  const replies = new IdempotentReplies({ ttlMs: 1_000, maxEntries: 2, now: () => now });
-  replies.begin("c:a", "f");
-  replies.finish("c:a", ok);
+  const replies = new MemoryIdempotentReplies({ ttlMs: 1_000, maxEntries: 2, now: () => now });
+  await replies.finish(await claimOf(replies, "a"), ok);
+  now = 999;
+  assert.equal((await replies.begin("c", "a", "f")).kind, "replay", "kept until the time runs out");
   now = 2_000;
-  assert.equal(replies.begin("c:a", "f").kind, "run", "expired");
+  const claim = await claimOf(replies, "a");
 
-  const waiting = replies.begin("c:a", "f");
+  const waiting = await replies.begin("c", "a", "f");
   assert.equal(waiting.kind, "wait");
-  replies.abandon("c:a");
+  await replies.abandon(claim);
   if (waiting.kind === "wait") await waiting.settled;
-  assert.equal(replies.begin("c:a", "f").kind, "run");
-  replies.finish("c:a", ok);
+  await replies.finish(await claimOf(replies, "a"), ok);
 
   for (const key of ["b", "c", "d"]) {
-    replies.begin(`c:${key}`, "f");
-    replies.finish(`c:${key}`, ok);
+    await replies.finish(await claimOf(replies, key), ok);
   }
-  replies.begin("c:e", "f");
+  await replies.begin("c", "e", "f");
   assert.ok(replies.size() <= 3, `bounded, got ${replies.size()}`);
 });
 
@@ -57,6 +87,8 @@ test("end to end: a turn sent twice with one key runs once, even when both arriv
       traceStorePath: join(dir, "traces.json"),
       policyAuditPath: join(dir, "policy-audit.jsonl"),
       conversationStorePath: join(dir, "conversations.json"),
+      // The store in this process's memory; the PostgreSQL one has its own tests.
+      idempotentReplies: new MemoryIdempotentReplies(),
       onlineComposer: async () => {
         composed += 1;
         return "You hold £157,500.00 in total.";
@@ -130,6 +162,7 @@ test("end to end: a turn refused by the rate limit is not kept, so its retry run
       traceStorePath: join(dir, "traces.json"),
       policyAuditPath: join(dir, "policy-audit.jsonl"),
       rateLimit: { maxPerWindow: 1, windowMs: 60_000 },
+      idempotentReplies: new MemoryIdempotentReplies(),
     });
     const send = (key: string) =>
       app.inject({
