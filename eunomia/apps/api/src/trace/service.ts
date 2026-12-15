@@ -120,10 +120,13 @@ export class TraceService {
     }
   }
 
+  /**
+   * No "already written?" read first: `insertOnce` keeps the trace only if
+   * its id is new and otherwise returns the one kept, so the read was a
+   * second round trip to the database for the same answer (E11, doc 21
+   * section 4, item 2). A repeat is still never published to the sink.
+   */
   private async write(input: TraceRecordInput): Promise<TraceRecord> {
-    const existing = await this.store.get(input.traceId);
-    if (existing !== null) return existing;
-
     const record: TraceRecord = {
       traceId: input.traceId,
       turnId: input.traceId,
