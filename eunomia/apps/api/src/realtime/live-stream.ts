@@ -17,7 +17,9 @@
  * again". A reader that never catches up never drains, and everything written
  * to it stays in this server's memory. So after a write returns false the
  * stream waits for 'drain' for at most `drainWaitMs`, and ends the stream if it
- * does not come (or if the unsent data passes `maxUnsentBytes` first).
+ * does not come (or if the unsent data passes `maxUnsentBytes` first). Such a
+ * stream's connection is closed at once, dropping the unsent data: ending it
+ * politely would wait for that data to be sent, which may never happen.
  */
 import type { RealtimeEvent } from "./event-bus.js";
 
@@ -131,6 +133,8 @@ export class LiveStreamSlots {
 export interface StreamSocket {
   write(chunk: string): boolean;
   end(): void;
+  /** Closes the connection at once, dropping anything not yet sent. */
+  destroy(): void;
   once(event: "drain", listener: () => void): unknown;
   off(event: "drain", listener: () => void): unknown;
   /** Bytes written but not yet sent on. */
@@ -176,7 +180,12 @@ export function runLiveStream(options: {
     clearTimeout(drainTimer);
     socket.off("drain", onDrain);
     unsubscribe?.();
-    socket.end();
+    // A slow reader's buffer is full, and end() would wait for it to be sent,
+    // which may never happen: the connection and its unsent data would stay
+    // in memory. So it is closed at once (destroy), dropping the unsent data.
+    // Every other end is polite, so the client receives what was written.
+    if (reason === "slow_reader") socket.destroy();
+    else socket.end();
     options.onEnd(reason);
   };
 

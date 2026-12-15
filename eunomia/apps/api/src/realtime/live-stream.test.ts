@@ -28,6 +28,7 @@ const TEST_GIVE_UP_MS = 2_000;
 class FakeSocket extends EventEmitter implements StreamSocket {
   public writableLength = 0;
   public ended = false;
+  public destroyed = false;
   public readonly written: string[] = [];
   public constructor(
     private readonly options: { full: boolean; drainsAfterMs: number | null } = {
@@ -52,6 +53,9 @@ class FakeSocket extends EventEmitter implements StreamSocket {
   }
   public end(): void {
     this.ended = true;
+  }
+  public destroy(): void {
+    this.destroyed = true;
   }
 }
 
@@ -160,7 +164,9 @@ test("a reader that never drains is dropped within the drain wait", async () => 
   const { reason, afterMs } = await ended;
   assert.equal(reason, "slow_reader");
   assert.ok(afterMs < drainWaitMs + 500, `dropped too late, after ${afterMs} ms`);
-  assert.equal(socket.ended, true);
+  // Ending politely would wait for the full buffer to be sent, which never
+  // happens; the connection must be closed at once, dropping the unsent data.
+  assert.equal(socket.destroyed, true, "a slow reader's connection was not closed");
   assert.equal(bus.subscribed, false, "the stream still listens for events after it ended");
 });
 
@@ -198,4 +204,27 @@ test("end is safe to call twice and reports only the first reason", async () => 
   stream.end("client_closed");
   stream.end("server_stop");
   assert.deepEqual(reasons, ["client_closed"]);
+});
+
+/** How many timers this process has running. */
+function timers(): number {
+  return process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
+}
+
+test("a stream ended while waiting for drain leaves no timer behind", () => {
+  const before = timers();
+  const socket = new FakeSocket({ full: true, drainsAfterMs: null });
+  const stream = runLiveStream({
+    socket,
+    customerId: "customer-001",
+    limits: testLimits({ drainWaitMs: 60_000 }),
+    subscribe: () => () => undefined,
+    onEnd: () => undefined,
+  });
+  // The ping, the maximum age and the drain wait are now running.
+  assert.equal(timers(), before + 3);
+  stream.end("client_closed");
+  assert.equal(timers(), before, "a timer was left running after the stream ended");
+  assert.equal(socket.ended, true);
+  assert.equal(socket.destroyed, false, "a client that closed itself needs no forced close");
 });

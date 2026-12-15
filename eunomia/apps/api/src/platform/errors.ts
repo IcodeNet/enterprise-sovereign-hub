@@ -21,6 +21,7 @@ export type PublicErrorCode =
 export const CODE_FOR_CLASS: Record<ErrorClass, PublicErrorCode> = {
   input_invalid: "invalid_argument",
   rate_limited: "resource_exhausted",
+  stream_limited: "resource_exhausted",
   auth_unavailable: "unavailable",
   auth_invalid: "unauthenticated",
   maintenance: "unavailable",

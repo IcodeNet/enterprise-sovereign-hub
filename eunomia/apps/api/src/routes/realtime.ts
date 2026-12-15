@@ -40,13 +40,11 @@ export function registerRealtimeRoutes(
       const slot = slots.take(customerId);
       if (slot !== "ok") {
         /*
-         * Over a cap, the catalogue's `rate_limited` entry: 429 with
-         * Retry-After. 429 ("too many requests") says the caller should come
-         * back later, and the server is otherwise healthy. A 503 would read as
-         * "the server is unwell" to a monitor, and the catalogue's only 503
-         * entry that asks for a wait is `maintenance`, which would tell the
-         * developer a planned outage is on. Both caps (this customer's and
-         * everyone's) use it; the log says which one was reached.
+         * Over a cap: the catalogue's `stream_limited` entry, 429 with
+         * Retry-After. 429 ("too many requests") says come back later while
+         * the server is otherwise healthy; a 503 would read as "the server is
+         * unwell" to a monitor. Both caps (this customer's and everyone's) use
+         * it; the log says which one was reached.
          */
         request.log.warn(
           { customerId, cap: slot, open: slots.open() },
@@ -57,7 +55,7 @@ export function registerRealtimeRoutes(
           .header("retry-after", String(limits.refusalRetryAfterSeconds))
           .send(
             errorReplyBody(
-              new TurnError("rate_limited", `live-event stream cap reached (${slot})`),
+              new TurnError("stream_limited", `live-event stream cap reached (${slot})`),
               request.id,
             ),
           );

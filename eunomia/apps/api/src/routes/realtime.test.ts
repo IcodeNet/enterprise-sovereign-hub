@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import net from "node:net";
+import { realtimeEventBus } from "../realtime/event-bus.js";
 import test from "node:test";
 import { buildApp } from "../server.js";
 import type { LiveStreamLimits } from "../realtime/live-stream.js";
@@ -207,7 +209,7 @@ test("a customer over the per-customer stream cap is refused with 429 and Retry-
     assert.equal(refused.status, 429);
     assert.match(refused.headers.get("retry-after") ?? "", /^[1-9][0-9]*$/);
     const body = (await refused.json()) as { errorClass: string; retryable: boolean };
-    assert.equal(body.errorClass, "rate_limited");
+    assert.equal(body.errorClass, "stream_limited");
     assert.equal(body.retryable, true);
     // Another customer is not affected by the first one's cap.
     assert.equal((await open("demo-customer-002")).response.status, 200);
@@ -257,4 +259,47 @@ test("a stream is ended at its maximum age, and its slot is freed for the reconn
     // The client reconnects, as the web app's stream reader does when a stream ends.
     assert.equal((await open("demo-customer-001")).response.status, 200);
   });
+});
+
+test("a client that stops reading has its connection closed by the server, not left open", async () => {
+  const app = buildApp({
+    realtimeStreamLimits: { drainWaitMs: 100, maxUnsentBytes: 256 * 1024 },
+  });
+  await app.listen({ host: "127.0.0.1", port: 0 });
+  const address = app.server.address();
+  if (!address || typeof address === "string") throw new Error("no test server address");
+  // Watch the server's side of every connection, to see whether it really closes.
+  const serverSockets: net.Socket[] = [];
+  app.server.on("connection", (socket: net.Socket) => serverSockets.push(socket));
+  const client = net.connect(address.port, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve) => client.once("connect", () => resolve()));
+    client.write(
+      "GET /v1/realtime/stream HTTP/1.1\r\nHost: localhost\r\n" +
+        "Authorization: Bearer demo-customer-001\r\n\r\n",
+    );
+    // Read just the answer's first bytes, then stop reading for good.
+    await new Promise<void>((resolve) => client.once("data", () => resolve()));
+    client.pause();
+    assert.equal(serverSockets.length, 1);
+    const serverSocket = serverSockets[0]!;
+    const closed = new Promise<boolean>((resolve) => {
+      serverSocket.once("close", () => resolve(true));
+      setTimeout(() => resolve(false), LIMIT_TEST_WAIT_MS);
+    });
+    // Big events fill the network buffers in front of the paused reader.
+    const big = "x".repeat(64 * 1024);
+    for (let i = 0; i < 400 && !serverSocket.destroyed; i += 1) {
+      realtimeEventBus.publish({
+        type: "turn_received",
+        customerId: "customer-001",
+        timestamp: new Date().toISOString(),
+        message: big,
+      });
+    }
+    assert.equal(await closed, true, "the server kept the slow reader's connection open");
+  } finally {
+    client.destroy();
+    await app.close();
+  }
 });
