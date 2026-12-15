@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Conversation } from "../conversation/store.js";
 import { buildApp } from "../server.js";
 import { FileJsonRecordStore } from "./file-json-record-store.js";
 import {
+  idempotencyHooks,
+  type IdempotentReplyStore,
   isRetryableStatus,
   keptReply,
   MAX_KEPT_REPLY_BYTES,
   MemoryIdempotentReplies,
   REPLAYED_HEADER,
+  WAIT_BUDGET_MS,
 } from "./idempotent-replies.js";
 import { withTempDir } from "./test-temp-dir.js";
 
@@ -183,4 +187,106 @@ test("end to end: a turn refused by the rate limit is not kept, so its retry run
       await app.close();
     }
   });
+});
+
+/**
+ * The web app's chat limit (DEFAULT_UPSTREAM_TIMEOUT_MS in
+ * apps/web/app/api/chat/route.ts), written out here so the check does not
+ * lean on the constant under test.
+ */
+const WEB_APP_GIVES_UP_AFTER_MS = 25_000;
+
+/** Runs the hook's preHandler for one keyed request on fake timers; returns when it answered and what. */
+async function timedRetry(t: TestContext, replies: IdempotentReplyStore) {
+  const sent: { status?: number; headers: Record<string, string>; body?: unknown } = {
+    headers: {},
+  };
+  const reply = {
+    status(code: number) {
+      sent.status = code;
+      return this;
+    },
+    header(name: string, value: string) {
+      sent.headers[name] = value;
+      return this;
+    },
+    headers(values: Record<string, string>) {
+      Object.assign(sent.headers, values);
+      return this;
+    },
+    send(body: unknown) {
+      sent.body = body;
+      return this;
+    },
+  };
+  const request = {
+    headers: { "idempotency-key": "turn-busy-0001" },
+    user: { customerId: "c" },
+    body: { message: "What is my balance?" },
+    log: { error: () => {} },
+  };
+  const state = { answered: false };
+  void idempotencyHooks(replies)
+    .preHandler(request as unknown as FastifyRequest, reply as unknown as FastifyReply)
+    .then(() => {
+      state.answered = true;
+    });
+  // Moves the fake clock on 100 ms at a time, up to 100 s, until the hook answers.
+  let elapsedMs = 0;
+  while (!state.answered && elapsedMs < 100_000) {
+    t.mock.timers.tick(100);
+    elapsedMs += 100;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return { answered: state.answered, elapsedMs, sent };
+}
+
+test("a retry of a run still going on another copy waits within the web app's limit, then gets 409 with Retry-After", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const waitsOffered: number[] = [];
+  // Another copy's run that never ends: each look settles only after 25 s, as one remote wait did before.
+  const busyElsewhere: IdempotentReplyStore = {
+    begin: async (_customer, _key, _fingerprint, waitMs) => {
+      waitsOffered.push(waitMs ?? Number.NaN);
+      return { kind: "wait", settled: new Promise((resolve) => setTimeout(resolve, 25_000)) };
+    },
+    finish: async () => {},
+    abandon: async () => {},
+  };
+  const { answered, elapsedMs, sent } = await timedRetry(t, busyElsewhere);
+  assert.ok(answered, "the hook answered");
+  assert.ok(
+    elapsedMs < WEB_APP_GIVES_UP_AFTER_MS,
+    `answered after ${elapsedMs} ms, before the web app gives up at ${WEB_APP_GIVES_UP_AFTER_MS} ms`,
+  );
+  assert.ok(elapsedMs >= WAIT_BUDGET_MS, "and only once the wait budget was used");
+  assert.equal(sent.status, 409);
+  assert.equal(sent.headers["retry-after"], "1");
+  const body = sent.body as { error: string; retryable: boolean };
+  assert.equal(body.error, "This request is still being answered");
+  assert.equal(body.retryable, true);
+  // The store is told how much of the budget is left, so its own polling stops in time too.
+  assert.equal(waitsOffered[0], WAIT_BUDGET_MS);
+  assert.ok(waitsOffered.every((ms) => ms <= WAIT_BUDGET_MS));
+});
+
+test("a retry of a run in this process that never ends also gives up within the web app's limit", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const replies = new MemoryIdempotentReplies();
+  // The first run holds the key and never finishes.
+  const first = await replies.begin("c", "turn-busy-0001", "unused");
+  assert.equal(first.kind, "run");
+  const { answered, elapsedMs, sent } = await timedRetry(
+    t,
+    // The retry's fingerprint must match the first run's, so it waits rather than conflicts.
+    {
+      begin: (customer, key) => replies.begin(customer, key, "unused"),
+      finish: async () => {},
+      abandon: async () => {},
+    },
+  );
+  assert.ok(answered, "the hook answered instead of waiting for ever");
+  assert.ok(elapsedMs < WEB_APP_GIVES_UP_AFTER_MS, `answered after ${elapsedMs} ms`);
+  assert.equal(sent.status, 409);
+  assert.equal(sent.headers["retry-after"], "1");
 });
