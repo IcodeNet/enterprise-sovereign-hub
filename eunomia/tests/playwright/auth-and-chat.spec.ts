@@ -322,6 +322,9 @@ const GOAL_DATE = `${GOAL_YEAR}-12-31`;
 /** A second goal, half a year later, for the home-deposit test. */
 const LATER_GOAL_YEAR = GOAL_YEAR + 1;
 const LATER_GOAL_DATE = `${LATER_GOAL_YEAR}-06-30`;
+/** A third goal, further out, for the suggested-goal test. */
+const FURTHER_GOAL_YEAR = GOAL_YEAR + 2;
+const FURTHER_GOAL_DATE = `${FURTHER_GOAL_YEAR}-03-31`;
 
 const COMPARE_HOLDINGS = "How do my savings compare with products listed on the platform?";
 
@@ -1433,12 +1436,12 @@ test("a mentioned goal is suggested, confirmed on the goal card, and saved as co
   const card = page.getByTestId("goal-card");
   await expect(card.getByLabel("A home deposit")).toBeChecked();
   await card.getByLabel("Amount (£)").fill("40000");
-  await card.getByLabel("By").fill("2029-03-31");
+  await card.getByLabel("By").fill(FURTHER_GOAL_DATE);
   await card.getByLabel("When might you need the money?").selectOption("not_before_target");
   await card.getByLabel(/Conservative/).check();
   await card.getByRole("button", { name: "Save my goal" }).click();
   await expect(page.getByTestId("goal-button")).toHaveText(
-    "Your goal: A home deposit: £40,000 by March 2029",
+    `Your goal: A home deposit: £40,000 by March ${FURTHER_GOAL_YEAR}`,
   );
 
   // The API the e2e servers run on (playwright.config.ts reads the same variable).
