@@ -32,6 +32,7 @@ import {
 } from "./platform/tool-bindings.js";
 import type { SavingsSourceFor } from "./approval/executors.js";
 import { registerRealtimeRoutes } from "./routes/realtime.js";
+import type { LiveStreamLimits } from "./realtime/live-stream.js";
 import {
   registerInboundRoutes,
   type InboundRouteConfig,
@@ -213,6 +214,8 @@ export interface BuildAppOptions {
   publicApi?: Pick<PublicApiDeps, "keys" | "publicConversations" | "customerGrants">;
   inboundPolicyEvaluator?: (intent: Intent) => IntentPolicyDecision;
   allowedCorsOrigins?: string[];
+  /** Test seam: the live-event stream's limits (realtime/live-stream.ts). Default: LIVE_STREAM_LIMITS. */
+  realtimeStreamLimits?: Partial<LiveStreamLimits>;
 }
 
 interface AppServices {
@@ -243,6 +246,7 @@ interface ChatRouteDeps {
   goals: GoalReader;
   devTools: boolean;
   writes: WriteService;
+  realtimeStreamLimits?: Partial<LiveStreamLimits>;
 }
 
 export function resolveExposeGuardrailVerdict(optionValue?: boolean, envValue?: string): boolean {
@@ -434,7 +438,7 @@ function registerRoutes(
   // Trace JSON and the live event stream feed the observability pane: developer tools only.
   if (chatDeps.devTools) {
     registerTraceRoutes(app, services.traceService);
-    registerRealtimeRoutes(app, allowedCorsOrigins);
+    registerRealtimeRoutes(app, allowedCorsOrigins, chatDeps.realtimeStreamLimits);
   }
   registerInboundRoutes(app, inboundDeps, inboundRouteConfig);
 }
@@ -931,6 +935,7 @@ export function buildApp(options: BuildAppOptions = {}) {
     handoff,
     goals: goals.reader,
     devTools: options.devTools ?? devToolsEnabled(),
+    realtimeStreamLimits: options.realtimeStreamLimits,
     writes,
   };
   const inboundRouteDeps: InboundRouteDeps = {
