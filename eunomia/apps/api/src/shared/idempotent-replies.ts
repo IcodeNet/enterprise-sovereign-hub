@@ -11,7 +11,9 @@
  *
  * - a repeat while the first is still running waits for it, for at most
  *   WAIT_BUDGET_MS in all, then gets a 409 "still being answered" with
- *   Retry-After;
+ *   Retry-After; if the first run ends with "try again" too late for a
+ *   whole turn to fit in the web app's limit (RUN_AFTER_WAIT_START_BY_MS),
+ *   the repeat gets the same 409 instead of running the turn;
  * - a final reply (2xx, or a 4xx that would come back the same) is kept for
  *   ten minutes and replayed, marked `idempotent-replayed: true`;
  * - a reply that says "try again" (408, 425, 429, 5xx) is not kept, so the
@@ -38,6 +40,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { FastifyReply, FastifyRequest, onSendHookHandler } from "fastify";
 import type { Pool } from "pg";
 import { errorReplyBody, TurnError } from "../errors/catalogue.js";
+import { TURN_TRACE_WRITTEN_BY_MS } from "../routes/chat-turn.js";
 import { isDatabaseUnavailableError } from "./database-unavailable.js";
 import { runMigration } from "./postgres-migrate.js";
 import { isRetryableStatus } from "./retry.js";
@@ -76,6 +79,17 @@ export const WEB_CHAT_LIMIT_MS = 25_000;
  * Retry-After instead of giving up on its own.
  */
 export const WAIT_BUDGET_MS = 20_000;
+/**
+ * The latest a retry that waited may still run the turn itself, counted from
+ * when its request arrived: 2 s, the web app's 25 s limit (WEB_CHAT_LIMIT_MS)
+ * less the longest turn (23 s, TURN_TRACE_WRITTEN_BY_MS). A retry waits when
+ * the first run is still going; if that run then ends with "try again" (a 503,
+ * say), the key is freed and the retry could run the turn. Started later than
+ * this, the turn could still be running when the web app gives up, so the
+ * retry frees the key again without running anything and answers 409 "still
+ * being answered" with Retry-After: the client's next retry runs it at once.
+ */
+export const RUN_AFTER_WAIT_START_BY_MS = WEB_CHAT_LIMIT_MS - TURN_TRACE_WRITTEN_BY_MS;
 /** Seconds a client is asked to wait before retrying a request whose first run is still going. */
 export const BUSY_RETRY_AFTER_SECONDS = 1;
 /** Seconds a client is asked to wait when the store cannot answer (as a turn whose trace could not be written). */
@@ -521,7 +535,13 @@ export function idempotencyHooks(
      * 25 s. Elapsed time is measured on this copy only.
      */
     const deadline = Date.now() + waitBudgetMs;
-    // A repeat that waited may find the first run's key freed ("try again"): then it runs.
+    // When the request arrived, by Fastify's own clock, as the turn's 23 s are counted.
+    const arrivedAt = Date.now() - reply.elapsedTime;
+    let waited = false;
+    /*
+     * A repeat that waited may find the first run's key freed ("try again"):
+     * then it runs, but only if a whole turn still fits in the web app's limit.
+     */
     for (let attempt = 0; attempt < 3; attempt += 1) {
       let begun: Begin;
       try {
@@ -564,6 +584,15 @@ export function idempotencyHooks(
           });
       }
       if (begun.kind === "run") {
+        if (waited && Date.now() - arrivedAt > RUN_AFTER_WAIT_START_BY_MS) {
+          // Too late for a whole turn: free the key unrun, so the client's retry runs it.
+          await replies
+            .abandon(begun.claim)
+            .catch((error: unknown) =>
+              request.log.error({ err: error }, "idempotency key could not be freed"),
+            );
+          break;
+        }
         claimed.set(request, begun.claim);
         return;
       }
@@ -580,11 +609,12 @@ export function idempotencyHooks(
           .send(begun.reply.payload);
       }
       const left = deadline - Date.now();
+      waited = true;
       if (left <= 0 || !(await settledWithin(begun.settled, left))) break;
     }
     /*
      * Still claimed by someone else when the budget ran out (or after three
-     * looks): tell the client to try again shortly, as the public API's
+     * looks), or freed too late to run a whole turn: tell the client to try again shortly, as the public API's
      * receipt does for a message "being answered" (routes/public-api.ts).
      */
     return reply
