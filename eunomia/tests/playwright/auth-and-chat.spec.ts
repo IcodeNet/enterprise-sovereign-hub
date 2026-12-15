@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { waitForLivePage } from "./page-ready.js";
 
 async function sendTurn(page: import("@playwright/test").Page, message: string): Promise<void> {
   await page.getByPlaceholder("Ask Eunomia something").fill(message);
@@ -45,6 +46,10 @@ test("chat flow works with valid bearer token", async ({ page }) => {
 
   await expect(page.getByRole("heading", { name: "Eunomia", exact: true })).toBeVisible();
   await expect(page.getByTestId("progress-empty-state")).toBeVisible();
+  // Issue #166: the heading and the empty panel are drawn by the server, so
+  // they show before the page responds. Typing then was lost, the Send button
+  // stayed disabled, and the test failed now and then (see page-ready.ts).
+  await waitForLivePage(page);
 
   await sendTurn(page, "what is my balance?");
 
@@ -899,7 +904,7 @@ test("the turn rail and the observability cards stay in sync, both ways", async 
   await expect(coverageCard).toHaveAttribute("data-selected", "false");
 
   // Observability -> rail and chat: pick the second turn's card.
-  await coverageCard.getByRole("button", { name: /Show this turn/ }).click();
+  await coverageCard.getByRole("button", { name: /^Show in chat: / }).click();
   await expect(ticks.nth(1)).toHaveAttribute("aria-current", "true");
   await expect(coverageCard).toHaveAttribute("data-selected", "true");
   // The customer's own message: the balance answer's pill now shows the same question.
@@ -1389,6 +1394,9 @@ test("a long set in one conversation keeps every turn in the pane, and the pane 
   page,
 }) => {
   await page.goto("/chat");
+  // Before the page responds, the token below would not be applied and the
+  // Scenario Player would not open (issue #166, see page-ready.ts).
+  await waitForLivePage(page);
   await setBearerToken(page, "demo-customer-006");
   await page.getByTestId("scenario-player-button").click();
   const player = page.getByTestId("scenario-player");

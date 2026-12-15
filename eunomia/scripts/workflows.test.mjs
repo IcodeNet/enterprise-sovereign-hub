@@ -15,7 +15,9 @@
  *   publish-book.yml is the one exception: it publishes the course book to
  *   GitHub Pages, which needs its own write permissions.
  * - .github/dependabot.yml (GitHub's weekly dependency-update pull requests)
- *   still covers the Eunomia workspace, the actions and both Dockerfiles.
+ *   still covers the Eunomia workspace, the actions and both Dockerfiles,
+ *   and still holds back the OpenTelemetry versions @langfuse/otel does not
+ *   accept yet (its npm `ignore` entries).
  *
  * The files are read as text (no YAML package is a direct dependency here),
  * with \n or \r\n line endings (a Windows checkout).
@@ -246,5 +248,25 @@ test("Dependabot covers the Eunomia workspace, the actions and both Dockerfiles,
       `${ecosystem}: an open pull request limit of 5 or fewer`,
     );
     assert.match(body, /groups:/, `${ecosystem}: updates grouped`);
+  }
+});
+
+test("Dependabot holds back the OpenTelemetry versions @langfuse/otel does not accept yet", () => {
+  // Remove this test with the ignore entries once @langfuse/otel accepts them.
+  const text = readFileSync(new URL(".github/dependabot.yml", REPO), "utf8").replace(/\r\n/g, "\n");
+  const npm = text.split(/\n(?=\s{2}- package-ecosystem:)/).find((e) => /"npm"/.test(e));
+  assert.ok(npm, "dependabot.yml has no npm entry");
+  const held = {
+    "@opentelemetry/exporter-trace-otlp-http": ">= 0.300.0",
+    "@opentelemetry/otlp-exporter-base": ">= 0.300.0",
+    "@opentelemetry/api": ">= 1.10.0",
+  };
+  for (const [name, range] of Object.entries(held)) {
+    const escaped = name.replace(/[/.]/g, "\\$&");
+    assert.match(
+      npm,
+      new RegExp(`- dependency-name: "${escaped}"\\n\\s+versions: \\["${range}"\\]`),
+      `npm: ignore ${name} at ${range}`,
+    );
   }
 });

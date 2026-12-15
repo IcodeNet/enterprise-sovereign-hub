@@ -46,8 +46,16 @@ type Props = {
   onSignInAs?: (token: string) => void;
 };
 
-/** Long enough for the page to re-render after a reply, so the next turn sees it. */
+/** A short pause between turns. The next turn does not rely on it: see waitForRenderAfter. */
 const BETWEEN_TURNS_MS = 60;
+/** How often to look whether the page has drawn again after a turn. */
+const RENDER_POLL_MS = 20;
+/**
+ * The most to wait for that, so a page that never draws again cannot stop a
+ * series for good. A turn always changes the page (its question, its reply,
+ * the busy state), so in practice the wait ends long before this.
+ */
+const RENDER_WAIT_LIMIT_MS = 10_000;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -113,9 +121,31 @@ export function ScenarioPlayer({
   const stopRequested = useRef(false);
   /** The latest send: it is rebuilt each render, and a series must use the one that saw the last reply. */
   const sendRef = useRef(send);
+  /** How many times the page has been drawn: each drawing gives sendRef a fresh send. */
+  const renders = useRef(0);
   useEffect(() => {
     sendRef.current = send;
+    renders.current += 1;
   });
+
+  /**
+   * Waits until the page has been drawn again since `seen` (a count from
+   * `renders`), so sendRef holds a send built from the latest state.
+   *
+   * Issue #166: the series used to wait a fixed 60 ms after each reply and
+   * then send the next question. On a busy machine the page had not been
+   * drawn again by then, so sendRef still held the send from while the last
+   * turn was running. That send saw the chat as busy and refused the
+   * question: the question was marked "failed", although it was never sent,
+   * and it got no card in the Observability pane. Had it been sent, it would
+   * have carried the conversation as it was before the last reply.
+   */
+  async function waitForRenderAfter(seen: number): Promise<void> {
+    const giveUpAt = Date.now() + RENDER_WAIT_LIMIT_MS;
+    while (renders.current === seen && Date.now() < giveUpAt) {
+      await wait(RENDER_POLL_MS);
+    }
+  }
 
   const visibleSets = setsFor(library.sets, team);
   const set = visibleSets.find((candidate) => candidate.source === source) ?? visibleSets[0];
@@ -126,7 +156,9 @@ export function ScenarioPlayer({
   async function playScenario(scenario: Scenario & { set?: string }, run: string | null) {
     const setName = scenario.set ?? set?.source;
     if (freshConversation) {
+      const seen = renders.current;
       startNewConversation();
+      await waitForRenderAfter(seen);
       await wait(BETWEEN_TURNS_MS);
     }
     const kinds: TurnKind[] = [];
@@ -137,6 +169,8 @@ export function ScenarioPlayer({
         asCustomer(said, library.placeholders),
         run && experimentId ? experimentId : undefined,
       );
+      // Counted at once, before the page can draw the reply.
+      const seen = renders.current;
       kinds.push(turnKind(sent));
       traces.push(sent?.traceId);
       if (run && experimentId && sent?.traceId) {
@@ -151,6 +185,8 @@ export function ScenarioPlayer({
       }
       setResults((current) => ({ ...current, [resultKey(scenario)]: [...kinds] }));
       setTraceIds((current) => ({ ...current, [resultKey(scenario)]: [...traces] }));
+      // A question that was not sent (null) changed nothing, so there is nothing to wait for.
+      if (sent) await waitForRenderAfter(seen);
       await wait(BETWEEN_TURNS_MS);
     }
   }

@@ -1,0 +1,44 @@
+import { expect, type Page } from "@playwright/test";
+
+/**
+ * How long the page may take to become live: 15 s, not the usual 5 s. A
+ * `next dev` server sends large, unshrunk development scripts that the
+ * browser must download and run before React takes over, and on a busy
+ * machine the first page of a run has taken more than 5 s to do that. This
+ * measures the test machine, not the app: every check after it keeps the
+ * usual 5 s.
+ */
+const PAGE_LIVE_TIMEOUT_MS = 15_000;
+
+/**
+ * Waits until the chat page is live: React has taken over the page the server
+ * sent ("hydration"), so typing and clicks reach the page's own code (issue
+ * #166).
+ *
+ * Why this is needed: `page.goto` returns once the browser's "load" event
+ * fires, but React can finish hydrating a little after that, more so on a
+ * busy machine or a freshly started dev server. Until then the page looks
+ * finished (the server already drew the heading, the message box and the
+ * empty panels), yet nothing behind it runs:
+ * - text typed into the message box is not seen by React, so the Send button
+ *   stays disabled and the click waits until the test runs out of time;
+ * - a token typed into "Bearer token" is never applied, so the page keeps the
+ *   default customer;
+ * - a panel opened then (for example the Observability pane or the
+ *   Installation panel) closes again or never reads its data, because React
+ *   did not see it open.
+ * A test that acted at once failed now and then, and passed on its retry.
+ *
+ * The signal: the Observability pane's connection status says "Connected"
+ * (`data-status="connected"`). The page connects to the live event stream from
+ * its own code, which only runs after hydration, so this cannot show early.
+ * It needs the developer view (the pane is a developer tool) and a valid
+ * token, which every page starts with (the demo customer).
+ */
+export async function waitForLivePage(page: Page): Promise<void> {
+  await expect(page.getByTestId("observability-connection-status")).toHaveAttribute(
+    "data-status",
+    "connected",
+    { timeout: PAGE_LIVE_TIMEOUT_MS },
+  );
+}
