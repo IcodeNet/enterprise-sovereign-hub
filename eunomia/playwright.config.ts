@@ -7,6 +7,16 @@ import {
   DEFAULT_DEMO_BEARER_TOKEN,
 } from "./apps/api/src/auth/demo-tokens.js";
 import { LOCAL_LANGFUSE, isSwitchOff } from "./scripts/dev-env.mjs";
+import {
+  apiPort,
+  apiUrl,
+  devToolsOffApiPort,
+  devToolsOffApiUrl,
+  devToolsOffWebPort,
+  devToolsOffWebUrl,
+  webPort,
+  webUrl,
+} from "./tests/playwright/e2e-servers.js";
 
 /**
  * Browser tests do not need Langfuse, and their turns would clutter your dev
@@ -25,25 +35,35 @@ const e2eLangfuse =
  * turns piled into your local dev data, and an approval from an earlier run
  * could be returned to a later one.
  */
-const e2eDataDir = mkdtempSync(join(tmpdir(), "eunomia-e2e-"));
-const e2eStores = {
-  EUNOMIA_APPROVAL_STORE_PATH: join(e2eDataDir, "approvals.json"),
-  EUNOMIA_CHALLENGE_STORE_PATH: join(e2eDataDir, "challenges.json"),
-  EUNOMIA_TRACE_STORE_PATH: join(e2eDataDir, "traces.json"),
-  EUNOMIA_POLICY_AUDIT_PATH: join(e2eDataDir, "policy-audit.jsonl"),
-  // Stores added 2026-11-04: kept with the e2e data, never the dev server's files.
-  EUNOMIA_CONVERSATION_STORE_PATH: join(e2eDataDir, "conversations.json"),
-  EUNOMIA_FEEDBACK_STORE_PATH: join(e2eDataDir, "feedback.json"),
-  EUNOMIA_REVIEW_OUTBOX_PATH: join(e2eDataDir, "review-outbox.json"),
-  EUNOMIA_WRITE_STORE_PATH: join(e2eDataDir, "writes.json"),
-  // Labels and experiments (roadmap 15a): never into the repo's clients folder from a test run.
-  EUNOMIA_CLIENT_FILES_DIR: join(e2eDataDir, "clients"),
+function e2eStoresIn(dataDir: string): Record<string, string> {
+  return {
+    EUNOMIA_APPROVAL_STORE_PATH: join(dataDir, "approvals.json"),
+    EUNOMIA_CHALLENGE_STORE_PATH: join(dataDir, "challenges.json"),
+    EUNOMIA_TRACE_STORE_PATH: join(dataDir, "traces.json"),
+    EUNOMIA_POLICY_AUDIT_PATH: join(dataDir, "policy-audit.jsonl"),
+    // Stores added 2026-11-04: kept with the e2e data, never the dev server's files.
+    EUNOMIA_CONVERSATION_STORE_PATH: join(dataDir, "conversations.json"),
+    EUNOMIA_FEEDBACK_STORE_PATH: join(dataDir, "feedback.json"),
+    EUNOMIA_REVIEW_OUTBOX_PATH: join(dataDir, "review-outbox.json"),
+    EUNOMIA_WRITE_STORE_PATH: join(dataDir, "writes.json"),
+    // Labels and experiments (roadmap 15a): never into the repo's clients folder from a test run.
+    EUNOMIA_CLIENT_FILES_DIR: join(dataDir, "clients"),
+  };
+}
+const e2eStores = e2eStoresIn(mkdtempSync(join(tmpdir(), "eunomia-e2e-")));
+/** The developer-tools-off API keeps its own folder, so two servers never write one file. */
+const devToolsOffStores = e2eStoresIn(mkdtempSync(join(tmpdir(), "eunomia-e2e-dev-tools-off-")));
+
+/** Settings both web servers share; each adds its own API address and switch. */
+const e2eWebEnv = {
+  NEXT_PUBLIC_EUNOMIA_APPROVAL_POLL_MS: "2000",
+  NEXT_PUBLIC_EUNOMIA_BEARER_TOKEN: DEFAULT_DEMO_BEARER_TOKEN,
+  NEXT_PUBLIC_EUNOMIA_DEMO_PROFILE_TOKENS:
+    "demo-customer-001,demo-customer-002,demo-customer-003,demo-customer-004,demo-customer-005,demo-customer-006",
 };
 
-const webPort = readPort("EUNOMIA_E2E_WEB_PORT", 3000);
-const apiPort = readPort("EUNOMIA_E2E_API_PORT", 8787);
-const webUrl = `http://127.0.0.1:${webPort}`;
-const apiUrl = `http://127.0.0.1:${apiPort}`;
+/** The folder of tests that run against the developer-tools-off pair (tests/playwright/e2e-servers.ts). */
+const DEV_TOOLS_OFF_TESTS = /dev-tools-off[\\/]/;
 
 export default defineConfig({
   testDir: "./tests/playwright",
@@ -79,33 +99,55 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
       env: {
+        ...e2eWebEnv,
         NEXT_PUBLIC_EUNOMIA_API_URL: apiUrl,
-        NEXT_PUBLIC_EUNOMIA_APPROVAL_POLL_MS: "2000",
-        NEXT_PUBLIC_EUNOMIA_BEARER_TOKEN: DEFAULT_DEMO_BEARER_TOKEN,
-        NEXT_PUBLIC_EUNOMIA_DEMO_PROFILE_TOKENS:
-          "demo-customer-001,demo-customer-002,demo-customer-003,demo-customer-004,demo-customer-005,demo-customer-006",
         EUNOMIA_NEXT_DIST_DIR: ".next-playwright-qa",
+      },
+    },
+    /**
+     * The developer-tools-off pair (E09, doc 23 item 1): production's default.
+     * Started after the usual pair; it adds about half a minute to a run from
+     * a fresh dev server, most of it the web server's first compile of /chat.
+     */
+    {
+      command: "pnpm --filter @eunomia/api start",
+      url: `${devToolsOffApiUrl}/health`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      env: {
+        PORT: String(devToolsOffApiPort),
+        EUNOMIA_DEV_TOOLS: "off",
+        EUNOMIA_AUTH_TOKENS_JSON: DEMO_AUTH_TOKENS_JSON,
+        EUNOMIA_ALLOWED_ORIGINS: devToolsOffWebUrl,
+        ...devToolsOffStores,
+        EUNOMIA_RATE_LIMIT_PER_MINUTE: "1000",
+        ...e2eLangfuse,
+      },
+    },
+    {
+      command: `cd apps/web && pnpm dev -p ${devToolsOffWebPort}`,
+      url: `${devToolsOffWebUrl}/chat`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      env: {
+        ...e2eWebEnv,
+        NEXT_PUBLIC_EUNOMIA_API_URL: devToolsOffApiUrl,
+        // Read when the web app is built (next dev builds as it serves): any value but "on" is off.
+        NEXT_PUBLIC_EUNOMIA_DEV_TOOLS: "off",
+        EUNOMIA_NEXT_DIST_DIR: ".next-playwright-qa-dev-tools-off",
       },
     },
   ],
   projects: [
     {
       name: "chromium",
+      testIgnore: DEV_TOOLS_OFF_TESTS,
       use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "chromium-dev-tools-off",
+      testMatch: DEV_TOOLS_OFF_TESTS,
+      use: { ...devices["Desktop Chrome"], baseURL: devToolsOffWebUrl },
     },
   ],
 });
-
-function readPort(envName: string, fallback: number): number {
-  const raw = process.env[envName];
-  if (raw === undefined) {
-    return fallback;
-  }
-
-  const port = Number(raw);
-  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    throw new Error(`${envName} must be an integer between 1 and 65535.`);
-  }
-
-  return port;
-}

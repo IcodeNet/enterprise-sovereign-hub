@@ -17,8 +17,9 @@ test-results/
 # Next.js writes this on every dev, build and e2e run (the e2e build points it at
 # its own folder); Next.js says to keep it out of git. `pnpm typecheck` makes it.
 apps/web/next-env.d.ts
-# The separate Next.js build folder the Playwright run uses.
+# The separate Next.js build folders the Playwright run uses (developer tools on, and off).
 apps/web/.next-playwright-qa/
+apps/web/.next-playwright-qa-dev-tools-off/
 # The SBOM CI writes (pnpm sbom ... --out eunomia-sbom.cdx.json); it changes on every
 # run, so it is kept as a run artefact on GitHub, never committed.
 eunomia-sbom.cdx.json
