@@ -485,12 +485,18 @@ function signInAlternatives(spec, op, methods, where) {
   });
 }
 
-/** True when a caller who meets `held` also meets `needed`. */
-function meets(held, needed) {
+/**
+ * True when a caller who meets `held` also meets `needed`. Methods match when
+ * their definitions are the same; with `sameName`, a method whose name
+ * `sameName` accepts also matches the method of the same name, whatever its
+ * definition (used to set a redefinition aside and look for anything else).
+ */
+function meets(held, needed, sameName = () => false) {
   return needed.every((need) =>
     held.some(
       (have) =>
-        have.method === need.method && [...need.scopes].every((scope) => have.scopes.has(scope)),
+        (have.method === need.method || (have.name === need.name && sameName(have.name))) &&
+        [...need.scopes].every((scope) => have.scopes.has(scope)),
     ),
   );
 }
@@ -506,22 +512,6 @@ function describeAlternative(alternative) {
 
 function describeSignIn(alternatives) {
   return alternatives.map(describeAlternative).join(" or ");
-}
-
-/**
- * The sign-in methods named in `alternative` that are defined, under the same
- * name, both in the baseline and in the current spec, but differently: what a
- * caller must send for them has changed.
- */
-function redefinedMethods(alternative, context) {
-  return alternative
-    .map(({ name }) => name)
-    .filter(
-      (name) =>
-        context.baselineMethods.has(name) &&
-        context.currentMethods.has(name) &&
-        context.baselineMethods.get(name) !== context.currentMethods.get(name),
-    );
 }
 
 /**
@@ -543,24 +533,27 @@ function describeDefinition(spec, name) {
 /**
  * Sign-in (the operation's security). Stricter is breaking: a caller who
  * signed in the way v1 allowed is refused. Looser goes to `note` only: see
- * the file comment. When a sign-in method keeps its name but its definition
- * changes, that is said plainly, once per method, instead of as a stricter
- * and a looser sign-in at the same time (both would name the same method).
+ * the file comment.
+ *
+ * A sign-in method that keeps its name but changes its definition is said
+ * plainly, once per method and operation, instead of as "now needs" the same
+ * name. If, with that redefinition set aside, the sign-in is still stricter
+ * (say a new scope on another method), that is said too. A looser note is
+ * left out only when v1 already accepted the redefined method, by name, in
+ * the same way on this operation; a redefined method that this operation
+ * did not accept in v1 is a new way in and keeps its note.
  */
 function compareSignIn(before, after, context, where, say, note) {
   const old = signInAlternatives(context.baseline, before, context.baselineMethods, where);
   const now = signInAlternatives(context.current, after, context.currentMethods, where);
+  const isRedefined = (name) =>
+    context.baselineMethods.has(name) &&
+    context.currentMethods.has(name) &&
+    context.baselineMethods.get(name) !== context.currentMethods.get(name);
   const redefinedSaid = new Set();
   for (const held of old) {
     if (now.some((needed) => meets(held, needed))) continue;
-    const redefined = redefinedMethods(held, context);
-    if (redefined.length === 0) {
-      say(
-        `the sign-in it needs is stricter: a caller using ${describeAlternative(held)} is now ` +
-          `refused (it now needs ${describeSignIn(now)})`,
-      );
-      continue;
-    }
+    const redefined = held.map(({ name }) => name).filter(isRedefined);
     for (const name of redefined) {
       if (redefinedSaid.has(name)) continue;
       redefinedSaid.add(name);
@@ -571,12 +564,18 @@ function compareSignIn(before, after, context, where, say, note) {
           `now: ${describeDefinition(context.current, name)})`,
       );
     }
+    if (redefined.length === 0 || !now.some((needed) => meets(held, needed, isRedefined))) {
+      say(
+        `the sign-in it needs is stricter: a caller using ${describeAlternative(held)} is now ` +
+          `refused (it now needs ${describeSignIn(now)})`,
+      );
+    }
   }
   for (const held of now) {
-    if (old.some((needed) => meets(held, needed))) continue;
-    // A caller using a redefined method is "new" only because the method
-    // changed, which is reported above as breaking; it is not a looser sign-in.
-    if (redefinedMethods(held, context).length > 0) continue;
+    // Set a redefinition aside only where v1 accepted that name here already:
+    // then the caller is "new" only because the method changed, which is
+    // reported above as breaking.
+    if (old.some((needed) => meets(held, needed, isRedefined))) continue;
     note(
       `the sign-in it needs is looser: a caller using ${describeAlternative(held)} is now ` +
         `accepted (v1 needed ${describeSignIn(old)}). This does not break partners, but ` +
@@ -722,6 +721,11 @@ function actionsProperty(text) {
   return actionsData(text).replaceAll(":", "%3A").replaceAll(",", "%2C");
 }
 
+/** One GitHub Actions warning line, with its title and message escaped. */
+export function actionsWarning(title, message) {
+  return `::warning title=${actionsProperty(title)}::${actionsData(message)}`;
+}
+
 function countOperations(spec) {
   return Object.values(spec.paths).reduce(
     (sum, item) => sum + METHODS.filter((method) => item[method]).length,
@@ -780,9 +784,7 @@ function main(argv) {
   for (const { where, message } of notes) {
     console.log(`Note: ${where}: ${message}.`);
     if (inActions) {
-      console.log(
-        `::warning title=${actionsProperty(NOTE_TITLE)}::${actionsData(`${where}: ${message}.`)}`,
-      );
+      console.log(actionsWarning(NOTE_TITLE, `${where}: ${message}.`));
     }
   }
   if (problems.length === 0) {

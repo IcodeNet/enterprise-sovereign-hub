@@ -16,7 +16,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { UnsupportedSpecError, compareSpecs } from "./check-api-compat.mjs";
+import { UnsupportedSpecError, actionsWarning, compareSpecs } from "./check-api-compat.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./check-api-compat.mjs", import.meta.url));
 const BASELINE = new URL("../docs/api-baselines/public-api.v1.openapi.json", import.meta.url);
@@ -443,6 +443,100 @@ test("in GitHub Actions a looser sign-in is also a warning on the checks page", 
     { GITHUB_ACTIONS: "true" },
   );
   assert.equal(broken.status, 1);
+});
+
+test("a GitHub Actions warning escapes what would end or split its line", () => {
+  // In the title a colon or comma would end it; in the message a line break
+  // would split it, and % starts GitHub's own escapes.
+  assert.equal(
+    actionsWarning("Sign-in: looser, check", "GET /a: 100% open,\nreally\r"),
+    "::warning title=Sign-in%3A looser%2C check::GET /a: 100%25 open,%0Areally%0D",
+  );
+  // End to end: a route whose path holds % and a line break stays on one line.
+  const odd = "/public/v1/odd%path\nnext";
+  const before = structuredClone(FIXTURE);
+  before.paths = { [odd]: structuredClone(FIXTURE.paths[PATH]) };
+  const after = structuredClone(before);
+  after.paths[odd].get.security = [];
+  const result = run(before, after, [], { GITHUB_ACTIONS: "true" });
+  assert.equal(result.status, 0, result.stderr);
+  const warnings = result.stdout.split("\n").filter((line) => line.startsWith("::warning"));
+  assert.equal(warnings.length, 1, result.stdout);
+  assert.match(warnings[0], /GET \/public\/v1\/odd%25path%0Anext: the sign-in it needs is looser/);
+});
+
+/**
+ * Specs for a sign-in method `pk` that keeps its name but is redefined: a key
+ * in the X-Old header in v1, in the X-New header now. `getUsesPkNow` lets GET
+ * accept pk too (v1 GET accepted only platformKey); `postUsesPk` makes POST
+ * use pk in both versions.
+ */
+function redefinedPk({ postUsesPk }) {
+  const before = structuredClone(FIXTURE);
+  before.components.securitySchemes.pk = { type: "apiKey", in: "header", name: "X-Old" };
+  if (postUsesPk) before.paths[PATH].post.security = [{ pk: [] }];
+  const after = structuredClone(before);
+  after.components.securitySchemes.pk = { type: "apiKey", in: "header", name: "X-New" };
+  after.paths[PATH].get.security = [{ platformKey: [] }, { pk: [] }];
+  return { before, after };
+}
+
+const PK_REDEFINED =
+  "the definition of the sign-in method pk changed in components.securitySchemes " +
+  "(the spec's list of sign-in methods), so a caller signing in the way v1 described is now " +
+  "refused (v1: in=header name=X-Old type=apiKey; now: in=header name=X-New type=apiKey)";
+const GET_PK_LOOSER =
+  `GET ${PATH}: the sign-in it needs is looser: a caller using pk is now accepted ` +
+  "(v1 needed platformKey). This does not break partners, but check that opening it up was meant";
+
+test("a redefined method that a route did not accept in v1 still gets a looser note", () => {
+  // Only GET uses pk, and only now: a new way in, not a redefinition here.
+  const one = redefinedPk({ postUsesPk: false });
+  const notesOne = [];
+  assert.deepEqual(compareSpecs(one.before, one.after, notesOne), []);
+  assert.deepEqual(
+    notesOne.map(({ where, message }) => `${where}: ${message}`),
+    [GET_PK_LOOSER],
+  );
+  // POST used pk in v1 too: POST's redefinition is breaking, and GET's note stays.
+  const two = redefinedPk({ postUsesPk: true });
+  const notesTwo = [];
+  assert.deepEqual(
+    compareSpecs(two.before, two.after, notesTwo).map(
+      ({ where, message }) => `${where}: ${message}`,
+    ),
+    [`POST ${PATH}: ${PK_REDEFINED}`],
+  );
+  assert.deepEqual(
+    notesTwo.map(({ where, message }) => `${where}: ${message}`),
+    [GET_PK_LOOSER],
+  );
+});
+
+test("a redefined method is reported once per route, even in two alternatives", () => {
+  const { before, after } = redefinedPk({ postUsesPk: false });
+  before.paths[PATH].get.security = [{ pk: [] }, { pk: ["read"] }];
+  after.paths[PATH].get.security = [{ pk: [] }];
+  const notes = [];
+  assert.deepEqual(
+    compareSpecs(before, after, notes).map(({ where, message }) => `${where}: ${message}`),
+    [`GET ${PATH}: ${PK_REDEFINED}`],
+  );
+  assert.deepEqual(notes, []);
+});
+
+test("a stricter scope beside a redefined method is reported as well", () => {
+  const { before, after } = redefinedPk({ postUsesPk: false });
+  before.paths[PATH].get.security = [{ pk: [], platformKey: [] }];
+  after.paths[PATH].get.security = [{ pk: [], platformKey: ["read"] }];
+  assert.deepEqual(
+    compareSpecs(before, after).map(({ where, message }) => `${where}: ${message}`),
+    [
+      `GET ${PATH}: ${PK_REDEFINED}`,
+      `GET ${PATH}: the sign-in it needs is stricter: a caller using pk together with ` +
+        "platformKey is now refused (it now needs pk together with platformKey with the scope(s) read)",
+    ],
+  );
 });
 
 // Rule 7: fewer allowed key names (propertyNames) in a request.
