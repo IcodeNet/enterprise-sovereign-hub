@@ -127,6 +127,7 @@ import {
 } from "./shared/rate-limit.js";
 import { maintenanceResponse, readMaintenance } from "./shared/maintenance.js";
 import { closeConnectionsWhileStopping, stopGracefullyOnSignals } from "./shared/graceful-stop.js";
+import { watchPoolErrors } from "./shared/pg-pool-errors.js";
 import { readiness } from "./shared/readiness.js";
 
 const DEFAULT_APPROVAL_STORE_PATH = "./data/approvals.json";
@@ -544,9 +545,9 @@ function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
   const url = process.env.EUNOMIA_DATABASE_URL;
   if (!url) return null;
   const pool = new pg.Pool({ connectionString: url, max: 5, ...POSTGRES_TIME_LIMITS });
-  // An idle connection the database ends (a restart, an administrator) is reported here;
-  // without a handler Node treats it as an uncaught error and stops the whole server.
-  pool.on("error", (error) => app.log.warn({ err: error }, "idle database connection lost"));
+  // A connection the database ends, idle or checked out by a store, is logged rather
+  // than stopping the whole server (shared/pg-pool-errors.ts says why).
+  watchPoolErrors(pool, app.log);
   app.addHook("onClose", async () => pool.end());
   return pool;
 }
