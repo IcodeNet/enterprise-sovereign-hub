@@ -19,7 +19,7 @@
  */
 
 import type { FastifyInstance } from "fastify";
-import { DEFAULT_TURN_DEADLINE_MS } from "../routes/chat-turn.js";
+import { TURN_TRACE_WRITTEN_BY_MS } from "../routes/chat-turn.js";
 
 /** The signals that ask the API to stop: a platform's stop, and Ctrl+C. */
 export const STOP_SIGNALS = ["SIGTERM", "SIGINT"] as const;
@@ -31,12 +31,16 @@ export const EXIT_CLEAN = 0;
 export const EXIT_STOP_FAILED = 1;
 
 /**
- * The longest normal request is a chat turn, cut off by its own deadline
- * (20 seconds). Imported, not copied, so the two cannot drift apart.
+ * The longest normal request is a chat turn: its 20-second deadline, then
+ * at most until 23 seconds after the request arrived for its trace write
+ * (TURN_TRACE_WRITTEN_BY_MS, E11 doc 19 section 4, item 15). The policy
+ * audit append after it has no limit of its own yet (an owner decision,
+ * same item); the close-steps margin below is what covers it.
+ * Imported, not copied, so the two cannot drift apart.
  * server.ts already imports routes/chat-turn.ts, so this adds no module to
  * the server and no core-to-domain import (the layer boundary check).
  */
-export const LONGEST_REQUEST_MS = DEFAULT_TURN_DEADLINE_MS;
+export const LONGEST_REQUEST_MS = TURN_TRACE_WRITTEN_BY_MS;
 /** Time for the close steps after the last request: flushing spans, ending the pool. */
 const CLOSE_STEPS_MARGIN_MS = 5_000;
 /**
@@ -47,7 +51,7 @@ const CLOSE_STEPS_MARGIN_MS = 5_000;
  * exits on its own terms; a test checks both, and that compose matches.
  */
 export const PLATFORM_STOP_GRACE_MS = 30_000;
-/** How long a graceful stop may take: 25 seconds, below PLATFORM_STOP_GRACE_MS. */
+/** How long a graceful stop may take: 28 seconds, below PLATFORM_STOP_GRACE_MS. */
 export const GRACEFUL_STOP_LIMIT_MS = LONGEST_REQUEST_MS + CLOSE_STEPS_MARGIN_MS;
 
 export interface GracefulStopOptions {

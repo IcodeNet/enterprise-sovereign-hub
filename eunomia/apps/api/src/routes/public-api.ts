@@ -40,7 +40,11 @@ import {
   StartConversation,
   WriteLookup,
 } from "./public-api-schemas.js";
-import { persistTurnOutcomeWithPolicy } from "./turn-outcome.js";
+import {
+  AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS,
+  persistTurnOutcomeWithPolicy,
+  requestArrivedAt,
+} from "./turn-outcome.js";
 import { runTurn, sharedTurnPorts } from "./turn-runner.js";
 import { turnRecordRef } from "../shared/turn-facts.js";
 
@@ -524,6 +528,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
     const outcome = turnReply.outcome;
     const persisted = await persistTurnOutcomeWithPolicy({
       app,
+      requestArrivedAt: requestArrivedAt(reply),
       traceService: deps.traceService,
       policyAuditService: deps.policyAuditService,
       strictAuditOutcomes: deps.strictAuditOutcomes,
@@ -543,7 +548,20 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
       goal: turnRecordRef(goal),
     });
     if (persisted === false) {
-      await abandon();
+      /**
+       * The receipt is released so the retry that Retry-After invites is
+       * answered, not refused as "being answered". Not awaited: when the turn
+       * could not be recorded the database is usually what is wrong, and
+       * waiting for the delete could hold this reply past its limit
+       * (TURN_TRACE_WRITTEN_BY_MS). If the delete is late or fails, the
+       * receipt stays "in progress": a retry gets the 409 "being answered"
+       * with Retry-After: 1 (retryable) until the delete lands, or until
+       * RECEIPT_TAKEOVER_MS lets the retry take the receipt over.
+       */
+      abandon().catch((error: unknown) =>
+        request.log.error({ err: error, traceId }, "message receipt not released after a 503"),
+      );
+      reply.header("retry-after", String(AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS));
       return sendPublicError(reply, 503, "unavailable", "The turn could not be recorded.", {
         trace_id: traceId,
         retryable: true,
