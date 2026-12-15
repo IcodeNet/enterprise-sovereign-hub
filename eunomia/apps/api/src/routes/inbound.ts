@@ -13,7 +13,10 @@ import type { PolicyAuditRecord } from "../policy-audit/contracts.js";
 import type { PolicyAuditService } from "../policy-audit/service.js";
 import { isSha256Hex } from "../shared/hash.js";
 import type { TraceService } from "../trace/service.js";
-import { persistTurnOutcomeWithPolicy } from "./turn-outcome.js";
+import {
+  AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS,
+  persistTurnOutcomeWithPolicy,
+} from "./turn-outcome.js";
 import { breakersFromEnv, newTurnContext, type ChatTurnDeps, type TurnReply } from "./chat-turn.js";
 import { BreakerRegistry } from "../shared/circuit-breaker.js";
 import { runTurn, sharedTurnPorts } from "./turn-runner.js";
@@ -311,7 +314,10 @@ export function registerInboundRoutes(
     const turnStartedAt = Date.now();
     const customerId = body.data.customerId;
     const auditUnavailable = () =>
-      reply.status(503).send({ error: "audit persistence unavailable", traceId });
+      reply
+        .status(503)
+        .header("retry-after", String(AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS))
+        .send({ error: "audit persistence unavailable", traceId });
 
     // The same per-customer limit as web chat.
     const decision = deps.rateLimiter?.take(customerId) ?? { allowed: true };

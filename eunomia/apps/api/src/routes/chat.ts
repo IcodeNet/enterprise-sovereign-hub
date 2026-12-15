@@ -26,7 +26,10 @@ import { authenticateRequest } from "../auth/auth.js";
 import type { TraceService } from "../trace/service.js";
 import { buildChallenge, buildExplanation } from "./chat-support.js";
 import { GivenConsent, portfolioConsent, type ConsentRecord } from "../agent/consent.js";
-import { persistTurnOutcomeWithPolicy } from "./turn-outcome.js";
+import {
+  AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS,
+  persistTurnOutcomeWithPolicy,
+} from "./turn-outcome.js";
 import {
   breakersFromEnv,
   tallyTurnRecords,
@@ -264,7 +267,10 @@ export function registerChatRoutes(
     const turnStartedAt = Date.now();
     reply.header("x-trace-id", traceId);
     const auditUnavailable = () =>
-      reply.status(503).send({ error: "audit persistence unavailable", traceId });
+      reply
+        .status(503)
+        .header("retry-after", String(AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS))
+        .send({ error: "audit persistence unavailable", traceId });
 
     // Over the per-customer limit: refuse before any work is done.
     const decision = options.rateLimiter?.take(request.user.customerId) ?? { allowed: true };

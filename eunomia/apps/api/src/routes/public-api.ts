@@ -40,7 +40,10 @@ import {
   StartConversation,
   WriteLookup,
 } from "./public-api-schemas.js";
-import { persistTurnOutcomeWithPolicy } from "./turn-outcome.js";
+import {
+  AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS,
+  persistTurnOutcomeWithPolicy,
+} from "./turn-outcome.js";
 import { runTurn, sharedTurnPorts } from "./turn-runner.js";
 import { turnRecordRef } from "../shared/turn-facts.js";
 
@@ -544,6 +547,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
     });
     if (persisted === false) {
       await abandon();
+      reply.header("retry-after", String(AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS));
       return sendPublicError(reply, 503, "unavailable", "The turn could not be recorded.", {
         trace_id: traceId,
         retryable: true,
