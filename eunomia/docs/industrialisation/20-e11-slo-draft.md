@@ -34,6 +34,7 @@ The targets are set **below** the hard limits already in the code, so a target i
 |-------|-------|----------------------------|
 | Whole chat turn (`DEFAULT_TURN_DEADLINE_MS`) | 20 s | The turn ends as `turn_deadline` with a fixed reply. |
 | A turn's trace write (`TURN_TRACE_WAIT_LIMIT_MS`, `TURN_TRACE_WRITTEN_BY_MS`) | 3 s, and never past 23 s after the request arrived | The turn is not served: 503 "audit persistence unavailable" with `Retry-After: 5`, counted as failed (section 2). |
+| A turn's trace write when the database cannot be reached (refused, ended, too slow: `isDatabaseUnavailableError`, doc 19 section 4, item 4) | no wait: as soon as the database's error comes back | The same 503 "audit persistence unavailable" with `Retry-After: 5` and the turn's trace id, counted as failed (section 2). Other database errors (a constraint violation, a bug) stay a 500. |
 | One tool call (`TOOL_TIME_LIMIT_MS`) | 8 s | The turn ends as `tool_unavailable`. |
 | One signed request to a platform (`DEFAULT_LIMITS`) | 5 s | The tool call fails; one retry after 150 ms. |
 | Composing with an online model (`COMPOSE_TIMEOUT_MS`) | 12 s (18 s for local Ollama) | The offline reply is served instead. |
