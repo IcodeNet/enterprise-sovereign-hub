@@ -146,6 +146,10 @@ shape check, E04 gap G4: it was dead, see
    (`app/chat/features/goals.tsx`) only where the installation has goals, so
    a council's browser never fetches them; see
    [`industrialisation/13-e01-extraction-plan.md`](industrialisation/13-e01-extraction-plan.md).
+   Since 2026-12-15 (E11) the API reads each `instance.json` once per
+   process, so an edit to it needs an API restart; `theme.json`, `logo.json`
+   and the test profiles file are still read on every request
+   ([`industrialisation/21-e11-throughput-profile.md`](industrialisation/21-e11-throughput-profile.md), section 4, item 1).
 2. **Every customer reply string** from the profile and the pack (care,
    errors, about card, consent, FAQ miss); a floor section in each pack
    (advice decline, crisis signpost); a council's own built-in FAQ or none,

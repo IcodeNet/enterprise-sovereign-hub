@@ -203,6 +203,42 @@ load: shared runners make the numbers too noisy. On Linux as root it runs
 PostgreSQL's commands as the `postgres` user, because PostgreSQL refuses root.
 See `docs/industrialisation/19-e11-resilience-inventory.md`, section 4, item 2.
 
+### Database fault test
+
+```sh
+pnpm fault:db                          # stop, then freeze, the database; each held 40 s
+pnpm fault:db --faults freeze --hold 30
+pnpm fault:db --help                   # every option and its default
+```
+
+`scripts/fault-db.mjs` checks what the API does when its database fails while
+chat turns are flowing (E11). It shares the load test's setup
+(`scripts/offline-harness.mjs`): the same refusal to run with a model key set,
+its own throwaway PostgreSQL under the temporary folder (it takes no
+`--database-url`, so it can never touch the shared development database on port
+5433), and the API started offline. For each fault it starts a fresh API, sends
+one chat turn every 250 ms and asks `/ready` every 100 ms, then:
+
+- **stop**: shuts the database down and starts it again;
+- **freeze**: pauses the database without closing anything, the way a hanging
+  database looks from outside. It sends SIGSTOP (an operating-system signal
+  that pauses a process where it stands) to the database's main process and
+  its child processes, and SIGCONT (the signal that lets them carry on)
+  afterwards. Only this run's own database processes are ever signalled.
+
+It reports how long `/ready` took to answer 503 (not ready), the error rate and
+reply codes while the database was down, how long turns took (fail fast, fail
+slowly, or hang), how long `/ready` took to answer 200 again, the first
+successful turn, and whether the API process itself kept running, compared
+with the draft targets of
+[doc 20](docs/industrialisation/20-e11-slo-draft.md) (notice within 10 s,
+recover within 50 s) as a report only. Results go to `load-results/` as JSON
+and markdown. On exit, failure or Ctrl+C it resumes a paused database before
+stopping anything, so no paused process is left behind. CI runs only its unit
+tests (`scripts/fault-db.test.mjs`). Linux only (it reads `/proc` to find the
+database's processes). Results and what they show:
+`docs/industrialisation/19-e11-resilience-inventory.md`, section 4, item 3.
+
 ## Auth model (clear mental model)
 
 Eunomia demo uses a simple API-token map, not OAuth and not JWT verification.
@@ -639,7 +675,7 @@ docker compose up --build
 The images are set up for production; the compose file turns the demo back on (docs/industrialisation/18-e10-deployment-inventory.md, section 4, item 5):
 
 - **Production by default.** Both images set `NODE_ENV=production`. For the API that turns on the start-up checks described under [Auth model](#auth-model-clear-mental-model) (for example a database is required and the published demo tokens are refused) and turns the developer tools off. `docker-compose.yml` sets `NODE_ENV: development` for the API, because this local demo uses the demo tokens and keeps its data in files. Do not copy that line to a real deployment.
-- **Not root.** Both images run as the unprivileged `node` user that the Node.js base image provides (`USER 1000:1000`, its user and group number). The code stays owned by root, so the running app cannot change it; only the folders it writes to belong to `node`: `apps/api/data` (the file stores) and each installation's `clients/<installation>/labels`, `experiments` and `datasets` (what the developer view saves) in the API image, `apps/web/.next` (Next.js's cache) in the web image. The rest of `clients/` (settings, tools, corpus) stays read-only.
+- **Not root.** Both images run as the unprivileged `node` user that the Node.js base image provides (`USER 1000:1000`, its user and group number). The code stays owned by root, so the running app cannot change it; only the folders it writes to belong to `node`: `apps/api/data` (the file stores) and each installation's `clients/<installation>/labels`, `experiments` and `datasets` (what the developer view saves) in the API image, `apps/web/.next` (Next.js's cache) in the web image. The rest of `clients/` (settings, tools, corpus) stays read-only. The API reads an installation's `instance.json` once per process, so an edit to it needs an API restart (`theme.json`, `logo.json` and the test profiles file are still read on every request; [doc 21](docs/industrialisation/21-e11-throughput-profile.md), section 4, item 1).
 - **Health check built in.** Each image has a `HEALTHCHECK` (a command Docker runs inside the container to ask whether the app still answers): the API's `/health`, the web app's `/chat`, every 30 seconds, using Node's own `fetch`. Three failures in a row mark the container unhealthy. The web check only shows the web app answers, not that the API is up. The compose file replaces both with faster checks so `web` starts sooner.
 - **Fixed base image.** Both start from `node:22-alpine` pinned by its digest (the content fingerprint of one exact image), so a rebuild uses the same base until someone changes it; `apps/api/Dockerfile` says how.
 - **Release stamp.** Both Dockerfiles take the commit as the build argument `EUNOMIA_RELEASE` (a value handed to `docker build` with `--build-arg`). The API image keeps it as a setting and writes it on every trace as `release`, so a trace names the commit that answered it; the web image, which shows no version, only puts it in its labels. Without the argument it is `dev`. The compose file passes it from your shell: `EUNOMIA_RELEASE=$(git rev-parse HEAD) docker compose up --build` (plain `docker compose up --build` stamps `dev`). Both images also carry OCI labels (standard name=value notes stored in the image that registries and scanners read; see them with `docker image inspect`): the commit, the repository address and the build time. CI tags each image `ci` and with the full commit id, and checks the API image reports that commit (docs/industrialisation/18-e10-deployment-inventory.md, section 4.3).

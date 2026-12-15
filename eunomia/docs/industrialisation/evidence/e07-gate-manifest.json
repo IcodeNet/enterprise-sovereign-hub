@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 240,
-    "combinedSha256": "38c4541e87331b54dbb56792c13bf52cc6eff4fb7e513511f1692aa8295ad323",
+    "combinedSha256": "89df40c066c5fe6e207d6ef9c081cb56acd888ce663aedb67c28fde730091aba",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -252,7 +252,7 @@
       {
         "path": "apps/api/src/domain/domain-pack.ts",
         "kind": "code",
-        "sha256": "610cfe4f8850328873f2fb4720a61974118d1df9c1450117bf0c5a907649b99b"
+        "sha256": "af7705fd79c88194c2c570319b151901a716e8cb66671c51eb0a22d0d1fc393a"
       },
       {
         "path": "apps/api/src/domain/goals-feature.ts",
@@ -347,7 +347,7 @@
       {
         "path": "apps/api/src/knowledge/corpus-faq.ts",
         "kind": "code",
-        "sha256": "8a0330ebdccb07b11ab9312f0788c078b1951b2378ab6fd5645d9ab36c3ccf93"
+        "sha256": "cb9ef9f1a2a459d7575cdeb64a6f194780eed24885c39ab9a4196b28438678fc"
       },
       {
         "path": "apps/api/src/platform/authenticate.ts",
@@ -637,7 +637,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "8e47914be0f46083dff61270c47dbf075f3d574d3a7e6b35d0ce0946e78f203b"
+        "sha256": "66f334786e8d32b1773f725349649dfa0d3d9e9bb54f6bde0b8b9846cfa4e744"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -697,7 +697,7 @@
       {
         "path": "apps/api/src/shared/pg-pool-errors.ts",
         "kind": "code",
-        "sha256": "9c9b3cd055024675ec948945881189f32ed81949f530a242bcb7d75ba0303308"
+        "sha256": "19b394cf01c20599d8d5e4cc9dddacb52e202d0e52809c416fcce538c2e48f97"
       },
       {
         "path": "apps/api/src/shared/postgres-api-presence.ts",
@@ -898,7 +898,7 @@
       {
         "path": "package.json",
         "kind": "config",
-        "sha256": "7672bd2e049246737dd33319cbc2575ad80e5f50d3eec461812b0eacc5cd27ea",
+        "sha256": "b78f930e9ac0d5f89cf39dcf97a75b999e8647819e3c727ad8f2f6cd3331b48d",
         "reason": "defines `pnpm eval:gate` and the pinned pnpm version"
       },
       {
