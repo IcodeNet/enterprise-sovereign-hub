@@ -161,6 +161,7 @@ and a `turn_failed` live event. The web UI renders a retry button when
 |---|---|---|---|---|
 | `input_invalid` | Schema check failed | 400 | no | "I couldn't read that message. Please try again." |
 | `rate_limited` | Customer over their limit | 429 | after wait | "You're sending messages quickly. Please wait a moment." |
+| `stream_limited` | Developer view's live-event stream over its caps (added by E11, doc 19 section 1.10) | 429 + `Retry-After` | after wait | "Too many live-event streams are open. The developer view reconnects by itself in a few seconds." |
 | `auth_unavailable` | Identity service down or timed out | 503 | yes | "We can't confirm it's you right now. Please try again shortly." |
 | `auth_invalid` | Bad or expired token | 401 | no | Sign-in prompt |
 | `maintenance` | Maintenance switch on | 503 + `Retry-After` | later | "Eunomia is down for planned maintenance until {time}." |

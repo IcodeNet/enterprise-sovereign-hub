@@ -82,7 +82,7 @@ Status: **proposed 2026-12-09** (E02, enterprise authentication and authorisatio
 - Renewal is one at a time only inside one web server process. With several copies of the web app, two copies can renew the same session at once, and a provider that gives a new refresh token each time may refuse the second, which signs the person out. Fixing that needs the server-side session list above (or sticky routing of a person to one copy).
 - The 30-second reuse of a finished renewal means the provider's own "this refresh token was used twice" alarm is not raised for requests inside that window.
 - If the provider cannot be reached while the access token still has time left, the person stays signed in on the current token; the session ends only when it has actually expired.
-- The realtime stream is checked when it connects. A stream already open is not cut when its token expires; the next connection renews the token first.
+- The realtime stream is checked when it connects. A stream already open is not cut when its token expires; the next connection renews the token first. (Since E11, an open stream is ended after at most 10 minutes and the browser reconnects, so an expired token is noticed within that time; [doc 19](../industrialisation/19-e11-resilience-inventory.md), section 1.10.)
 - `EUNOMIA_WEB_SESSION_SECRET` must be random, for example from `openssl rand -base64 48`. A memorable phrase of 32 characters is accepted, but it is weak.
 - A half-configured app answers sign-in requests with a 500 that names the missing setting names. No secrets are shown.
 
