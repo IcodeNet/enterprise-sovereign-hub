@@ -512,7 +512,7 @@ test("a tool whose data breaks its schema ends the turn as tool_invalid_output, 
     /getAccountDetails output broke its schema: 0\.balance\.minorUnits/,
   );
   assert.doesNotMatch(error?.message ?? "", /1250000/, "the message names where, never the value");
-  assert.equal(deps.breakers.get("tool:balance").isOpen(), false, "not an outage");
+  assert.equal(await deps.breakers.get("tool:balance").isOpen(), false, "not an outage");
 });
 
 test("a tool's answer without its evidence is not served", async () => {

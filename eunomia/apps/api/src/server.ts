@@ -129,7 +129,8 @@ import { JsonlPolicyAuditStore } from "./policy-audit/store.js";
 import type { PolicyAuditRecord } from "./policy-audit/contracts.js";
 import type { OnlineComposer } from "./agent/online-composer.js";
 import { POLICY_AUDIT_OUTCOMES, POLICY_AUDIT_STRICT_POLICY } from "./policy-audit/strict-policy.js";
-import type { ChatTurnDeps } from "./routes/chat-turn.js";
+import { breakersFromEnv, type ChatTurnDeps } from "./routes/chat-turn.js";
+import { SharedBreakers, type DependencyBreakers } from "./shared/circuit-breaker.js";
 import { ERROR_CATALOGUE, errorReplyBody, TurnError } from "./errors/catalogue.js";
 import {
   CustomerRateLimiter,
@@ -224,6 +225,8 @@ export interface BuildAppOptions {
   inboundReplayGuard?: InboundReplayGuard;
   /** Test seam: where Idempotency-Key replies are kept. Default: Postgres with a database, else memory. */
   idempotentReplies?: IdempotentReplyStore;
+  /** Test seam: the model and tool breakers. Default: Postgres with a database (no trace file), else memory. */
+  breakers?: DependencyBreakers;
   /** Test seam: the public API's stores. Default: Postgres, or no public API without a database. */
   publicApi?: Pick<PublicApiDeps, "keys" | "publicConversations" | "customerGrants">;
   inboundPolicyEvaluator?: (intent: Intent) => IntentPolicyDecision;
@@ -262,6 +265,7 @@ interface ChatRouteDeps {
   writes: WriteService;
   realtimeStreamLimits?: Partial<LiveStreamLimits>;
   idempotentReplies: IdempotentReplyStore;
+  breakers?: DependencyBreakers;
 }
 
 export function resolveExposeGuardrailVerdict(optionValue?: boolean, envValue?: string): boolean {
@@ -441,6 +445,7 @@ function registerRoutes(
       flaggedTurns: services.reviewOutbox ?? null,
       writes: chatDeps.writes,
       idempotentReplies: chatDeps.idempotentReplies,
+      ...(chatDeps.breakers ? { breakers: chatDeps.breakers } : {}),
     },
   );
   registerApprovalRoutes(app, services.approvalService);
@@ -797,6 +802,34 @@ export function buildApp(options: BuildAppOptions = {}) {
 
   // One limiter for both channels: a customer's limit counts turns however they arrive.
   const rateLimiter = new CustomerRateLimiter(options.rateLimit ?? rateLimitFromEnv());
+  /*
+   * The model and tool breakers are kept in PostgreSQL when this server keeps
+   * its turns' records there, so when one API copy finds a model or tool down
+   * every copy on the database stops calling it (doc 19 section 4, item 9).
+   * One set for every channel. A server given a trace file (tests, e2e) is a
+   * single copy: each channel keeps its own set in memory, as before, so test
+   * files running side by side never trip each other's breakers.
+   */
+  const sharedBreakers = Boolean(pool && !options.traceStorePath);
+  const breakers: DependencyBreakers | undefined =
+    options.breakers ??
+    (pool && sharedBreakers
+      ? new SharedBreakers(pool, breakersFromEnv(), {
+          onError: (error, action) =>
+            app.log.warn(
+              { err: error, breakerAction: action },
+              "shared breaker store failed; this copy's own breakers still apply",
+            ),
+        })
+      : undefined);
+  // Said once at start, so an operator running several copies can see the breakers are shared.
+  const breakerStore = breakers instanceof SharedBreakers ? "postgres" : "memory";
+  app.log.info(
+    { breakerStore },
+    breakerStore === "postgres"
+      ? "model and tool breakers kept in PostgreSQL: one copy finding a dependency down stops every copy calling it"
+      : "model and tool breakers kept in this process's memory: each API copy opens its own",
+  );
   const executors = options.approvalExecutors ?? defaultApprovalExecutors();
   // Refuse to start if an action the policy can send to a reviewer could never run.
   assertExecutorsCover(executors);
@@ -962,6 +995,7 @@ export function buildApp(options: BuildAppOptions = {}) {
               app.log.warn({ err: error }, "idempotent reply sweep or wait failed"),
           })
         : new MemoryIdempotentReplies()),
+    ...(breakers ? { breakers } : {}),
   };
   const inboundRouteDeps: InboundRouteDeps = {
     approvalService: services.approvalService,
@@ -987,6 +1021,7 @@ export function buildApp(options: BuildAppOptions = {}) {
             app.log.warn({ err: error }, "inbound replay sweep failed; retried next minute"),
           )
         : new MemoryInboundReplayGuard()),
+    ...(breakers ? { breakers } : {}),
   };
   // Spans are batched; send what is left when the server stops.
   app.addHook("onClose", async () => turnTelemetry.flush());

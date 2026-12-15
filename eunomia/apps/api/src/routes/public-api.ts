@@ -25,7 +25,7 @@ import { publicErrorFromCatalogue, sendPublicError } from "../platform/errors.js
 import type { PlatformKeyStore } from "../platform/keys.js";
 import type { PolicyAuditRecord } from "../policy-audit/contracts.js";
 import type { PolicyAuditService } from "../policy-audit/service.js";
-import { BreakerRegistry } from "../shared/circuit-breaker.js";
+import { BreakerRegistry, type DependencyBreakers } from "../shared/circuit-breaker.js";
 import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
 import { unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
 import { turnContext } from "../trace/run-context.js";
@@ -63,6 +63,13 @@ export interface PublicApiDeps {
   customerGrants: CustomerGrantStore;
   conversations: ConversationStore;
   keyLimiter?: CustomerRateLimiter;
+  /**
+   * The model and tool circuit breakers. The server passes one set for every
+   * channel, kept in PostgreSQL whenever it has a database so every API copy
+   * obeys a breaker any copy opened; without one (and in route tests), a
+   * fresh set in this process's memory.
+   */
+  breakers?: DependencyBreakers;
   /**
    * False while this server has lost its "API server running" lock
    * (shared/postgres-api-presence.ts): every route answers 503 until it is retaken,
@@ -175,7 +182,7 @@ const partnerWrites = (writes: WriteService, partnerId: string): ChatTurnDeps["w
 
 export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDeps): void {
   const outputGuardCheck = composeOutputGuard(deps.outputGuardCheck);
-  const turnBreakers = new BreakerRegistry(breakersFromEnv());
+  const turnBreakers = deps.breakers ?? new BreakerRegistry(breakersFromEnv());
   const telemetry = deps.turnTelemetry ?? noopTurnTelemetry;
   const stores = deps.publicConversations;
   const grants = deps.customerGrants;

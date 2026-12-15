@@ -50,7 +50,7 @@ import {
 } from "./chat-turn.js";
 import type { ReviewOutbox } from "../review/review-outbox.js";
 import { flagFor } from "../review/live-flags.js";
-import { BreakerRegistry } from "../shared/circuit-breaker.js";
+import { BreakerRegistry, type DependencyBreakers } from "../shared/circuit-breaker.js";
 import { runTurn, sharedTurnPorts } from "./turn-runner.js";
 import type { WriteService } from "../writes/service.js";
 import { noopTurnTelemetry, type TurnTelemetry } from "../trace/turn-telemetry.js";
@@ -141,6 +141,13 @@ interface ChatRouteOptions {
    * without one (and in route tests), a fresh store in this process's memory.
    */
   idempotentReplies?: IdempotentReplyStore;
+  /**
+   * The model and tool circuit breakers. The server passes one set for every
+   * channel, kept in PostgreSQL whenever it has a database so every API copy
+   * obeys a breaker any copy opened; without one (and in route tests), a
+   * fresh set in this process's memory.
+   */
+  breakers?: DependencyBreakers;
   /** The customer's saved goals (owner decisions 2026-11-04); none in route tests that do not need them. */
   goals?: GoalReader;
   /** The platform's writes, offered as a card web chat can show (docs/platform-tools.md, Writes). */
@@ -252,7 +259,7 @@ export function registerChatRoutes(
   const exposeGuardrailVerdict = options.exposeGuardrailVerdict === true;
   const outputGuardCheck = composeOutputGuard(outputGuardHook);
   const onlineComposer = options.onlineComposer ?? createOpenAIComposer();
-  const turnBreakers = new BreakerRegistry(breakersFromEnv());
+  const turnBreakers = options.breakers ?? new BreakerRegistry(breakersFromEnv());
   const turnTelemetry = options.turnTelemetry ?? noopTurnTelemetry;
   const deps: ChatTurnDeps = {
     ...sharedTurnPorts(),

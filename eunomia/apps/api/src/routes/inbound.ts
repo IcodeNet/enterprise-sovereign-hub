@@ -20,7 +20,7 @@ import {
   requestArrivedAt,
 } from "./turn-outcome.js";
 import { breakersFromEnv, newTurnContext, type ChatTurnDeps, type TurnReply } from "./chat-turn.js";
-import { BreakerRegistry } from "../shared/circuit-breaker.js";
+import { BreakerRegistry, type DependencyBreakers } from "../shared/circuit-breaker.js";
 import { runTurn, sharedTurnPorts } from "./turn-runner.js";
 import { noopTurnTelemetry, type TurnTelemetry } from "../trace/turn-telemetry.js";
 import { unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
@@ -80,6 +80,13 @@ export interface InboundRouteDeps {
    * without one, a list in this process's memory.
    */
   replayGuard?: InboundReplayGuard;
+  /**
+   * The model and tool circuit breakers. The server passes one set for every
+   * channel, kept in PostgreSQL whenever it has a database so every API copy
+   * obeys a breaker any copy opened; without one (and in route tests), a
+   * fresh set in this process's memory.
+   */
+  breakers?: DependencyBreakers;
 }
 
 function allowedChannelIds(raw: string | undefined): Set<string> {
@@ -198,7 +205,7 @@ export function registerInboundRoutes(
 ): void {
   const outputGuardCheck = composeOutputGuard(deps.outputGuardCheck);
   const replayGuard = deps.replayGuard ?? new MemoryInboundReplayGuard();
-  const turnBreakers = new BreakerRegistry(breakersFromEnv());
+  const turnBreakers = deps.breakers ?? new BreakerRegistry(breakersFromEnv());
   const turnDeps = (log: ChatTurnDeps["log"]): ChatTurnDeps => ({
     ...sharedTurnPorts(),
     evaluateIntentPolicy: deps.policyEvaluator ?? evaluateIntentPolicy,

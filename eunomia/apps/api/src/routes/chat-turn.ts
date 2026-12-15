@@ -36,7 +36,7 @@ import {
   type HistoryMessage,
   type OnlineComposer,
 } from "../agent/online-composer.js";
-import type { BreakerRegistry } from "../shared/circuit-breaker.js";
+import type { DependencyBreakers } from "../shared/circuit-breaker.js";
 import type { LlmCall, TokenUsage } from "../agent/llm-call.js";
 import type { FaqSearch } from "@eunomia/tools/kit";
 import { MODEL_CATALOGUE } from "../agent/model-catalogue.js";
@@ -413,8 +413,11 @@ export interface ChatTurnDeps {
   now(): number;
   isoNow(): string;
   newId(): string;
-  /** One circuit breaker per dependency ("compose:<model>", "tool:<intent>"), shared across turns. */
-  breakers: BreakerRegistry;
+  /**
+   * One circuit breaker per dependency ("compose:<model>", "tool:<intent>"),
+   * shared across turns, and across API copies when kept in PostgreSQL.
+   */
+  breakers: DependencyBreakers;
   /** Waits before a retry; stops early if the turn's deadline passes. */
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
   /** Denial-of-wallet guard: daily allowance per access code and the monthly ceiling. */
@@ -1145,7 +1148,7 @@ export const runTool: ChatTurnStep<Consented, Tooled> = {
     const startedAt = deps.now();
     // One breaker per record tool: a platform's failing bin-day system must not stop its balance reads.
     const breaker = deps.breakers.get(`tool:${classification.recordTool ?? classification.intent}`);
-    if (breaker.isOpen()) {
+    if (await breaker.isOpen()) {
       throw new TurnError("tool_unavailable", `tool breaker open for ${classification.intent}`);
     }
     const recordSpec = classification.recordTool
@@ -1203,11 +1206,11 @@ export const runTool: ChatTurnStep<Consented, Tooled> = {
       try {
         result = await read();
       } catch (error) {
-        breaker.recordFailure();
+        await breaker.recordFailure();
         throw new TurnError("tool_unavailable", "tool read failed twice", { cause: error });
       }
     }
-    breaker.recordSuccess();
+    await breaker.recordSuccess();
     /**
      * A tool's answer without its evidence (source, as-of time, version) is
      * not served: nothing could say where its figures came from (roadmap
@@ -1268,7 +1271,7 @@ export const composeReply: ChatTurnStep<Tooled, Composed> = {
       } else if (!isFreeModel(model) && !deps.spendGuard.isPriced(model)) {
         // Spend that cannot be counted cannot be capped.
         modelMode.fallbackReason = "model_not_priced";
-      } else if (deps.breakers.get(`compose:${model}`).isOpen()) {
+      } else if (await deps.breakers.get(`compose:${model}`).isOpen()) {
         // The provider has been failing (or told us to back off): skip it, serve the offline reply.
         modelMode.fallbackReason = "breaker_open";
       } else {
@@ -1311,7 +1314,7 @@ export const composeReply: ChatTurnStep<Tooled, Composed> = {
           result = { ...result, reply: composed };
           modelMode.used = "online";
           modelMode.model = model;
-          breaker.recordSuccess();
+          await breaker.recordSuccess();
         } catch (composeError) {
           deps.log.warn(
             { traceId: ctx.turn.traceId, err: composeError },
@@ -1335,7 +1338,7 @@ export const composeReply: ChatTurnStep<Tooled, Composed> = {
             composeError.providerCode === "insufficient_quota"
           ) {
             // Retrying cannot help: stop calling until an operator resets it, and alert.
-            breaker.openUntilReset("insufficient_quota");
+            await breaker.openUntilReset("insufficient_quota");
             modelMode.fallbackReason = "model_quota_exhausted";
             deps.log.error(
               { traceId: ctx.turn.traceId, model, errorClass: "model_quota_exhausted" },
@@ -1345,9 +1348,9 @@ export const composeReply: ChatTurnStep<Tooled, Composed> = {
             composeError instanceof ProviderError &&
             composeError.retryAfterSeconds !== null
           ) {
-            breaker.openFor(composeError.retryAfterSeconds * 1_000);
+            await breaker.openFor(composeError.retryAfterSeconds * 1_000);
           } else {
-            breaker.recordFailure();
+            await breaker.recordFailure();
           }
         }
       }
