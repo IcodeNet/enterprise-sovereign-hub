@@ -807,12 +807,21 @@ export function buildApp(options: BuildAppOptions = {}) {
    * single copy: its limits stay in memory, so test files running side by
    * side never share a customer's count.
    */
-  const limiterFor = (config: RateLimitConfig, scope: RateLimitScope): RateLimiter =>
-    pool && !options.traceStorePath
+  const limiterFor = (config: RateLimitConfig, scope: RateLimitScope): RateLimiter => {
+    const shared = Boolean(pool && !options.traceStorePath);
+    // Said once at start, so an operator running several copies can see the count is shared.
+    app.log.info(
+      { rateLimitScope: scope, rateLimitStore: shared ? "postgres" : "memory" },
+      shared
+        ? "rate limit kept in PostgreSQL: shared by every API copy on this database"
+        : "rate limit kept in this process's memory: each API copy counts on its own",
+    );
+    return pool && shared
       ? new PostgresRateLimiter(pool, config, scope, {
           onBackgroundError: (error) => app.log.warn({ err: error }, "rate limit sweep failed"),
         })
       : new CustomerRateLimiter(config);
+  };
   // One limiter for every channel: a customer's limit counts turns however they arrive.
   const rateLimiter =
     options.rateLimiter ?? limiterFor(options.rateLimit ?? rateLimitFromEnv(), "customer");

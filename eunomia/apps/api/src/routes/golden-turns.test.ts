@@ -10,7 +10,7 @@
  * behaviour is intended, and review the diff.
  */
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
@@ -134,12 +134,17 @@ function sign(customerId: string, message: string, externalMessageId: string, ti
 }
 
 let inboundSequence = 0;
+/*
+ * Message ids must differ within a run and between runs: with a database the
+ * replay check keeps every id for 5 minutes, so a second local run on the
+ * same database would refuse a repeated id as a duplicate (issue #140).
+ */
+const RUN_ID = randomUUID();
 
 async function inboundTurn(customerId: string, message: string): Promise<GoldenTurn> {
   return withApp({}, async (app, dir) => {
-    // The inbound replay cache is module-level (shared by every app in this process), so ids must differ.
     inboundSequence += 1;
-    const externalMessageId = `golden-message-${inboundSequence}`;
+    const externalMessageId = `golden-message-${RUN_ID}-${inboundSequence}`;
     const timestamp = Math.floor(Date.now() / 1000);
     const response = await app.inject({
       method: "POST",

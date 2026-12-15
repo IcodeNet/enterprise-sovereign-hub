@@ -6,7 +6,7 @@
  * row, no event and no wording.
  */
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
@@ -92,7 +92,8 @@ test("web chat: a step that throws fails closed with wording, an audit row and a
 test("inbound: a step that throws fails closed the same way", async () => {
   await withBrokenApp(async (app, dir) => {
     const message = "what is my balance?";
-    const externalMessageId = "turn-failure-1";
+    // A fresh id each run: the database replay check keeps ids for 5 minutes (issue #140).
+    const externalMessageId = `turn-failure-${randomUUID()}`;
     const timestamp = Math.floor(Date.now() / 1000);
     const signed = [
       ["channel", "telegram"],

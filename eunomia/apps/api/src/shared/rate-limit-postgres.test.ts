@@ -14,6 +14,7 @@ import Fastify from "fastify";
 import pg from "pg";
 import { platformAuthenticator } from "../platform/authenticate.js";
 import { MemoryPlatformKeyStore, newPlatformKey } from "../platform/keys.js";
+import { PostgresPlatformKeyStore } from "../platform/postgres-keys.js";
 import { buildApp } from "../server.js";
 import {
   LIMIT_STORE_UNAVAILABLE_RETRY_AFTER_SECONDS,
@@ -157,6 +158,77 @@ test(
 );
 
 test(
+  "under parallel load from two copies, no window of the stored turn times holds more than the limit",
+  needsDatabase,
+  async () => {
+    // A schema of its own, with a log of every turn the limiter counted (its own rows are pruned).
+    const schema = `rate_test_${randomUUID().replaceAll("-", "")}`;
+    const admin = new pg.Pool({ connectionString: databaseUrl });
+    await admin.query(`create schema ${schema}`);
+    const url = new URL(databaseUrl ?? "");
+    url.searchParams.set("options", `-c search_path=${schema}`);
+    const [poolA, poolB] = [0, 1].map(
+      () => new pg.Pool({ connectionString: url.toString(), max: 10 }),
+    );
+    try {
+      for (const [limit, windowMs] of [
+        [10, 300],
+        [5, 200],
+      ] as const) {
+        const config = { maxPerWindow: limit, windowMs };
+        const copies = [poolA!, poolB!].map(
+          (pool) => new PostgresRateLimiter(pool, config, "customer"),
+        );
+        await copies[0]!.ready();
+        await admin.query(
+          `create table if not exists ${schema}.counted (subject_id text, hit_at timestamptz);
+           create or replace function ${schema}.log_counted() returns trigger language plpgsql as
+             $log$ begin insert into ${schema}.counted values (new.subject_id, new.hit_at); return new; end $log$;
+           drop trigger if exists log_counted on ${schema}.rate_limit_hits;
+           create trigger log_counted after insert on ${schema}.rate_limit_hits
+             for each row execute function ${schema}.log_counted();`,
+        );
+        const me = subject();
+        // Twenty workers, ten on each copy, sending again at once for 1.5 s.
+        const until = Date.now() + 1_500;
+        let allowed = 0;
+        await Promise.all(
+          Array.from({ length: 20 }, async (_, i) => {
+            while (Date.now() < until) {
+              if ((await copies[i % 2]!.take(me)).allowed) allowed += 1;
+            }
+          }),
+        );
+        const stored = await admin.query<{ at_us: string }>(
+          `select (extract(epoch from hit_at) * 1000000)::bigint::text as at_us
+           from ${schema}.counted where subject_id = $1 order by hit_at`,
+          [me],
+        );
+        const times = stored.rows.map((row) => BigInt(row.at_us));
+        assert.equal(times.length, allowed, "every allowed turn was stored once");
+        assert.ok(allowed > limit, `the load crossed several windows (${allowed} allowed)`);
+        // For each stored time t, the turns counted in the window ending at t: (t - window, t].
+        const windowUs = BigInt(windowMs * 1000);
+        let worst = 0;
+        let first = 0;
+        for (let last = 0; last < times.length; last += 1) {
+          while (times[first]! <= times[last]! - windowUs) first += 1;
+          worst = Math.max(worst, last - first + 1);
+        }
+        assert.ok(
+          worst <= limit,
+          `limit ${limit} per ${windowMs} ms: one window held ${worst} turns`,
+        );
+      }
+    } finally {
+      await Promise.all([poolA!.end(), poolB!.end()]);
+      await admin.query(`drop schema ${schema} cascade`);
+      await admin.end();
+    }
+  },
+);
+
+test(
   "the window is 60 seconds by the database's clock: refused until the oldest turn is 60 s old",
   needsDatabase,
   async () => {
@@ -280,6 +352,53 @@ test(
     } finally {
       if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
       else process.env.EUNOMIA_DATABASE_URL = saved;
+      await admin.query(`drop schema ${schema} cascade`);
+      await admin.end();
+    }
+  },
+);
+
+test(
+  "a server started with a database keeps each platform key's limit in PostgreSQL, apart from customers'",
+  needsDatabase,
+  async () => {
+    const schema = `rate_test_${randomUUID().replaceAll("-", "")}`;
+    const admin = new pg.Pool({ connectionString: databaseUrl });
+    await admin.query(`create schema ${schema}`);
+    const url = new URL(databaseUrl ?? "");
+    url.searchParams.set("options", `-c search_path=${schema}`);
+    const keysPool = new pg.Pool({ connectionString: url.toString() });
+    const saved = process.env.EUNOMIA_DATABASE_URL;
+    process.env.EUNOMIA_DATABASE_URL = url.toString();
+    try {
+      const { key, secret } = newPlatformKey({
+        partnerId: "test-partner",
+        name: "rate",
+        scope: "runtime",
+        now: new Date().toISOString(),
+      });
+      await new PostgresPlatformKeyStore(keysPool).insert(key);
+      const app = buildApp({ logger: false });
+      try {
+        // Signed in and counted, then refused for its empty body: the key check ran.
+        const response = await app.inject({
+          method: "POST",
+          url: "/public/v1/conversations",
+          headers: { authorization: `Bearer ${secret}` },
+          payload: {},
+        });
+        assert.equal(response.statusCode, 400, response.body);
+      } finally {
+        await app.close();
+      }
+      const rows = await admin.query<{ limit_scope: string; subject_id: string; n: number }>(
+        `select limit_scope, subject_id, hits_in_window as n from ${schema}.rate_limit_windows`,
+      );
+      assert.deepEqual(rows.rows, [{ limit_scope: "platform_key", subject_id: key.keyId, n: 1 }]);
+    } finally {
+      if (saved === undefined) delete process.env.EUNOMIA_DATABASE_URL;
+      else process.env.EUNOMIA_DATABASE_URL = saved;
+      await keysPool.end();
       await admin.query(`drop schema ${schema} cascade`);
       await admin.end();
     }

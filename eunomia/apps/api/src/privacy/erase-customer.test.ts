@@ -69,6 +69,20 @@ async function seed(pool: pg.Pool, customerId: string) {
   await new PostgresRateLimiter(pool, { maxPerWindow: 30, windowMs: 60_000 }, "customer").take(
     customerId,
   );
+  // A platform key count under the same id is not the customer's: erasure must leave it.
+  await new PostgresRateLimiter(pool, { maxPerWindow: 30, windowMs: 60_000 }, "platform_key").take(
+    customerId,
+  );
+}
+
+/** Rows of the platform-key scope under this id, which erasure keeps. */
+async function keyRows(pool: pg.Pool, id: string): Promise<number> {
+  const result = await pool.query<{ n: number }>(
+    `select (select count(*) from rate_limit_windows where limit_scope = 'platform_key' and subject_id = $1)
+          + (select count(*) from rate_limit_hits where limit_scope = 'platform_key' and subject_id = $1) as n`,
+    [id],
+  );
+  return Number(result.rows[0]!.n);
 }
 
 test(
@@ -117,9 +131,14 @@ test(
       assert.equal(untouched.rows.idempotent_replies, 1);
       // And their rate-limit count.
       assert.equal(untouched.rows.rate_limit_windows, 1);
+      assert.equal(untouched.rows.rate_limit_hits, 1);
+      // Only the customer scope is erased: the key-scope rows under the same id stay.
+      assert.equal(await keyRows(pool, me), 2);
     } finally {
       await eraseCustomer(pool, other, { dryRun: false });
       await eraseCustomer(pool, me, { dryRun: false });
+      await pool.query("delete from rate_limit_hits where subject_id = any($1)", [[me, other]]);
+      await pool.query("delete from rate_limit_windows where subject_id = any($1)", [[me, other]]);
       await pool.end();
     }
   },

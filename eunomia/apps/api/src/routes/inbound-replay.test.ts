@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
+import { Writable } from "node:stream";
 import test from "node:test";
 import pg from "pg";
 import { buildApp } from "../server.js";
@@ -216,12 +217,26 @@ test("a replay store error other than an unreachable database answers the generi
     },
     forget: async () => {},
   };
-  const app = buildApp({ inboundRouteConfig: CONFIG, inboundReplayGuard: broken });
+  const logLines: string[] = [];
+  const logStream = new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      logLines.push(...chunk.toString("utf8").split("\n").filter(Boolean));
+      done();
+    },
+  });
+  const app = buildApp({
+    inboundRouteConfig: CONFIG,
+    inboundReplayGuard: broken,
+    logger: { level: "error", stream: logStream },
+  });
   try {
     const response = await app.inject(signedInbound(`broken-${randomUUID()}`));
     assert.equal(response.statusCode, 500, response.body);
     assert.equal(response.headers["retry-after"], undefined);
     assert.notEqual(response.json().error, "replay check unavailable");
+    // One failure, one error line: the generic handler logs it, the route does not as well.
+    const storeErrorLines = logLines.filter((line) => line.includes("inbound_replay_keys"));
+    assert.equal(storeErrorLines.length, 1, storeErrorLines.join("\n"));
   } finally {
     await app.close();
   }

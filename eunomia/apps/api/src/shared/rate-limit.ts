@@ -87,9 +87,13 @@ export type RateLimitScope = "customer" | "platform_key";
  *   one statement. It locks the subject's row (creating it if new), deletes
  *   that subject's requests that have left the window, then either records
  *   this request or works out Retry-After from the oldest one left. Every
- *   time is the database's `now()`. Two copies checking the same subject at
- *   the same moment queue on the row lock, so together they never allow more
- *   than the limit. Each request is inserted once and deleted once, so a
+ *   time is the database's clock read once the lock is held
+ *   (`clock_timestamp()`), never a copy's own. Not `now()`: that is when the
+ *   statement started, before any wait for the lock, so a check that waited
+ *   would stamp a time older than turns already counted and let more than
+ *   the limit into one window. Two copies checking the same subject at the
+ *   same moment queue on the row lock, so together they never allow more
+ *   than the limit in any window. Each request is inserted once and deleted once, so a
  *   check costs about the same however high the limit.
  */
 export const RATE_LIMIT_SCHEMA = `
@@ -113,27 +117,32 @@ create or replace function rate_limit_take(
 language plpgsql volatile as $take$
 declare
   v_window interval := make_interval(secs => p_window_ms / 1000);
+  v_now timestamptz;
   v_count integer;
   v_gone integer;
   v_oldest timestamptz;
 begin
   -- Lock the subject's row; a new subject's row is created already locked.
   insert into rate_limit_windows as w (limit_scope, subject_id, hits_in_window, expires_at)
-    values (p_scope, p_subject, 0, now())
+    values (p_scope, p_subject, 0, clock_timestamp())
     on conflict (limit_scope, subject_id) do update set hits_in_window = w.hits_in_window
     returning w.hits_in_window into v_count;
+  -- The database's time once the lock is held: not now(), which is when the
+  -- statement started, before any wait for the lock. Checks of one subject
+  -- then stamp and prune in the order they hold the lock.
+  v_now := clock_timestamp();
   -- Requests that have left the window no longer count.
   with gone as (
     delete from rate_limit_hits h
-    where h.limit_scope = p_scope and h.subject_id = p_subject and h.hit_at <= now() - v_window
+    where h.limit_scope = p_scope and h.subject_id = p_subject and h.hit_at <= v_now - v_window
     returning 1
   )
   select count(*)::integer into v_gone from gone;
   v_count := greatest(v_count - v_gone, 0);
   if v_count < p_max then
-    insert into rate_limit_hits (limit_scope, subject_id, hit_at) values (p_scope, p_subject, now());
+    insert into rate_limit_hits (limit_scope, subject_id, hit_at) values (p_scope, p_subject, v_now);
     update rate_limit_windows
-      set hits_in_window = v_count + 1, expires_at = now() + v_window
+      set hits_in_window = v_count + 1, expires_at = v_now + v_window
       where limit_scope = p_scope and subject_id = p_subject;
     return query select true, 0;
     return;
@@ -145,7 +154,7 @@ begin
   select min(h.hit_at) into v_oldest from rate_limit_hits h
     where h.limit_scope = p_scope and h.subject_id = p_subject;
   return query select false,
-    greatest(1, ceil(extract(epoch from (coalesce(v_oldest, now()) + v_window - now()))))::integer;
+    greatest(1, ceil(extract(epoch from (coalesce(v_oldest, v_now) + v_window - v_now))))::integer;
 end
 $take$;
 `;
