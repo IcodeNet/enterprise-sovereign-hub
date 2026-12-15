@@ -7,14 +7,18 @@ import { buildApp } from "../server.js";
 import { FileJsonRecordStore } from "./file-json-record-store.js";
 import {
   idempotencyHooks,
+  type Claim,
   type IdempotentReplyStore,
   isRetryableStatus,
   keptReply,
   MAX_KEPT_REPLY_BYTES,
   MemoryIdempotentReplies,
   REPLAYED_HEADER,
+  RUN_AFTER_WAIT_START_BY_MS,
   WAIT_BUDGET_MS,
+  WEB_CHAT_LIMIT_MS,
 } from "./idempotent-replies.js";
+import { TURN_TRACE_WRITTEN_BY_MS } from "../routes/chat-turn.js";
 import { withTempDir } from "./test-temp-dir.js";
 
 const ok = { status: 200, headers: { "content-type": "application/json" }, payload: "{}" };
@@ -202,6 +206,8 @@ async function timedRetry(t: TestContext, replies: IdempotentReplyStore) {
     headers: {},
   };
   const reply = {
+    // Fastify's time since the request arrived: it arrived as the hook began.
+    elapsedTime: 0,
     status(code: number) {
       sent.status = code;
       return this;
@@ -289,4 +295,62 @@ test("a retry of a run in this process that never ends also gives up within the 
   assert.ok(elapsedMs < WEB_APP_GIVES_UP_AFTER_MS, `answered after ${elapsedMs} ms`);
   assert.equal(sent.status, 409);
   assert.equal(sent.headers["retry-after"], "1");
+});
+
+/**
+ * A store where the first run is still going on another copy and ends with
+ * "try again" after `endsAfterMs`, freeing the key: the retry's next look
+ * claims it. Records each claim the retry frees without running.
+ */
+function firstRunEndsWithTryAgain(endsAfterMs: number) {
+  const freed: Claim[] = [];
+  let looks = 0;
+  const store: IdempotentReplyStore = {
+    begin: async (customerId, key) => {
+      looks += 1;
+      if (looks === 1) {
+        return {
+          kind: "wait",
+          settled: new Promise((resolve) => setTimeout(resolve, endsAfterMs)),
+        };
+      }
+      return { kind: "run", claim: { customerId, key, token: "retry-claim" } };
+    },
+    finish: async () => {},
+    abandon: async (claim) => {
+      freed.push(claim);
+    },
+  };
+  return { store, freed };
+}
+
+test("a whole turn started after a wait still fits in the web app's limit", () => {
+  assert.equal(RUN_AFTER_WAIT_START_BY_MS, WEB_CHAT_LIMIT_MS - TURN_TRACE_WRITTEN_BY_MS);
+  assert.equal(RUN_AFTER_WAIT_START_BY_MS, 2_000);
+});
+
+test("a retry whose wait ends too late for a whole turn frees the key unrun and gets 409 with Retry-After", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  // The first run answers 503 after 5 s: a turn started then could end 28 s after the retry arrived.
+  const { store, freed } = firstRunEndsWithTryAgain(5_000);
+  const { answered, elapsedMs, sent } = await timedRetry(t, store);
+  assert.ok(answered, "the hook answered");
+  assert.ok(elapsedMs < WEB_APP_GIVES_UP_AFTER_MS, `answered after ${elapsedMs} ms`);
+  assert.equal(sent.status, 409, "the retry did not run the turn");
+  assert.equal(sent.headers["retry-after"], "1");
+  assert.equal((sent.body as { error: string }).error, "This request is still being answered");
+  assert.deepEqual(
+    freed.map((claim) => claim.token),
+    ["retry-claim"],
+    "the key it claimed is freed, so the client's next retry runs the turn",
+  );
+});
+
+test("a retry whose wait ends in time for a whole turn runs it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const { store, freed } = firstRunEndsWithTryAgain(1_000);
+  const { answered, sent } = await timedRetry(t, store);
+  assert.ok(answered, "the hook let the turn through");
+  assert.equal(sent.status, undefined, "no reply from the hook: the route runs the turn");
+  assert.deepEqual(freed, []);
 });

@@ -51,18 +51,42 @@ function signedInboundAt(externalMessageId: string, timestamp: string) {
   };
 }
 
-async function claimsAndForgets(guard: InboundReplayGuard, other: InboundReplayGuard) {
-  const key = `replay-test:${randomUUID()}`;
-  assert.equal(await guard.claim(key, 1_000_000, 60_000), true, "first sight is accepted");
-  assert.equal(await other.claim(key, 1_000_500, 60_000), false, "a replay is refused");
-  assert.equal(await other.claim(key, 1_060_000, 60_000), true, "a run-out claim is taken over");
-  await guard.forget(key);
-  assert.equal(await other.claim(key, 1_060_001, 60_000), true, "a forgotten id is accepted");
+const MINUTE_MS = 60_000;
+const id = () => `replay-test:${randomUUID()}`;
+
+/** Waits (up to a second) until the id is gone from the table; true when it went. */
+async function removedSoon(pool: pg.Pool, key: string): Promise<boolean> {
+  for (let tries = 0; tries < 50; tries += 1) {
+    const result = await pool.query("select 1 from inbound_replay_keys where replay_key = $1", [
+      key,
+    ]);
+    if ((result.rowCount ?? 0) === 0) return true;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return false;
+}
+
+async function isKept(pool: pg.Pool, key: string): Promise<boolean> {
+  const result = await pool.query("select 1 from inbound_replay_keys where replay_key = $1", [key]);
+  return (result.rowCount ?? 0) === 1;
+}
+
+/** Puts a message id in the table as claimed by another copy an hour ago, and never swept since. */
+async function insertRunOut(pool: pg.Pool, key: string): Promise<void> {
+  await pool.query(
+    "insert into inbound_replay_keys (replay_key, expires_at) values ($1, now() - interval '1 hour')",
+    [key],
+  );
 }
 
 test("memory replay guard: refuses a replay, accepts it again once forgotten or run out", async () => {
   const guard = new MemoryInboundReplayGuard();
-  await claimsAndForgets(guard, guard);
+  const key = `replay-test:${randomUUID()}`;
+  assert.equal(await guard.claim(key, 1_000_000, MINUTE_MS), true, "first sight is accepted");
+  assert.equal(await guard.claim(key, 1_000_500, MINUTE_MS), false, "a replay is refused");
+  assert.equal(await guard.claim(key, 1_060_000, MINUTE_MS), true, "a run-out claim is taken over");
+  await guard.forget(key);
+  assert.equal(await guard.claim(key, 1_060_001, MINUTE_MS), true, "a forgotten id is accepted");
 });
 
 test(
@@ -109,11 +133,25 @@ test(
     ];
     const [a, b] = pools.map((pool) => new PostgresInboundReplayGuard(pool));
     try {
-      await claimsAndForgets(a!, b!);
-      // Ten claims of one id at once, from both copies: exactly one is accepted.
       const key = `replay-test:${randomUUID()}`;
+      assert.equal(await a!.claim(key, Date.now(), MINUTE_MS), true, "first sight is accepted");
+      assert.equal(await b!.claim(key, Date.now(), MINUTE_MS), false, "a replay is refused");
+      await a!.forget(key);
+      assert.equal(await b!.claim(key, Date.now(), MINUTE_MS), true, "a forgotten id is accepted");
+      const runOut = `replay-test:${randomUUID()}`;
+      await insertRunOut(pools[0]!, runOut);
+      assert.equal(
+        await b!.claim(runOut, Date.now(), MINUTE_MS),
+        true,
+        "a run-out id is taken over",
+      );
+      assert.equal(await a!.claim(runOut, Date.now(), MINUTE_MS), false, "and then refused again");
+      // Ten claims of one id at once, from both copies: exactly one is accepted.
+      const raced = `replay-test:${randomUUID()}`;
       const results = await Promise.all(
-        Array.from({ length: 10 }, (_, i) => (i % 2 === 0 ? a! : b!).claim(key, 2_000_000, 60_000)),
+        Array.from({ length: 10 }, (_, i) =>
+          (i % 2 === 0 ? a! : b!).claim(raced, Date.now(), MINUTE_MS),
+        ),
       );
       assert.equal(results.filter(Boolean).length, 1);
     } finally {
@@ -131,13 +169,9 @@ test("Postgres replay guard: run-out ids are removed, live ones kept", needsData
   const old = `replay-test:${randomUUID()}`;
   const live = `replay-test:${randomUUID()}`;
   try {
-    await guard.claim(live, Date.now(), 60_000);
-    // Claimed long ago, as if by another copy, and never swept since.
-    await pool.query(
-      "insert into inbound_replay_keys (replay_key, expires_at) values ($1, now() - interval '1 hour')",
-      [old],
-    );
-    assert.ok((await guard.removeExpired(Date.now())) >= 1);
+    await guard.claim(live, Date.now(), MINUTE_MS);
+    await insertRunOut(pool, old);
+    assert.ok((await guard.removeExpired()) >= 1);
     const left = await pool.query<{ replay_key: string }>(
       "select replay_key from inbound_replay_keys where replay_key = any($1)",
       [[old, live]],
@@ -159,25 +193,64 @@ test(
     const pool = new pg.Pool({ connectionString: databaseUrl });
     const old = `replay-test:${randomUUID()}`;
     try {
-      await new PostgresInboundReplayGuard(pool).claim(old, 1_000, 1_000);
+      await insertRunOut(pool, old);
       // A new server's first claim sweeps without being awaited; wait for the delete to land.
       await new PostgresInboundReplayGuard(pool).claim(
         `replay-test:${randomUUID()}`,
         Date.now(),
-        60_000,
+        MINUTE_MS,
       );
-      let left = 1;
-      for (let tries = 0; tries < 50 && left > 0; tries += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        const result = await pool.query("select 1 from inbound_replay_keys where replay_key = $1", [
-          old,
-        ]);
-        left = result.rowCount ?? 0;
-      }
-      assert.equal(left, 0);
+      assert.ok(await removedSoon(pool, old));
     } finally {
       await pool.query("delete from inbound_replay_keys where replay_key like 'replay-test:%'");
       await pool.end();
+    }
+  },
+);
+
+test(
+  "Postgres replay guard: ids run out by the database's clock, so a copy whose clock is wrong neither lets a replay through nor sweeps a live id",
+  needsDatabase,
+  async () => {
+    const pools = [
+      new pg.Pool({ connectionString: databaseUrl }),
+      new pg.Pool({ connectionString: databaseUrl }),
+    ];
+    const [a, b] = pools.map((pool) => new PostgresInboundReplayGuard(pool));
+    const keep = 5 * MINUTE_MS;
+    try {
+      // A copy whose clock is 10 minutes slow claims an id for 5 minutes.
+      const slow = id();
+      assert.equal(await a!.claim(slow, Date.now() - 10 * MINUTE_MS, keep), true);
+      // A copy on the right time still refuses the replay: the database says 5 minutes are left.
+      assert.equal(
+        await b!.claim(slow, Date.now(), keep),
+        false,
+        "a slow clock did not shorten the keep time",
+      );
+
+      // An id claimed a moment ago is refused by a copy whose clock is 6 minutes fast.
+      const fast = id();
+      assert.equal(await a!.claim(fast, Date.now(), keep), true);
+      assert.equal(
+        await b!.claim(fast, Date.now() + 6 * MINUTE_MS, keep),
+        false,
+        "a fast clock did not take a live id over",
+      );
+
+      // A new copy whose clock is 6 minutes fast sweeps on its first claim: only run-out ids go.
+      const live = id();
+      const old = id();
+      assert.equal(await a!.claim(live, Date.now(), keep), true);
+      await insertRunOut(pools[0]!, old);
+      await new PostgresInboundReplayGuard(pools[1]!).claim(id(), Date.now() + 6 * MINUTE_MS, keep);
+      assert.ok(await removedSoon(pools[0]!, old), "the sweep ran");
+      assert.ok(await isKept(pools[0]!, live), "a fast clock did not sweep a live id");
+    } finally {
+      await pools[0]!.query(
+        "delete from inbound_replay_keys where replay_key like 'replay-test:%'",
+      );
+      await Promise.all(pools.map((pool) => pool.end()));
     }
   },
 );
