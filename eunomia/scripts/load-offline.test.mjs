@@ -70,6 +70,8 @@ test("--api-node-options takes Node flags, which start with --, and only that op
   ]);
   assert.equal(options.apiNodeOptions, "--cpu-prof --cpu-prof-dir=/tmp/prof");
   assert.deepEqual(options.connections, [50]);
+  // A value that starts with "--" straight away (no leading space) is the usual case.
+  assert.equal(parseArgs(["--api-node-options", "--heap-prof"]).apiNodeOptions, "--heap-prof");
   assert.throws(() => parseArgs(["--api-node-options"]), /--api-node-options needs a value/);
   assert.throws(() => parseArgs(["--api-node-options", "  "]), /--api-node-options needs a value/);
   assert.throws(() => parseArgs(["--out", "--cpu-prof"]), /--out needs a value/);
