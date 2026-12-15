@@ -30,6 +30,7 @@ test("with no options, the defaults are doc 19's levels and durations, and a thr
     databaseUrl: null,
     outDir: DEFAULT_OUT_DIR,
     pgBinDir: null,
+    apiNodeOptions: null,
     help: false,
   });
   assert.deepEqual(DEFAULT_CONNECTIONS, [1, 10, 50]);
@@ -51,12 +52,29 @@ test("options are read, and repeated levels are run once", () => {
     "/opt/pg/bin",
   ]);
   assert.deepEqual(options.connections, [5, 1]);
+  assert.equal(options.apiNodeOptions, null);
   assert.equal(options.durationSeconds, 7);
   assert.equal(options.warmupSeconds, 0);
   assert.equal(options.databaseUrl, "postgres://load@127.0.0.1:55471/postgres");
   assert.equal(options.outDir, "elsewhere");
   assert.equal(options.pgBinDir, "/opt/pg/bin");
   assert.equal(parseArgs(["--help"]).help, true);
+});
+
+test("--api-node-options takes Node flags, which start with --, and only that option may", () => {
+  const options = parseArgs([
+    "--api-node-options",
+    " --cpu-prof --cpu-prof-dir=/tmp/prof ",
+    "--connections",
+    "50",
+  ]);
+  assert.equal(options.apiNodeOptions, "--cpu-prof --cpu-prof-dir=/tmp/prof");
+  assert.deepEqual(options.connections, [50]);
+  // A value that starts with "--" straight away (no leading space) is the usual case.
+  assert.equal(parseArgs(["--api-node-options", "--heap-prof"]).apiNodeOptions, "--heap-prof");
+  assert.throws(() => parseArgs(["--api-node-options"]), /--api-node-options needs a value/);
+  assert.throws(() => parseArgs(["--api-node-options", "  "]), /--api-node-options needs a value/);
+  assert.throws(() => parseArgs(["--out", "--cpu-prof"]), /--out needs a value/);
 });
 
 test("bad options are refused with a plain message", () => {
@@ -173,6 +191,21 @@ test("the API gets every model key empty and nothing else from the shell", () =>
     "load-token": { customerId: "customer-001", role: "customer" },
   });
   assert.doesNotMatch(JSON.stringify(env), /from-the-shell/);
+  assert.equal(env.NODE_OPTIONS, undefined);
+});
+
+test("the API gets NODE_OPTIONS only from --api-node-options, never from the shell", () => {
+  const base = {
+    databaseUrl: "postgres://load@127.0.0.1:55471/postgres",
+    port: 4321,
+    token: "load-token",
+    sourceEnv: { PATH: "/usr/bin", NODE_OPTIONS: "--inspect" },
+  };
+  assert.equal(apiEnvironment(base).NODE_OPTIONS, undefined);
+  assert.equal(
+    apiEnvironment({ ...base, nodeOptions: "--cpu-prof --cpu-prof-dir=/tmp/prof" }).NODE_OPTIONS,
+    "--cpu-prof --cpu-prof-dir=/tmp/prof",
+  );
 });
 
 test("percentiles use the nearest rank", () => {
