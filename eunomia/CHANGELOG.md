@@ -1,0 +1,177 @@
+# Changelog
+
+What changed in Eunomia, for people who run it or build on it, newest first.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/): changes
+are grouped under **Added** (new things), **Changed** (things that now behave
+differently) and **Fixed** (things that were wrong). New changes go under
+**Unreleased** until a version is released.
+
+Every package in this workspace is still version `0.1.0` and nothing has been
+released or published yet. How versions will be numbered, and when this file gets a
+line, is a proposal waiting for the owner: [`docs/versioning.md`](docs/versioning.md).
+
+Each `#` number below is a pull request (a reviewed change) in this repository; the
+link opens it. "The partner API" means `/public/v1`, the API a partner's own system
+calls with a platform key (a secret key issued to that partner, described in
+[`docs/public-api.md`](docs/public-api.md)).
+
+## Unreleased
+
+Everything that has landed since the first version of Eunomia (`0.1.0`), from
+9 to 15 December 2026.
+
+### Read before upgrading
+
+- **Production needs a database.** With `NODE_ENV=production` the API refuses to
+  start unless `EUNOMIA_DATABASE_URL` (the PostgreSQL address) is set, so approvals,
+  traces and the policy audit log are never kept only in files on one server's disk.
+  To keep files on purpose, set `EUNOMIA_ALLOW_FILE_STORES=on`; the API then warns
+  at start. ([#16](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/16))
+- **Start-up needs a sign-in setting and allowed origins.** The API (outside tests)
+  will not start without a way to sign people in and `EUNOMIA_ALLOWED_ORIGINS` (the
+  web addresses allowed to call it from a browser, comma-separated). The sign-in
+  setting is either organisation sign-in (OIDC, OpenID Connect: people sign in
+  through the company's own identity provider; set `EUNOMIA_OIDC_ISSUER`,
+  `EUNOMIA_OIDC_AUDIENCE` and `EUNOMIA_OIDC_JWKS_URL`) or a sign-in token list in
+  `EUNOMIA_AUTH_TOKENS_JSON` (which tokens are accepted and whose they are). The two
+  required settings were already needed in `0.1.0` but were not written down; the
+  README's "Run it" now says so ([#152](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/152)).
+  New: in production a token list that contains the demo tokens published in this
+  repository is refused, because anyone could use them; `EUNOMIA_ALLOW_DEMO_SIGN_IN=on`
+  allows them for a showcase on purpose
+  ([#31](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/31)).
+- **The API answers 503 when the database is down.** A message to the web chat, the
+  inbound channel or the partner API that cannot reach the database now gets
+  `503 Service Unavailable` with a `Retry-After` header (how many seconds to wait
+  before trying again), instead of a `500` error. Nothing was done, so the same
+  request can be sent again. A client should honour the wait and retry
+  ([#134](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/134)). A lost
+  database connection no longer stops the API, and `/ready` (the address a container
+  platform asks "can this copy serve?") answers "not ready" while it is gone
+  ([#116](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/116),
+  [#122](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/122)).
+- **Several API copies share state only through PostgreSQL.** Rate limits, the
+  inbound replay check (which refuses a message id it has already seen), idempotent
+  replies (the same answer to a retried request instead of a second action) and the
+  model and tool breakers (which stop calling a failing service for a while) are kept
+  in the database when there is one. Without a database each copy keeps its own in
+  memory, so running more than one copy needs PostgreSQL. One breaker, the intent
+  classifier's (the step that decides what a message is about), still stays in each
+  copy's memory
+  ([#136](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/136),
+  [#138](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/138),
+  [#143](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/143),
+  [#147](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/147)).
+- **Partner data is upgraded on first start; stop every old server first.** Each
+  partner now owns its keys, conversations and write requests, and may act only for
+  customers granted to it. The first start on the new version adds the tables and
+  columns this needs and grants each partner the customers it already has
+  conversations with; customers added later need `platform-key grant-customer`. Do
+  not replace servers one at a time: a server still on the old version ignores which
+  partner owns what. The steps are in
+  [`docs/public-api.md`, "Customers a partner may act for"](docs/public-api.md#customers-a-partner-may-act-for)
+  ([#48](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/48),
+  [#58](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/58),
+  [#62](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/62)).
+
+### Added
+
+- Organisation sign-in (OIDC) for the API, and for the web app through its own
+  server: sign in and out, automatic token renewal and a "sign in again" prompt
+  ([#30](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/30),
+  [#31](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/31),
+  [#43](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/43),
+  [#45](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/45)).
+- `@eunomia/client`, a typed TypeScript client for the partner API, generated from
+  its specification. It is used inside this workspace only and is not published
+  until a licence is chosen
+  ([#50](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/50)).
+- Customer grants for partners: `platform-key grant-customer`, `revoke-customer` and
+  `list-customers`, and `platform-key --help` that works without a database
+  ([#58](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/58),
+  [#152](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/152)).
+- A read-only Policy Studio page that shows today's rules, with a fingerprint (a
+  short code that changes whenever a rule file changes) for each rule set, also
+  recorded on every turn (one question and its answer)
+  ([#96](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/96),
+  [#99](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/99)).
+- Traces and evaluation results record which version of the answer checks ran
+  ([#68](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/68)).
+- For operators: a graceful stop on `SIGTERM` (the signal a platform sends before
+  stopping a container), images tagged with their git commit and stamped with
+  `EUNOMIA_RELEASE`, production-ready image settings and a rollback runbook (a
+  step-by-step guide to putting the previous release back)
+  ([#105](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/105),
+  [#107](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/107),
+  [#110](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/110),
+  [#111](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/111)).
+- For contributors: checks on every pull request (a compatibility check of the
+  partner API against the frozen v1 specification, a secret scan, a dependency audit
+  and a software bill of materials, which lists every package shipped), an offline
+  load script and a database fault script, and the Node.js and pnpm versions written
+  down in `.nvmrc` and `engines`
+  ([#23](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/23),
+  [#104](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/104),
+  [#108](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/108),
+  [#115](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/115),
+  [#120](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/120),
+  [#154](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/154),
+  [#167](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/167)).
+
+### Changed
+
+- The API refuses to start if a signed-in route has no sign-in or role check, or a
+  role rule names an action it does not know; role rules live in one place
+  ([#21](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/21),
+  [#36](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/36),
+  [#92](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/92)).
+- The web app's browser no longer calls the API directly: everyday calls, the live
+  updates and developer tools go through the web app's own server
+  ([#38](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/38),
+  [#39](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/39),
+  [#40](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/40)).
+- One customer may now be granted to several partners; each partner still sees only
+  its own conversations and write requests
+  ([#62](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/62)).
+- Tool calls have a time limit, built-in tools refuse input fields they do not
+  expect, and domain packs (an installation's own rules and tools) are checked when
+  they load ([#84](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/84),
+  [#90](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/90),
+  [#94](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/94)).
+- A turn no longer waits without limit for its trace to be written, and trace writes
+  need fewer database round trips
+  ([#123](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/123),
+  [#126](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/126)).
+- The live-event stream in the developer view has limits per customer, per server
+  and on age, and drops a reader that falls too far behind
+  ([#125](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/125)).
+- `/ready` checks each store where it really lives and never shows raw error text
+  ([#20](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/20),
+  [#22](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/22)).
+- Dataset plays in the evaluations view answer at once and report their progress
+  ([#46](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/46)).
+
+### Fixed
+
+- A partner's key could read, reassign, finish or add messages to another partner's
+  conversation if it knew the id; could act for another partner's customer; and
+  could read or confirm another partner's write request. Each now gets the same
+  `404` answer as an id that does not exist
+  ([#48](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/48),
+  [#58](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/58),
+  [#62](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/62)).
+- Traces and logs hide every field that looks like a credential (a password, key or
+  token) ([#81](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/81),
+  [#101](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/101)).
+- Two API servers on one database no longer race when they first create tables
+  ([#33](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/33)).
+- Verifying the PostgreSQL policy audit log catches a changed column, not only a
+  changed record ([#25](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/25),
+  [#26](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/26)).
+- Stopping the API can no longer hang on the presence lock (the lock that marks which
+  server is serving a conversation)
+  ([#59](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/59)).
+- The key tool shows customer ids in quotes and reveals invisible characters in them
+  ([#65](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/65),
+  [#69](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/69)).
