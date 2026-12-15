@@ -314,6 +314,18 @@ version running for a stated period (a contract term, owner to set).
 The specification is generated from the code's own schemas, and a test fails
 if a route is missing from it.
 
+**Compatibility with v1.** `pnpm api:compat` (in `eunomia/`, and a step of
+"Eunomia checks" on every pull request) compares the generated specification
+with the frozen v1 specification,
+[`docs/api-baselines/public-api.v1.openapi.json`](api-baselines/public-api.v1.openapi.json),
+and fails on a change that could break a partner's working code: a removed
+path or method, a removed or renamed response field, a new required request
+field or parameter, a narrowed type or allowed value, a removed status code,
+or a stricter sign-in (a looser one passes with a note for the reviewer).
+Additions pass. When it fails, make the change additive or ask the owner for
+`/public/v2`; the baseline is replaced only for a deliberate new major version,
+an owner decision ([`docs/api-baselines/README.md`](api-baselines/README.md)).
+
 **Client.** `packages/client` (`@eunomia/client`, workspace-only until a
 licence is chosen) is a TypeScript client generated from the specification; a
 test fails if a route has no client method. See `packages/client/README.md`.
