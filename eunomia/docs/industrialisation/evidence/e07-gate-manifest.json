@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 242,
-    "combinedSha256": "ba7a6571e382e7e6163e0a5cbf80a9ee520f0d331735dafa0e38eb3b54fa8db7",
+    "count": 243,
+    "combinedSha256": "551c19e2b6381112f7ff149302d2e18be2ec896e4afa3add94d1cf7329546342",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -602,7 +602,7 @@
       {
         "path": "apps/api/src/routes/turn-outcome.ts",
         "kind": "code",
-        "sha256": "40976a5f8c156a67f0b1b6df5f603390085b2f7249277de20505019f5110a825"
+        "sha256": "d04ee4b4a9d330a2cc6ce3fbb59df9765021736c2de7bcf9571e7d02bcd9f46c"
       },
       {
         "path": "apps/api/src/routes/turn-runner.ts",
@@ -653,6 +653,11 @@
         "path": "apps/api/src/shared/circuit-breaker.ts",
         "kind": "code",
         "sha256": "1fe2c36b8a47748816f734bc52dca770c10443e44ae524a64dd50957205dcb21"
+      },
+      {
+        "path": "apps/api/src/shared/database-unavailable.ts",
+        "kind": "code",
+        "sha256": "d0222cb8325d96f214282551a42749ba34793fd134cad89304f5e0035d70ef94"
       },
       {
         "path": "apps/api/src/shared/dependency-probes.ts",
