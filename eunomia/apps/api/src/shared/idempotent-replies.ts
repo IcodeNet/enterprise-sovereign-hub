@@ -280,8 +280,8 @@ export const REMOTE_POLL_MS = 100;
 
 /**
  * The database's time plus a number of milliseconds (the query parameter
- * `$n`). Every expiry is set and checked with the database's `now()`, as the
- * shared rate limits do, so the copies never compare their own clocks.
+ * `$n`). Every expiry is set and checked with the database's clock (its
+ * `now()`), so the copies never compare their own clocks.
  */
 const dbNowPlus = (n: number) =>
   `now() + make_interval(secs => ${"$"}${n}::double precision / 1000)`;
