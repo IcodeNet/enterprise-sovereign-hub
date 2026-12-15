@@ -311,6 +311,16 @@ New fields and new values do not change the version: clients ignore what they
 do not know. Removing or renaming anything means `/public/v2`, with the old
 version running for a stated period (a contract term, owner to set).
 
+> **A proposal to change this rule is waiting for the owner.**
+> [`docs/versioning.md`, section 2](versioning.md#2-the-partner-apis-version-follows-the-frozen-v1-baseline)
+> proposes that an addition raises the middle (MINOR) part of the
+> specification's own version number, `info.version` (today `1.0.0`), while the
+> path stays `/public/v1`. Until the owner approves that proposal, the rule above
+> stands: an addition changes no version number. The version number and the
+> support period for an old version are owner decisions
+> ([doc 22](industrialisation/22-e12-packaging-inventory.md#4-next-small-prs),
+> items 13 and 15).
+
 The specification is generated from the code's own schemas, and a test fails
 if a route is missing from it.
 
