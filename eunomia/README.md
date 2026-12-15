@@ -110,12 +110,18 @@ While open, classification uses deterministic rules only and skips upstream call
 
 Install first:
 
-- **Node.js 22**, the version CI and the images use.
-- **pnpm 11.13.1**, the version pinned in `package.json` (`packageManager`). If you do
-  not have it, run `corepack enable` once: corepack ships with Node.js and then
-  supplies the pinned pnpm whenever you type `pnpm` in this folder.
+- **Node.js 22**, the version CI and the images use. It is written in `.nvmrc` (so
+  `nvm use` or `fnm use` in this folder picks it) and in the `engines` field of
+  `package.json` (the field that names the Node.js and pnpm versions a project runs on).
+- **pnpm 11.13.1**, the version pinned in `package.json` (`packageManager`; `engines`
+  allows any pnpm 11). If you do not have it, run `corepack enable` once: corepack
+  ships with Node.js and then supplies the pinned pnpm whenever you type `pnpm` in
+  this folder.
 - **Docker**, only for the optional local Langfuse (traces) and `pnpm db:up` (a local
   PostgreSQL). Chat works without it.
+
+These are the versions the project is built and tested with, not a promise of which
+versions it supports for customers (that list is still to be decided).
 
 ```sh
 cd eunomia

@@ -4,7 +4,7 @@ A small TypeScript client for the Eunomia public API (`/public/v1`, described in
 [docs/public-api.md](../../docs/public-api.md)). It is for a platform's own
 server: the business that buys the agent (a savings platform, a council) calls it
 with a platform key. It has no runtime dependencies and uses the global `fetch`
-(Node 18 or later).
+(Node.js 22, the version CI tests it on; see `.nvmrc` at the workspace root).
 
 **Licence status.** No licence has been chosen yet, so the package is
 `private: true` and is not published anywhere. Use it from this workspace only.
