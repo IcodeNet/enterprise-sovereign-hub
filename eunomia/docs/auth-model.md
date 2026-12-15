@@ -55,6 +55,7 @@ Origin allowlist rule
 - Paths, query strings, or hash fragments are rejected at startup.
 - Outside tests, startup fails closed when `EUNOMIA_ALLOWED_ORIGINS` is unset.
 - Test runs (`NODE_ENV=test`) use `http://localhost:3000` as a local default.
+- An origin not on the list gets no CORS headers (CORS, cross-origin resource sharing: the headers that tell a browser which other web addresses may call the API), and its preflight `OPTIONS` request answers `404`. An allowed origin may use `GET,HEAD,PUT,PATCH,POST,DELETE`; this list is set explicitly because `@fastify/cors` 11 narrowed its default to `GET,HEAD,POST`. No credentials header is sent: sign-in is a bearer token. `apps/api/src/cors.test.ts` pins each of these headers; the README's "Auth model (clear mental model)" section has the full list.
 
 Auth startup rule
 - Outside tests, API requires `EUNOMIA_AUTH_TOKENS_JSON` (or legacy `EUNOMIA_DEMO_TOKENS`).
