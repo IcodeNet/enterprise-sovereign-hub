@@ -3,20 +3,26 @@
  * with Node's own test runner. They cover its scan of the web app's API routes
  * (issue #133, "warm-up setup follows Next's route rules") and the error it
  * gives when the web app is not running (PR #148): the message names the route
- * it tried and the server's address, and keeps fetch's own error as its cause. The name ends in `.unit.ts`, not `.test.ts`,
+ * it tried and the server's address, and keeps fetch's own error as its cause;
+ * and that every project's web app is warmed, not only the first one's (PR #153). The name ends in `.unit.ts`, not `.test.ts`,
  * because Playwright would otherwise collect it as a browser test from this
  * folder.
  */
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import type { FullConfig } from "@playwright/test";
-import globalSetup, { ROUTE_FILE_EXTENSIONS, apiRoutePaths } from "./global-setup.ts";
+import globalSetup, {
+  ROUTE_FILE_EXTENSIONS,
+  apiRoutePaths,
+  baseURLsToWarm,
+} from "./global-setup.ts";
 
 const WEB_APP = fileURLToPath(new URL("../../apps/web/", import.meta.url));
 
@@ -102,4 +108,57 @@ test("a web app that is down gives an error naming the route and the server", as
     assert.equal(error.cause.message, "fetch failed");
     return true;
   });
+});
+
+/** A local web server that answers OPTIONS with 204 and records each path asked. */
+async function recordingServer(t: test.TestContext): Promise<{ url: string; asked: string[] }> {
+  const asked: string[] = [];
+  const server = createHttpServer((request, response) => {
+    asked.push(`${request.method} ${request.url}`);
+    response.writeHead(204).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  return { url: `http://127.0.0.1:${address.port}`, asked };
+}
+
+test("every project's web app is warmed, each address once", async (t) => {
+  const root = routeTree([
+    "apps/web/app/api/goal/route.ts",
+    "apps/web/app/api/dev/policy/route.ts",
+  ]);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const first = await recordingServer(t);
+  const second = await recordingServer(t);
+  const config = {
+    configFile: join(root, "playwright.config.ts"),
+    // Two projects share the first web app; a third opens a second one (developer tools off).
+    projects: [
+      { use: { baseURL: first.url } },
+      { use: { baseURL: first.url } },
+      { use: { baseURL: second.url } },
+    ],
+  } as unknown as FullConfig;
+
+  await globalSetup(config);
+
+  const expected = ["OPTIONS /api/dev/policy", "OPTIONS /api/goal"];
+  assert.deepEqual(first.asked, expected, "the first web app, warmed once");
+  assert.deepEqual(second.asked, expected, "the second web app was not warmed");
+});
+
+test("baseURLsToWarm keeps each address once and refuses a project without one", () => {
+  const project = (baseURL?: string) => ({ use: { baseURL } });
+  assert.deepEqual(
+    baseURLsToWarm({
+      projects: [project("http://a"), project("http://b"), project("http://a")],
+    } as unknown as FullConfig),
+    ["http://a", "http://b"],
+  );
+  assert.throws(
+    () => baseURLsToWarm({ projects: [project("http://a"), project()] } as unknown as FullConfig),
+    /needs use.baseURL on every project/,
+  );
 });

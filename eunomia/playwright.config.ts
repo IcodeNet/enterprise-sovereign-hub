@@ -69,8 +69,9 @@ export default defineConfig({
   testDir: "./tests/playwright",
   fullyParallel: true,
   retries: 1,
-  // Runs after both web servers answer: compiles every /api route of the
-  // dev server once, so no test pays that cost inside its own time limit (#130).
+  // Runs after every web server below answers: compiles every /api route of
+  // each web app the projects open (developer tools on, and off) once, so no
+  // test pays that cost inside its own time limit (#130).
   globalSetup: "./tests/playwright/global-setup.ts",
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
