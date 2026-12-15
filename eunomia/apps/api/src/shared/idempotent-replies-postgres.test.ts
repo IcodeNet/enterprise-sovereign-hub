@@ -254,6 +254,53 @@ test(
 );
 
 test(
+  "Postgres store: cleanup follows the database's clock, so a copy whose clock is wrong neither removes a live reply nor keeps a run-out one",
+  needsDatabase,
+  async (t) => {
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    const replies = new PostgresIdempotentReplies(pool);
+    const me = customer();
+    /** Sets this process's clock (Date only, timers run as normal) `ms` away from the real time. */
+    const skewClock = (ms: number) =>
+      t.mock.timers.enable({ apis: ["Date"], now: Date.now() + ms });
+    const keysLeft = async () =>
+      (
+        await pool.query<{ idempotency_key: string }>(
+          "select idempotency_key from idempotent_replies where customer_id = $1 order by 1",
+          [me],
+        )
+      ).rows.map((row) => row.idempotency_key);
+    const insertOld = (key: string) =>
+      pool.query(
+        `insert into idempotent_replies (customer_id, idempotency_key, fingerprint, claim_id, expires_at)
+         values ($1, $2, 'f', $3, now() - interval '1 hour')`,
+        [me, key, randomUUID()],
+      );
+    try {
+      // A reply kept a moment ago, for 10 minutes, and one that ran out an hour ago.
+      await replies.finish(claimOf(await replies.begin(me, "live", "f")), ok);
+      await insertOld("old-1");
+      // A copy whose clock is 11 minutes fast cleans up: only the run-out row goes.
+      skewClock(minutes(11));
+      await replies.removeExpired();
+      t.mock.timers.reset();
+      assert.deepEqual(await keysLeft(), ["live"], "a fast clock did not remove a live reply");
+
+      // A copy whose clock is 2 hours slow still removes a row that ran out an hour ago.
+      await insertOld("old-2");
+      skewClock(-minutes(120));
+      await replies.removeExpired();
+      t.mock.timers.reset();
+      assert.deepEqual(await keysLeft(), ["live"], "a slow clock did not keep a run-out row");
+    } finally {
+      t.mock.timers.reset();
+      await cleanUp(pool);
+      await pool.end();
+    }
+  },
+);
+
+test(
   "Postgres store: a retry waits only for what is left of its budget for a run on another copy",
   needsDatabase,
   async () => {
