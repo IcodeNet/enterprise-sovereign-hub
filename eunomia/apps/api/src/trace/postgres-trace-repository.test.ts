@@ -284,3 +284,109 @@ test(
     }
   },
 );
+
+/**
+ * Waits until some connection's statement is blocked by the connection with
+ * the given process id (`pg_blocking_pids`), so a test knows the write has
+ * started and is waiting, without a fixed sleep. Other test files run
+ * alongside, so only waits blocked by this one connection count.
+ */
+async function untilBlockedBy(pool: pg.Pool, holderPid: number) {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const blocked = await pool.query(
+      "select 1 from pg_stat_activity where $1::int = any (pg_blocking_pids(pid))",
+      [holderPid],
+    );
+    if ((blocked.rowCount ?? 0) > 0) return;
+    if (Date.now() > deadline) throw new Error("the trace write never waited on the held row");
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/**
+ * A trace row held, not yet committed, by another transaction (a third
+ * connection): the repository's write waits for it, then either finds the
+ * row gone (rolled back) or kept (committed). Kept, the write's statement
+ * cannot see it (the row is newer than the statement), so `insertOnce`
+ * reads it again (`this.get`, issue #128).
+ */
+async function raceAHeldRow(outcome: "commit" | "rollback") {
+  const pool = new pg.Pool({ connectionString: databaseUrl });
+  const holder = new pg.Client({ connectionString: databaseUrl });
+  const traceId = randomUUID();
+  try {
+    const repository = new PostgresTraceRepository(pool);
+    await repository.ready();
+    await holder.connect();
+    const held = sampleRecord(traceId, [{ verifierId: "grounding-figures", passed: true }]);
+    await holder.query("begin");
+    await holder.query(
+      `insert into traces (trace_id, customer_id, intent, outcome, model, latency_ms, created_at, record)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        held.traceId,
+        held.customerId,
+        held.intent,
+        held.outcome,
+        held.model,
+        Math.round(held.latencyMs),
+        held.createdAt,
+        JSON.stringify(held),
+      ],
+    );
+    await holder.query(
+      "insert into trace_checks (trace_id, verifier_id, passed) values ($1, 'grounding-figures', true)",
+      [traceId],
+    );
+    const holderPid = (await holder.query<{ pid: number }>("select pg_backend_pid() as pid"))
+      .rows[0]!.pid;
+
+    const waiting = {
+      ...sampleRecord(traceId, [
+        { verifierId: "tone", passed: false },
+        { verifierId: "answer-completeness", passed: true },
+      ]),
+      intent: "faq",
+      createdAt: "2026-12-15T11:00:00.000Z",
+    };
+    const write = repository.insertOnce(waiting);
+    await untilBlockedBy(pool, holderPid);
+    await holder.query(outcome);
+    const result = await write;
+    const checks = await pool.query(
+      "select verifier_id, passed from trace_checks where trace_id = $1 order by verifier_id",
+      [traceId],
+    );
+    return { held, waiting, result, checks: checks.rows.map((r) => [r.verifier_id, r.passed]) };
+  } finally {
+    await holder.end().catch(() => undefined);
+    await pool.query("delete from traces where trace_id = $1", [traceId]);
+    await pool.end();
+  }
+}
+
+test(
+  "a trace write waiting on a row another transaction then commits returns that row, not inserted",
+  { skip: databaseUrl ? false : "EUNOMIA_DATABASE_URL not set (pnpm db:up, then set it)" },
+  async () => {
+    const { held, result, checks } = await raceAHeldRow("commit");
+    assert.equal(result.inserted, false);
+    assert.deepEqual(result.record, held, "the committed record, read again after the wait");
+    assert.deepEqual(checks, [["grounding-figures", true]], "no check of the losing write added");
+  },
+);
+
+test(
+  "a trace write waiting on a row another transaction then rolls back is inserted with its checks",
+  { skip: databaseUrl ? false : "EUNOMIA_DATABASE_URL not set (pnpm db:up, then set it)" },
+  async () => {
+    const { waiting, result, checks } = await raceAHeldRow("rollback");
+    assert.equal(result.inserted, true);
+    assert.deepEqual(result.record, waiting);
+    assert.deepEqual(checks, [
+      ["answer-completeness", true],
+      ["tone", false],
+    ]);
+  },
+);
