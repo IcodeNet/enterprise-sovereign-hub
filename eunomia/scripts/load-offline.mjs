@@ -30,6 +30,10 @@
  * 6. Stops everything it started, on success, on failure and on Ctrl+C:
  *    the load, the API, the throwaway database, and its temporary folder.
  *
+ * Steps 1 to 3 and 6 (the guards, the throwaway database, the API start and
+ * the clean-up) live in scripts/offline-harness.mjs, shared with the database
+ * fault script (scripts/fault-db.mjs).
+ *
  * The numbers are for the machine the script runs on; they are not a
  * capacity figure for a deployment (doc 19, section 2.1). CI does not run this
  * script, because shared runners make the numbers noisy; only its unit tests
