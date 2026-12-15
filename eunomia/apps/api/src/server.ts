@@ -852,6 +852,27 @@ export function buildApp(options: BuildAppOptions = {}) {
       : undefined);
   // Said once at start, so an operator running several copies can see the breakers are shared.
   const breakerStore = breakers instanceof SharedBreakers ? "postgres" : "memory";
+  /*
+   * A model whose quota ran out stays off for every copy for up to an hour
+   * (QUOTA_BREAKER_SHARED_MS), also across a restart: say so at start, with
+   * when each closes, so an operator is not left wondering why a model is
+   * unused (docs/runbooks/model-quota-breaker.md). Not awaited: start-up
+   * never waits on it, and a failed read is only logged.
+   */
+  if (breakers instanceof SharedBreakers) {
+    breakers
+      .openQuotaBreakers()
+      .then((open) => {
+        if (open.length === 0) return;
+        app.log.warn(
+          { quotaBreakers: open, errorClass: "model_quota_exhausted" },
+          "model quota breakers still open from before this start: these models are not called until each closes or an operator resets it (docs/runbooks/model-quota-breaker.md)",
+        );
+      })
+      .catch((error: unknown) =>
+        app.log.warn({ err: error }, "could not list open model quota breakers at start"),
+      );
+  }
   app.log.info(
     { breakerStore },
     breakerStore === "postgres"

@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MemoryGoalStore } from "../goals/goal-store.js";
 import { buildApp } from "../server.js";
+import { RecordingBreakers } from "../shared/test-breakers.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 
 interface SignedPayloadInput {
@@ -857,5 +858,44 @@ test("an inbound turn's trace names the customer's goal in force", async () => {
         await app.close();
       }
     });
+  });
+});
+
+test("inbound turns use the server's breakers (shared through PostgreSQL when it has a database)", async () => {
+  await withInboundConfig({}, async (config) => {
+    const breakers = new RecordingBreakers();
+    const app = buildApp({ inboundRouteConfig: config, breakers, logger: false });
+    try {
+      const input = {
+        channel: "telegram" as const,
+        channelId: "telegram-bot-1",
+        customerId: "customer-001",
+        message: "What is my balance?",
+        externalMessageId: randomUUID(),
+        timestampSeconds: nowEpochSeconds(),
+      };
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/inbound/telegram",
+        headers: {
+          "channel-id": input.channelId,
+          "channel-signature": signPayload(config.channelSecret, input),
+          "channel-timestamp": String(input.timestampSeconds),
+          "content-type": "application/json",
+        },
+        payload: {
+          customerId: input.customerId,
+          message: input.message,
+          externalMessageId: input.externalMessageId,
+        },
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      assert.ok(
+        breakers.asked.some((name) => name.startsWith("tool:")),
+        `the inbound turn asked the server's breakers: ${breakers.asked.join(",")}`,
+      );
+    } finally {
+      await app.close();
+    }
   });
 });

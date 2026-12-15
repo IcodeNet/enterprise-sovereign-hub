@@ -16,7 +16,7 @@ import test from "node:test";
 import pg from "pg";
 import { buildApp } from "../server.js";
 import { unguardedSpend } from "../spend/spend-guard.js";
-import { SharedBreakers, type BreakerConfig } from "./circuit-breaker.js";
+import { QUOTA_BREAKER_SHARED_MS, SharedBreakers, type BreakerConfig } from "./circuit-breaker.js";
 import { withTempDir } from "./test-temp-dir.js";
 
 const databaseUrl = process.env.EUNOMIA_DATABASE_URL;
@@ -156,6 +156,13 @@ test(
         consecutiveFailures: 0,
         reason: "insufficient_quota",
       });
+      // Shared for a bounded time (1 hour), never "for ever": a row with no end would outlive every restart.
+      const closesIn = await pools[0]!.query<{ ms: number }>(
+        `select (extract(epoch from open_until - clock_timestamp()) * 1000)::double precision as ms
+         from dependency_breakers where breaker_name = 'compose:gpt-4o-mini'`,
+      );
+      const ms = Number(closesIn.rows[0]!.ms);
+      assert.ok(ms > QUOTA_BREAKER_SHARED_MS - 60_000 && ms <= QUOTA_BREAKER_SHARED_MS, String(ms));
       // An operator's reset on one copy closes it for every copy.
       await a!.get("compose:gpt-4o-mini").reset();
       assert.equal(await a!.get("compose:gpt-4o-mini").isOpen(), false);
@@ -192,6 +199,35 @@ test(
         await b.get("tool:balance").isOpen(),
         true,
         "its view is read again, not guessed",
+      );
+    } finally {
+      await Promise.all(pools.map((pool) => pool.end()));
+      await db.drop();
+    }
+  },
+);
+
+test(
+  "shared store: an exhausted quota stays open on every copy for the quota cap, not the 30 s window, then closes on all",
+  needsDatabase,
+  async () => {
+    const db = await ownSchema();
+    const pools = [0, 1].map(() => new pg.Pool({ connectionString: db.url }));
+    try {
+      // Shortened for the test: a 100 ms window and a 600 ms quota cap.
+      const config = { failureThreshold: 3, resetMs: 100 };
+      const options = { refreshMs: 0, quotaSharedMs: 600 };
+      const [a, b] = pools.map((pool) => new SharedBreakers(pool, config, options));
+      await a!.get("compose:gpt-4o").openUntilReset("insufficient_quota");
+      await sleep(300);
+      assert.equal(await b!.get("compose:gpt-4o").isOpen(), true, "still open past the window");
+      assert.equal(await a!.get("compose:gpt-4o").isOpen(), true);
+      await sleep(400);
+      assert.equal(await b!.get("compose:gpt-4o").isOpen(), false, "closed after the cap");
+      assert.equal(
+        await a!.get("compose:gpt-4o").isOpen(),
+        false,
+        "the copy that opened it closes it too, so all try again together",
       );
     } finally {
       await Promise.all(pools.map((pool) => pool.end()));
@@ -319,7 +355,7 @@ test("database unreachable: a turn is still answered, the breaker logged and not
   await pool.end();
 });
 
-/** Captures the server's log lines, to read which breaker store it chose. */
+/** Captures the server's log lines, to read which breaker store it chose and what it warned of. */
 function logCapture() {
   const lines: Array<Record<string, unknown>> = [];
   const stream = new Writable({
@@ -331,7 +367,7 @@ function logCapture() {
     },
   });
   const store = () => lines.find((line) => "breakerStore" in line)?.breakerStore;
-  return { stream, store };
+  return { stream, store, lines };
 }
 
 test(
@@ -341,6 +377,12 @@ test(
     const db = await ownSchema();
     const saved = process.env.EUNOMIA_DATABASE_URL;
     process.env.EUNOMIA_DATABASE_URL = db.url;
+    // A quota breaker left open by an earlier start, so this start must warn of it.
+    const earlier = new pg.Pool({ connectionString: db.url });
+    await new SharedBreakers(earlier, DEFAULTS)
+      .get("compose:gpt-4o")
+      .openUntilReset("insufficient_quota");
+    await earlier.end();
     try {
       const shared = logCapture();
       const app = buildApp({
@@ -352,12 +394,28 @@ test(
       });
       try {
         assert.equal(shared.store(), "postgres");
+        let warning: Record<string, unknown> | undefined;
+        for (let tries = 0; tries < 100 && !warning; tries += 1) {
+          warning = shared.lines.find((line) => "quotaBreakers" in line);
+          if (!warning) await sleep(20);
+        }
+        assert.equal(warning?.level, 40, "a warning");
+        const listed = warning?.quotaBreakers as Array<{ name: string; closesAt: string }>;
+        assert.deepEqual(
+          listed.map((breaker) => breaker.name),
+          ["compose:gpt-4o"],
+        );
+        const closesIn = Date.parse(listed[0]!.closesAt) - Date.now();
+        assert.ok(closesIn > 0 && closesIn <= QUOTA_BREAKER_SHARED_MS, "with when it closes");
         for (let turn = 0; turn < 3; turn += 1) {
           const reply = await onlineTurn(app);
           assert.equal(reply.statusCode, 200, reply.body);
         }
-        const rows = await db.admin.query(`select breaker_name from ${db.table}`);
-        assert.deepEqual(rows.rows, [{ breaker_name: "compose:gpt-4o-mini" }]);
+        const rows = await db.admin.query(`select breaker_name from ${db.table} order by 1`);
+        assert.deepEqual(rows.rows, [
+          { breaker_name: "compose:gpt-4o" },
+          { breaker_name: "compose:gpt-4o-mini" },
+        ]);
       } finally {
         await app.close();
       }

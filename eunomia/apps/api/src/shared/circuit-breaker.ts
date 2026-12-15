@@ -141,8 +141,8 @@ export class BreakerRegistry implements DependencyBreakers {
 
 /**
  * The open breakers every API copy on the database shares: one row per
- * dependency name while that breaker is open, with when it closes again
- * (`infinity`: when an operator resets it) and why. Created by the store
+ * dependency name while that breaker is open, with when it closes again and
+ * why (always a finite time: see QUOTA_BREAKER_SHARED_MS). Created by the store
  * itself in the existing way (`runMigration`). A row whose time has passed is
  * a closed breaker; the next copy to open that breaker writes over it.
  */
@@ -162,20 +162,40 @@ create table if not exists dependency_breakers (
  */
 export const SHARED_BREAKERS_REFRESH_MS = 1_000;
 
+/**
+ * How long an exhausted-quota breaker stays open for every copy: 1 hour.
+ * On one copy it is open "until an operator resets it", as before. Before
+ * the breakers were shared, a restart cleared it; a row with no end would
+ * outlive every restart and leave the model off with nobody told. One hour
+ * keeps the copies in step (none keeps calling a provider that has said the
+ * quota is gone) and then lets each copy try the model again: if the quota is
+ * still exhausted, the first call opens it for another hour. An operator can
+ * close it sooner by deleting its row (docs/runbooks/model-quota-breaker.md).
+ * The value is the default pending an owner decision.
+ */
+export const QUOTA_BREAKER_SHARED_MS = 60 * 60_000;
+
+/** The reason an exhausted quota gives (`insufficient_quota`, from the provider). */
+export const QUOTA_REASON = "insufficient_quota";
+
+/** A quota breaker still open in the shared table, and when it closes (the database's time). */
+export interface OpenQuotaBreaker {
+  name: string;
+  closesAt: string;
+}
+
 interface SharedOpen {
-  /** Local clock time (`clock.now()`) when it closes; Infinity until an operator resets it. */
+  /** Local clock time (`clock.now()`) when it closes. */
   until: number;
   reason: string | null;
 }
 
 /**
- * The database's time once the row lock is held, plus `$2` milliseconds, or
- * `infinity` when `$2` is null ("until an operator resets it"). Read with
- * `clock_timestamp()`, not `now()` (the time the statement started, before
- * any wait for the lock), as the shared rate limits do.
+ * The database's time once the row lock is held, plus `$2` milliseconds. Read
+ * with `clock_timestamp()`, not `now()` (the time the statement started,
+ * before any wait for the lock), as the shared rate limits do.
  */
-const OPEN_UNTIL = `case when $2::double precision is null then 'infinity'::timestamptz
-  else clock_timestamp() + make_interval(secs => $2::double precision / 1000) end`;
+const OPEN_UNTIL = "clock_timestamp() + make_interval(secs => $2::double precision / 1000)";
 
 /**
  * Breakers shared by every API copy on one database (doc 19 section 4,
@@ -204,10 +224,14 @@ const OPEN_UNTIL = `case when $2::double precision is null then 'infinity'::time
  * - **A success does not close another copy's breaker.** A call is only made
  *   while the breaker reads closed here, so a success here can only race a
  *   breaker opened elsewhere in the last second; that breaker runs out on its
- *   own time. A breaker opened until an operator resets it (exhausted quota)
- *   now stays open across restarts too: `reset()` deletes its row, or an
- *   operator does (`delete from dependency_breakers where breaker_name =
- *   'compose:<model>'`), and every copy then closes it at its next read.
+ *   own time.
+ * - **An exhausted quota is bounded.** This copy's own breaker stays open
+ *   until reset, as before, but the shared row closes after
+ *   QUOTA_BREAKER_SHARED_MS (1 hour), and every copy, this one included,
+ *   closes it then. `reset()` deletes its row, or an operator does
+ *   (`delete from dependency_breakers where breaker_name = 'compose:<model>'`),
+ *   and every copy closes it at its next read. The server lists any still
+ *   open at start (`openQuotaBreakers`).
  * - **Database unreachable: this copy's own breakers.** A failed read or
  *   write is logged (`onError`) and never fails the turn: the copy goes on
  *   with its own in-memory breakers and the last shared rows it read (each
@@ -236,6 +260,8 @@ export class SharedBreakers implements DependencyBreakers {
       /** A read or write the database refused; the turn goes on. Only logged. */
       onError?: (error: unknown, action: string) => void;
       refreshMs?: number;
+      /** How long an exhausted quota opens it for every copy; QUOTA_BREAKER_SHARED_MS unless a test shortens it. */
+      quotaSharedMs?: number;
     } = {},
   ) {
     this.clock = config.clock ?? Date;
@@ -253,7 +279,13 @@ export class SharedBreakers implements DependencyBreakers {
   public get(name: string): SharedBreaker {
     let breaker = this.breakers.get(name);
     if (!breaker) {
-      breaker = new SharedBreaker(name, this.local.get(name), this, this.config.resetMs);
+      breaker = new SharedBreaker(
+        name,
+        this.local.get(name),
+        this,
+        this.config.resetMs,
+        this.options.quotaSharedMs ?? QUOTA_BREAKER_SHARED_MS,
+      );
       this.breakers.set(name, breaker);
     }
     return breaker;
@@ -297,11 +329,10 @@ export class SharedBreakers implements DependencyBreakers {
       const result = await this.pool.query<{
         breaker_name: string;
         reason: string | null;
-        closes_in_ms: number | null;
+        closes_in_ms: number;
       }>(
         `select breaker_name, reason,
-           case when open_until = 'infinity' then null
-             else extract(epoch from open_until - clock_timestamp()) * 1000 end::double precision
+           (extract(epoch from open_until - clock_timestamp()) * 1000)::double precision
              as closes_in_ms
          from dependency_breakers where open_until > clock_timestamp()`,
       );
@@ -309,10 +340,7 @@ export class SharedBreakers implements DependencyBreakers {
       const next = new Map<string, SharedOpen>();
       for (const row of result.rows) {
         next.set(row.breaker_name, {
-          until:
-            row.closes_in_ms === null
-              ? Number.POSITIVE_INFINITY
-              : readAt + Number(row.closes_in_ms),
+          until: readAt + Number(row.closes_in_ms),
           reason: row.reason,
         });
       }
@@ -326,10 +354,27 @@ export class SharedBreakers implements DependencyBreakers {
   }
 
   /**
-   * Opens `name` for every copy: until the database's time plus `ms`, or
-   * until an operator resets it (`ms` null). The later closing time wins.
+   * The exhausted-quota breakers still open in the shared table, with when
+   * each closes, for the warning the server logs at start.
    */
-  public async open(name: string, ms: number | null, reason: string | null): Promise<boolean> {
+  public async openQuotaBreakers(): Promise<OpenQuotaBreaker[]> {
+    await this.ready();
+    const result = await this.pool.query<{ breaker_name: string; closes_at: Date }>(
+      `select breaker_name, open_until as closes_at from dependency_breakers
+       where reason = $1 and open_until > clock_timestamp() order by breaker_name`,
+      [QUOTA_REASON],
+    );
+    return result.rows.map((row) => ({
+      name: row.breaker_name,
+      closesAt: new Date(row.closes_at).toISOString(),
+    }));
+  }
+
+  /**
+   * Opens `name` for every copy until the database's time plus `ms`. The
+   * later closing time wins.
+   */
+  public async open(name: string, ms: number, reason: string | null): Promise<boolean> {
     try {
       await this.ready();
       await this.pool.query(
@@ -369,6 +414,7 @@ export class SharedBreaker implements DependencyBreaker {
     private readonly own: CircuitBreaker,
     private readonly shared: SharedBreakers,
     private readonly resetMs: number,
+    private readonly quotaSharedMs: number,
   ) {}
 
   /** Whether this copy's "until an operator resets it" is in the shared table. */
@@ -377,9 +423,10 @@ export class SharedBreaker implements DependencyBreaker {
   public async isOpen(): Promise<boolean> {
     if (this.own.untilReset() && this.untilResetShared) {
       /*
-       * Open until an operator resets it, and written to the shared table: an
-       * operator's reset on any copy (the row deleted) closes it here too,
-       * once a read confirms the row is gone.
+       * Open until an operator resets it, and written to the shared table:
+       * once a read confirms the row is gone (run out after
+       * QUOTA_BREAKER_SHARED_MS, or deleted by an operator on any copy), it
+       * closes here too, so every copy tries the model again together.
        */
       const open = await this.shared.sharedOpen(this.name);
       if (open || !this.shared.lastReadOk()) return true;
@@ -409,7 +456,7 @@ export class SharedBreaker implements DependencyBreaker {
 
   public async openUntilReset(reason: string): Promise<void> {
     this.own.openUntilReset(reason);
-    this.untilResetShared = await this.shared.open(this.name, null, reason);
+    this.untilResetShared = await this.shared.open(this.name, this.quotaSharedMs, reason);
   }
 
   /** Operator action, or a test: closes it here and for every copy. */
