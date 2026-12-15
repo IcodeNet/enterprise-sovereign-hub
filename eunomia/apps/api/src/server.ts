@@ -38,6 +38,11 @@ import {
   type InboundRouteConfig,
   type InboundRouteDeps,
 } from "./routes/inbound.js";
+import {
+  MemoryInboundReplayGuard,
+  PostgresInboundReplayGuard,
+  type InboundReplayGuard,
+} from "./routes/inbound-replay.js";
 import { registerTraceRoutes } from "./routes/trace.js";
 import { registerPublicApiRoutes, type PublicApiDeps } from "./routes/public-api.js";
 import { publicErrorFromCatalogue } from "./platform/errors.js";
@@ -210,6 +215,8 @@ export interface BuildAppOptions {
   /** Backward-compat alias while callers migrate to outputGuardCheck. */
   outputGuardOverride?: (reply: string) => GuardrailResult;
   inboundRouteConfig?: InboundRouteConfig;
+  /** Test seam: where inbound message ids are kept. Default: Postgres with a database, else memory. */
+  inboundReplayGuard?: InboundReplayGuard;
   /** Test seam: the public API's stores. Default: Postgres, or no public API without a database. */
   publicApi?: Pick<PublicApiDeps, "keys" | "publicConversations" | "customerGrants">;
   inboundPolicyEvaluator?: (intent: Intent) => IntentPolicyDecision;
@@ -954,6 +961,14 @@ export function buildApp(options: BuildAppOptions = {}) {
     alertGuard,
     handoff,
     goals: goals.reader,
+    // Shared by every API copy on the database, so a replay is refused whichever copy it reaches.
+    replayGuard:
+      options.inboundReplayGuard ??
+      (pool
+        ? new PostgresInboundReplayGuard(pool, (error) =>
+            app.log.warn({ err: error }, "inbound replay sweep failed; retried next minute"),
+          )
+        : new MemoryInboundReplayGuard()),
   };
   // Spans are batched; send what is left when the server stops.
   app.addHook("onClose", async () => turnTelemetry.flush());
