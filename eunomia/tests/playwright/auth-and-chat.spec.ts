@@ -1516,7 +1516,7 @@ test("a mentioned goal is suggested, confirmed on the goal card, and saved as co
   await sendTurn(page, "I'm saving for a house, am I covered if a bank fails?");
   await expect(
     page.locator('[data-testid="eunomia-message"][data-message-role="assistant"]'),
-  ).toHaveCount(2);
+  ).toHaveCount(2, { timeout: TURN_REPLY_TIMEOUT_MS });
   await expect(page.getByTestId("goal-suggestion")).toHaveCount(0);
   await sendTurn(page, "Saving for our wedding, what is my balance?");
   await page.getByTestId("goal-suggestion").getByRole("button", { name: "No thanks" }).click();
@@ -1543,7 +1543,7 @@ test("changing or forgetting the goal in chat opens the goal card, and only the 
   const panel = page.getByTestId("goal-panel");
 
   await sendTurn(page, "I want to set a goal");
-  await expect(card).toBeVisible();
+  await expect(card).toBeVisible({ timeout: TURN_REPLY_TIMEOUT_MS });
   await card.getByLabel("A rainy-day fund").check();
   await card.getByLabel("Amount (£)").fill("6000");
   await card.getByLabel("By").fill(GOAL_DATE);
@@ -1553,13 +1553,17 @@ test("changing or forgetting the goal in chat opens the goal card, and only the 
   await expect(button).toHaveText(`Your goal: A rainy-day fund: £6,000 by December ${GOAL_YEAR}`);
 
   await sendTurn(page, "My goal has changed");
-  await expect(card.getByLabel("Amount (£)")).toHaveValue("6000");
+  await expect(card.getByLabel("Amount (£)")).toHaveValue("6000", {
+    timeout: TURN_REPLY_TIMEOUT_MS,
+  });
   await card.getByLabel("Amount (£)").fill("8000");
   await card.getByRole("button", { name: "Save my goal" }).click();
   await expect(button).toContainText("£8,000");
 
   await sendTurn(page, "Please forget my goal");
-  await expect(panel.getByText("Remove your goal?")).toBeVisible();
+  await expect(panel.getByText("Remove your goal?")).toBeVisible({
+    timeout: TURN_REPLY_TIMEOUT_MS,
+  });
   await expect(button).toContainText("£8,000", { timeout: 1_000 });
   await panel.getByRole("button", { name: "Yes, remove it" }).click();
   await expect(button).toHaveText("Set your savings goal");
@@ -1594,7 +1598,7 @@ test("the customer record shows the goal's versions and the conversation just he
   await sendTurn(page, "what is my balance?");
   await expect(
     page.locator('[data-testid="eunomia-message"][data-message-role="assistant"]'),
-  ).toHaveCount(1);
+  ).toHaveCount(1, { timeout: TURN_REPLY_TIMEOUT_MS });
 
   const record = page.getByTestId("customer-record");
   await record.locator("summary").first().click();
