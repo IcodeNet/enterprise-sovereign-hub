@@ -15,6 +15,7 @@ import {
   analyseFault,
   childrenOf,
   compareWithTargets,
+  describeApiExit,
   failingChecks,
   ownPostmasterPid,
   parseArgs,
@@ -242,11 +243,44 @@ test("the markdown table has one row per fault and states its conditions", () =>
   });
   assert.match(
     markdown,
-    /\| stop \| 0\.05 s \| 1 \| 100% \| 500 ×1 \| 30 ms \/ 30 ms \| fail fast \| 3\.9 s \| 4\.01 s \| within \| within \|/,
+    /\| stop \| 0\.05 s \| 1 \| 100% \| 500 ×1 \| 30 ms \/ 30 ms \| fail fast \| 3\.9 s \| 4\.01 s \| within \| within \| kept running \|/,
   );
   assert.match(markdown, /commit abc123, 2 CPUs/);
   assert.match(markdown, /Node\.js 22\.0\.0/);
   assert.match(markdown, /each fault held 20 s/);
   assert.match(markdown, /DRAFT, not approved/);
   assert.doesNotMatch(markdown, /uncommitted/);
+});
+
+test("an API that exits by itself is timed from its fault, and named under the table", () => {
+  assert.equal(describeApiExit({ at: null, code: null, signal: null }, 5_000), null);
+  assert.deepEqual(describeApiExit({ at: 5_250, code: 1, signal: null }, 5_000), {
+    secondsAfterFaultBegan: 0.25,
+    code: 1,
+    signal: null,
+  });
+  const result = analyseFault({
+    fault: "stop",
+    faultAt: 0,
+    restoredAt: 1_000,
+    readyChecks: [],
+    turns: [],
+  });
+  const markdown = renderMarkdown({
+    conditions: { commit: "abc", workingTreeClean: true },
+    faults: [
+      {
+        ...result,
+        targets: compareWithTargets(result),
+        apiExited: { secondsAfterFaultBegan: 0.25, code: 1, signal: null },
+      },
+    ],
+  });
+  assert.match(
+    markdown,
+    /"stop": the API process exited by itself\*\* 0\.25 s after the fault began/,
+  );
+  assert.match(markdown, /exit code 1/);
+  assert.match(markdown, /not measured/);
+  assert.match(markdown, /\| exited \(crashed\) \|/);
 });

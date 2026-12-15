@@ -408,18 +408,20 @@ export async function startApi(databaseUrl, nodeOptions, cleanups) {
     stderr = (stderr + chunk).slice(-4_000);
   });
   const exited = new Promise((resolve) => child.once("exit", resolve));
+  /** Asks the API to stop (SIGTERM), and kills it if it has not gone within API_STOP_WAIT_MS. */
+  const stop = async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    child.kill("SIGTERM");
+    const timer = setTimeout(() => child.kill("SIGKILL"), API_STOP_WAIT_MS);
+    await exited;
+    clearTimeout(timer);
+  };
   cleanups.add({
     name: "the API",
     sync: () => {
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
     },
-    async: async () => {
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      child.kill("SIGTERM");
-      const timer = setTimeout(() => child.kill("SIGKILL"), API_STOP_WAIT_MS);
-      await exited;
-      clearTimeout(timer);
-    },
+    async: stop,
   });
   const baseUrl = `http://127.0.0.1:${port}`;
   try {
@@ -428,7 +430,8 @@ export async function startApi(databaseUrl, nodeOptions, cleanups) {
     throw new Error(`${error.message}\n${stderr}`, { cause: error });
   }
   console.log(`API: ready on ${baseUrl} (pid ${child.pid})`);
-  return { baseUrl, token, pid: child.pid, child };
+  // stderrTail: the last few thousand characters the API wrote to its error output, for a report.
+  return { baseUrl, token, pid: child.pid, child, stop, stderrTail: () => stderr };
 }
 
 /** The API process's resident memory in MB, from /proc (Linux only); null elsewhere. */

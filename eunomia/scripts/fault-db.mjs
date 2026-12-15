@@ -381,8 +381,8 @@ function codes(statusCounts) {
 export function renderMarkdown(report) {
   const { conditions, faults } = report;
   const lines = [
-    `| Fault | \`/ready\` 503 after | Turns during fault | Error rate | Reply codes | Turns took (median / slowest) | Turns were | \`/ready\` 200 again after | First good turn after | Detection (target ${DRAFT_TARGETS.detectionSeconds} s) | Recovery (target ${DRAFT_TARGETS.recoverySeconds} s) |`,
-    "|-------|---------------------|--------------------|------------|-------------|--------------------------------------|---------------|---------------------------|-----------------------|------------------------|-----------------------|",
+    `| Fault | \`/ready\` 503 after | Turns during fault | Error rate | Reply codes | Turns took (median / slowest) | Turns were | \`/ready\` 200 again after | First good turn after | Detection (target ${DRAFT_TARGETS.detectionSeconds} s) | Recovery (target ${DRAFT_TARGETS.recoverySeconds} s) | API process |`,
+    "|-------|---------------------|--------------------|------------|-------------|-------------------------------|------------|---------------------------|-----------------------|-------------------------|------------------------|-------------|",
   ];
   for (const result of faults) {
     const during = result.duringFault;
@@ -392,7 +392,7 @@ export function renderMarkdown(report) {
         `${codes(during.statusCounts)} | ${cell(during.durationMs.p50, " ms")} / ${cell(during.durationMs.max, " ms")} | ` +
         `${during.behaviour} | ${cell(result.recovery.seconds, " s")} | ` +
         `${cell(result.firstSuccessfulTurn?.secondsAfterRestore, " s")} | ` +
-        `${result.targets.detection} | ${result.targets.recovery} |`,
+        `${result.targets.detection} | ${result.targets.recovery} | ${result.apiExited ? "exited (crashed)" : "kept running"} |`,
     );
   }
   lines.push(
@@ -405,6 +405,15 @@ export function renderMarkdown(report) {
       `(${conditions.readyProbeTimeoutMs} ms limit per poll); a turn with no reply in ${conditions.turnTimeoutMs} ms counts as hung; ` +
       `model keys empty (offline turns only). Targets are doc 20's DRAFT, not approved; a report, not a pass or fail.`,
   );
+  for (const result of faults.filter((entry) => entry.apiExited)) {
+    const exit = result.apiExited;
+    lines.push(
+      "",
+      `**"${result.fault}": the API process exited by itself** ${cell(exit.secondsAfterFaultBegan, " s")} after the fault began ` +
+        `(exit code ${exit.code}, signal ${exit.signal}); from then on its turns and /ready polls got no reply, so its ` +
+        "detection and recovery times are not measured. Each fault starts a fresh API, so the other faults are unaffected.",
+    );
+  }
   return `${lines.join("\n")}\n`;
 }
 
@@ -532,9 +541,19 @@ function startReadyPolls(api) {
   };
 }
 
-async function waitForRecovery(traffic, polls, restoredAt) {
+/** Seconds from the start of the fault to the API's own exit, or null if it kept running. */
+export function describeApiExit(exit, faultAt) {
+  if (exit.at === null) return null;
+  return {
+    secondsAfterFaultBegan: exit.at >= faultAt ? seconds(exit.at - faultAt) : null,
+    code: exit.code,
+    signal: exit.signal,
+  };
+}
+
+async function waitForRecovery(api, traffic, polls, restoredAt) {
   const limit = restoredAt + RECOVERY_LIMIT_SECONDS * 1000;
-  while (now() < limit) {
+  while (now() < limit && api.exit.at === null) {
     const ready = polls.checks.some((check) => check.endedAt >= restoredAt && check.status === 200);
     const served = traffic.turns.some(
       (turn) => turn.endedAt >= restoredAt && turn.status >= 200 && turn.status < 300,
@@ -545,8 +564,29 @@ async function waitForRecovery(traffic, polls, restoredAt) {
   return false;
 }
 
-async function runFault(fault, database, traffic, polls, holdSeconds) {
-  console.log(`Fault "${fault}": ${BASELINE_SECONDS} s of normal traffic first`);
+/**
+ * One fault, against a fresh API (so an API that crashes in one fault does
+ * not spoil the next): start the API, send traffic, break the database, bring
+ * it back, wait for recovery, stop the API, and sum up what was recorded.
+ */
+async function runFault(fault, database, holdSeconds, isStopping) {
+  console.log(`Fault "${fault}": starting a fresh API`);
+  const api = await startApi(database.url, null, cleanups);
+  api.exit = { at: null, code: null, signal: null };
+  api.child.once("exit", (code, signal) => {
+    api.exit = { at: now(), code, signal };
+    if (!isStopping())
+      console.error(`  the API process exited by itself (code ${code}, signal ${signal})`);
+  });
+  const traffic = startTraffic(api);
+  const polls = startReadyPolls(api);
+  const stopWatching = async () => {
+    await polls.stop();
+    await traffic.stop();
+  };
+  cleanups.add({ name: `the "${fault}" traffic`, sync: () => {}, async: stopWatching });
+
+  console.log(`  ${BASELINE_SECONDS} s of normal traffic first`);
   await sleep(BASELINE_SECONDS * 1000);
   const faultAt = now();
   let restoredAt;
@@ -568,14 +608,38 @@ async function runFault(fault, database, traffic, polls, holdSeconds) {
     restoredAt = now();
     console.log("  database processes resumed with SIGCONT");
   }
-  const recovered = await waitForRecovery(traffic, polls, restoredAt);
-  console.log(
-    recovered
-      ? `  recovered; ${SETTLE_SECONDS} s more traffic`
-      : `  not recovered within ${RECOVERY_LIMIT_SECONDS} s`,
-  );
-  await sleep(SETTLE_SECONDS * 1000);
-  return { fault, faultAt, restoredAt, recovered };
+  let recovered = false;
+  if (api.exit.at === null) {
+    recovered = await waitForRecovery(api, traffic, polls, restoredAt);
+    console.log(
+      recovered
+        ? `  recovered; ${SETTLE_SECONDS} s more traffic`
+        : `  not recovered within ${RECOVERY_LIMIT_SECONDS} s`,
+    );
+    await sleep(SETTLE_SECONDS * 1000);
+  } else {
+    console.error("  the API process has exited; not waiting for recovery");
+  }
+  await stopWatching();
+  const exit = api.exit;
+  const stderrTail = api.stderrTail();
+  await api.stop();
+
+  const result = analyseFault({
+    fault,
+    faultAt,
+    restoredAt,
+    readyChecks: polls.checks,
+    turns: traffic.turns,
+  });
+  const apiExited = describeApiExit(exit, faultAt);
+  if (apiExited) apiExited.stderrTail = stderrTail;
+  return {
+    ...result,
+    recoveredWithinLimit: recovered,
+    apiExited,
+    targets: compareWithTargets(result),
+  };
 }
 
 async function main() {
@@ -623,35 +687,14 @@ async function main() {
   });
   // Added after the database, so it runs before the database is stopped (newest first).
   cleanups.add({ name: "the paused database processes", sync: thawAll });
-  const api = await startApi(database.url, null, cleanups);
 
-  const traffic = startTraffic(api);
-  const polls = startReadyPolls(api);
-  cleanups.add({
-    name: "the traffic",
-    sync: () => {},
-    async: async () => {
-      await polls.stop();
-      await traffic.stop();
-    },
-  });
-  const runs = [];
+  const faults = [];
   for (const fault of options.faults) {
     if (stopping) return;
-    runs.push(await runFault(fault, database, traffic, polls, options.holdSeconds));
+    faults.push(await runFault(fault, database, options.holdSeconds, () => stopping));
   }
-  await polls.stop();
-  await traffic.stop();
   if (stopping) return;
 
-  const faults = runs.map((record) => {
-    const result = analyseFault({ ...record, readyChecks: polls.checks, turns: traffic.turns });
-    return {
-      ...result,
-      recoveredWithinLimit: record.recovered,
-      targets: compareWithTargets(result),
-    };
-  });
   const report = {
     schema: "eunomia-fault-db/v1",
     conditions: {
@@ -670,6 +713,7 @@ async function main() {
       draftTargets: DRAFT_TARGETS,
       messages: TURN_MESSAGES,
       modelKeys: "empty (offline turns only)",
+      apiPerFault: "a fresh API process for each fault, against the same throwaway database",
       startedAt: startedAt.toISOString(),
       finishedAt: new Date().toISOString(),
     },
@@ -683,9 +727,20 @@ async function main() {
   const markdownPath = join(outDir, `fault-db-${stamp}.md`);
   writeFileSync(jsonPath, `${JSON.stringify(report, null, 2)}\n`);
   writeFileSync(markdownPath, markdown);
+  const printable = faults.map(({ apiExited, ...rest }) => ({
+    ...rest,
+    apiExited: apiExited && { ...apiExited, stderrTail: "(in the JSON file)" },
+  }));
   console.log(
-    `\n${JSON.stringify(faults, null, 2)}\n\n${markdown}\nWritten: ${jsonPath}\n         ${markdownPath}`,
+    `\n${JSON.stringify(printable, null, 2)}\n\n${markdown}\nWritten: ${jsonPath}\n         ${markdownPath}`,
   );
+  for (const result of faults.filter((entry) => entry.apiExited)) {
+    // Not a missed target but a measurement that could not finish: say so in the exit code.
+    console.error(
+      `\nThe API exited during "${result.fault}". Its last error output:\n${result.apiExited.stderrTail}`,
+    );
+    process.exitCode = 1;
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
