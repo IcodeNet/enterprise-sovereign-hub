@@ -9,7 +9,9 @@
  * "Idempotency-Key" draft). The server keeps the reply it sent for that key
  * and sends it again, without running anything:
  *
- * - a repeat while the first is still running waits for it;
+ * - a repeat while the first is still running waits for it, for at most
+ *   WAIT_BUDGET_MS in all, then gets a 409 "still being answered" with
+ *   Retry-After;
  * - a final reply (2xx, or a 4xx that would come back the same) is kept for
  *   ten minutes and replayed, marked `idempotent-replayed: true`;
  * - a reply that says "try again" (408, 425, 429, 5xx) is not kept, so the
@@ -26,7 +28,9 @@
  * - `PostgresIdempotentReplies`, used whenever the server has a database, so
  *   every API copy on that database shares the kept replies: a retry that
  *   reaches the other copy gets the same reply, and one that arrives while
- *   the first copy is still running the turn waits for it there.
+ *   the first copy is still running the turn waits for it there. Expiry is
+ *   set and checked with the database's clock (`now()`), never a copy's own,
+ *   so copies whose clocks drift apart still agree on when a key runs out.
  * - `MemoryIdempotentReplies`, for a server with no database and for unit
  *   tests: one store per process, as before.
  */
@@ -58,6 +62,22 @@ export const MAX_KEPT_REPLY_BYTES = 64 * 1024;
  * copy stopped mid-turn.
  */
 export const CLAIM_TAKEOVER_MS = 2 * 60_000;
+/**
+ * The web app's own limit for a chat request: 25 s (DEFAULT_UPSTREAM_TIMEOUT_MS
+ * in apps/web/app/api/chat/route.ts). After that it stops waiting and shows
+ * the customer an error, so an answer sent later is never read.
+ */
+export const WEB_CHAT_LIMIT_MS = 25_000;
+/**
+ * The longest a retry waits, in all, for a run of the same key that is still
+ * going (in this process or on another API copy): 20 s. That is inside the
+ * web app's 25 s limit (WEB_CHAT_LIMIT_MS), with 5 s left for the request to
+ * get here and the 409 to get back, so the client reads the 409 and its
+ * Retry-After instead of giving up on its own.
+ */
+export const WAIT_BUDGET_MS = 20_000;
+/** Seconds a client is asked to wait before retrying a request whose first run is still going. */
+export const BUSY_RETRY_AFTER_SECONDS = 1;
 /** Seconds a client is asked to wait when the store cannot answer (as a turn whose trace could not be written). */
 export const STORE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5;
 /** Headers a replay sends again; everything else is the server's per-response detail. */
@@ -89,9 +109,10 @@ export interface IdempotentReplyStore {
    * Claims the key for a new run, or says what to do instead. Throws when the
    * store cannot answer: the caller must then not run the turn, because it
    * cannot tell a retry from a new request (503 when the database is
-   * unreachable, 500 for any other error).
+   * unreachable, 500 for any other error). `waitMs` is how much of the
+   * caller's wait is left: a "wait" answer's promise settles within it.
    */
-  begin(customerId: string, key: string, fingerprint: string): Promise<Begin>;
+  begin(customerId: string, key: string, fingerprint: string, waitMs?: number): Promise<Begin>;
   /** The run finished: keep a final reply, free the key for one that says "try again". */
   finish(claim: Claim, reply: StoredReply): Promise<void>;
   /** The run ended without a reply (the client went away): free the key. */
@@ -242,15 +263,14 @@ create index if not exists idempotent_replies_expires_at on idempotent_replies (
 export const REPLIES_SWEEP_INTERVAL_MS = 60_000;
 /** How often a repeat on another copy looks again at a run still in progress. */
 export const REMOTE_POLL_MS = 100;
-/**
- * The longest one look-and-wait at a run on another copy lasts: 25 s, the
- * web app's own chat limit (DEFAULT_UPSTREAM_TIMEOUT_MS), longer than any
- * whole turn. The route's hook waits up to three times, as it does for a run
- * in its own process, then answers 409 with Retry-After.
- */
-export const REMOTE_WAIT_MS = 25_000;
 
-const at = (ms: number) => `to_timestamp(${"$"}${ms}::double precision / 1000)`;
+/**
+ * The database's time plus a number of milliseconds (the query parameter
+ * `$n`). Every expiry is set and checked with the database's `now()`, as the
+ * shared rate limits do, so the copies never compare their own clocks.
+ */
+const dbNowPlus = (n: number) =>
+  `now() + make_interval(secs => ${"$"}${n}::double precision / 1000)`;
 
 interface ReplyRow {
   fingerprint: string;
@@ -269,17 +289,13 @@ export class PostgresIdempotentReplies implements IdempotentReplyStore {
     private readonly pool: Pool,
     private readonly options: {
       ttlMs?: number;
-      now?: () => number;
+      /** How long a claim with no reply holds its key; CLAIM_TAKEOVER_MS unless a test shortens it. */
+      claimTakeoverMs?: number;
       /** A failed background sweep or remote wait; only logged. */
       onBackgroundError?: (error: unknown) => void;
       pollMs?: number;
-      remoteWaitMs?: number;
     } = {},
   ) {}
-
-  private now(): number {
-    return this.options.now?.() ?? Date.now();
-  }
 
   public ready(): Promise<void> {
     this.migrated ??= runMigration(this.pool, IDEMPOTENT_REPLIES_SCHEMA).catch((error: unknown) => {
@@ -289,30 +305,36 @@ export class PostgresIdempotentReplies implements IdempotentReplyStore {
     return this.migrated;
   }
 
-  public async begin(customerId: string, key: string, fingerprint: string): Promise<Begin> {
+  public async begin(
+    customerId: string,
+    key: string,
+    fingerprint: string,
+    waitMs = WAIT_BUDGET_MS,
+  ): Promise<Begin> {
     await this.ready();
     // A row deleted between the claim and the read (its run said "try again") is claimed again.
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const nowMs = this.now();
       const token = randomUUID();
       /*
        * One statement, so two copies claiming the same key at the same moment
        * cannot both win: the primary key lets one insert through, and the
        * other takes the row over only once it has run out (a kept reply past
        * its ten minutes, or a claim left by a copy that stopped mid-turn).
+       * Both times are the database's, so a copy whose clock runs fast or
+       * slow neither takes a live key over nor replays a run-out one.
        */
       const claimed = await this.pool.query(
         `insert into idempotent_replies
            (customer_id, idempotency_key, fingerprint, claim_id, expires_at)
-         values ($1, $2, $3, $4, ${at(5)})
+         values ($1, $2, $3, $4, ${dbNowPlus(5)})
          on conflict (customer_id, idempotency_key) do update set
            fingerprint = excluded.fingerprint, claim_id = excluded.claim_id,
            reply_status = null, reply_headers = null, reply_payload = null,
            expires_at = excluded.expires_at
-         where idempotent_replies.expires_at <= ${at(6)}`,
-        [customerId, key, fingerprint, token, nowMs + CLAIM_TAKEOVER_MS, nowMs],
+         where idempotent_replies.expires_at <= now()`,
+        [customerId, key, fingerprint, token, this.options.claimTakeoverMs ?? CLAIM_TAKEOVER_MS],
       );
-      this.sweep(nowMs);
+      this.sweep();
       const id = LocalRuns.id(customerId, key);
       if ((claimed.rowCount ?? 0) > 0) {
         this.runs.start(id);
@@ -334,7 +356,7 @@ export class PostgresIdempotentReplies implements IdempotentReplyStore {
       // In progress: in this process, wait for its run; on another copy, look again until it ends.
       return {
         kind: "wait",
-        settled: this.runs.settled(id) ?? this.waitForRemote(customerId, key, row.claim_id),
+        settled: this.runs.settled(id) ?? this.waitForRemote(customerId, key, row.claim_id, waitMs),
       };
     }
     return { kind: "wait", settled: Promise.resolve() };
@@ -351,7 +373,7 @@ export class PostgresIdempotentReplies implements IdempotentReplyStore {
       const kept = keptReply(reply);
       await this.pool.query(
         `update idempotent_replies
-           set reply_status = $4, reply_headers = $5, reply_payload = $6, expires_at = ${at(7)}
+           set reply_status = $4, reply_headers = $5, reply_payload = $6, expires_at = ${dbNowPlus(7)}
          where customer_id = $1 and idempotency_key = $2 and claim_id = $3
            and reply_status is null`,
         [
@@ -361,7 +383,7 @@ export class PostgresIdempotentReplies implements IdempotentReplyStore {
           kept.status,
           JSON.stringify(kept.headers),
           kept.payload,
-          this.now() + (this.options.ttlMs ?? DEFAULT_TTL_MS),
+          this.options.ttlMs ?? DEFAULT_TTL_MS,
         ],
       );
     } finally {
@@ -399,15 +421,22 @@ export class PostgresIdempotentReplies implements IdempotentReplyStore {
 
   /**
    * Settles when another copy's run ends (a reply is kept, or the key is
-   * freed or taken over), or after REMOTE_WAIT_MS. A read that fails ends
-   * the wait: the next `begin` then meets the same failure and the request
-   * is refused with 503.
+   * freed or taken over), or once `waitMs` (what is left of the caller's
+   * WAIT_BUDGET_MS) has passed, so no poll outlives the request. A read that
+   * fails ends the wait: the next `begin` then meets the same failure and
+   * the request is refused with 503. Only this process's own elapsed time is
+   * measured here, so its clock need not agree with any other copy's.
    */
-  private async waitForRemote(customerId: string, key: string, claimId: string): Promise<void> {
+  private async waitForRemote(
+    customerId: string,
+    key: string,
+    claimId: string,
+    waitMs: number,
+  ): Promise<void> {
     const pollMs = this.options.pollMs ?? REMOTE_POLL_MS;
-    const until = Date.now() + (this.options.remoteWaitMs ?? REMOTE_WAIT_MS);
+    const until = Date.now() + waitMs;
     while (Date.now() < until) {
-      await new Promise((resolve) => setTimeout(resolve, pollMs));
+      await new Promise((resolve) => setTimeout(resolve, Math.min(pollMs, until - Date.now())));
       try {
         const row = await this.read(customerId, key);
         if (!row || row.claim_id !== claimId || row.reply_status !== null) return;
@@ -421,20 +450,21 @@ export class PostgresIdempotentReplies implements IdempotentReplyStore {
   /**
    * Removes run-out rows, at most once a minute per server and without
    * holding up the turn. A run-out row left behind is harmless (a claim
-   * takes it over), so a failed sweep is only logged.
+   * takes it over), so a failed sweep is only logged. This copy's clock
+   * only paces the sweeps; what has run out is the database's call.
    */
-  private sweep(nowMs: number): void {
+  private sweep(): void {
+    const nowMs = Date.now();
     if (nowMs - this.lastSweepMs < REPLIES_SWEEP_INTERVAL_MS) return;
     this.lastSweepMs = nowMs;
-    this.removeExpired(nowMs).catch((error: unknown) => this.options.onBackgroundError?.(error));
+    this.removeExpired().catch((error: unknown) => this.options.onBackgroundError?.(error));
   }
 
-  /** Deletes every row that ran out by `nowMs`; returns how many. */
-  public async removeExpired(nowMs: number): Promise<number> {
+  /** Deletes every row that has run out by the database's clock; returns how many. */
+  public async removeExpired(): Promise<number> {
     await this.ready();
     const removed = await this.pool.query(
-      `delete from idempotent_replies where expires_at <= ${at(1)}`,
-      [nowMs],
+      "delete from idempotent_replies where expires_at <= now()",
     );
     return removed.rowCount ?? 0;
   }
@@ -448,12 +478,31 @@ const fingerprintOf = (body: unknown) =>
 /** Which key a request claimed, so onSend and onResponse finish the right one. */
 const claimed = new WeakMap<FastifyRequest, Claim>();
 
+/** True when `settled` settles within `ms`; false when the time runs out first. */
+async function settledWithin(settled: Promise<void>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([settled.then(() => true as const), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Route hooks for an authenticated route: a preHandler that replays, waits
  * or claims the key, an onSend that keeps the reply, and an onResponse that
  * frees a key whose run never sent one. A request with no key runs as before.
+ * `waitBudgetMs` (WAIT_BUDGET_MS unless a test shortens it) bounds the whole
+ * wait for a run still going, however many times the hook looks again.
  */
-export function idempotencyHooks(replies: IdempotentReplyStore) {
+export function idempotencyHooks(
+  replies: IdempotentReplyStore,
+  options: { waitBudgetMs?: number } = {},
+) {
+  const waitBudgetMs = options.waitBudgetMs ?? WAIT_BUDGET_MS;
   const preHandler = async (request: FastifyRequest, reply: FastifyReply) => {
     const raw = request.headers[IDEMPOTENCY_HEADER];
     if (raw === undefined) return;
@@ -466,11 +515,22 @@ export function idempotencyHooks(replies: IdempotentReplyStore) {
     }
     const customerId = request.user.customerId;
     const fingerprint = fingerprintOf(request.body);
+    /*
+     * One budget for every look: before, each of three looks could wait 25 s
+     * on another copy (75 s in all), long after the web app had given up at
+     * 25 s. Elapsed time is measured on this copy only.
+     */
+    const deadline = Date.now() + waitBudgetMs;
     // A repeat that waited may find the first run's key freed ("try again"): then it runs.
     for (let attempt = 0; attempt < 3; attempt += 1) {
       let begun: Begin;
       try {
-        begun = await replies.begin(customerId, key, fingerprint);
+        begun = await replies.begin(
+          customerId,
+          key,
+          fingerprint,
+          Math.max(0, deadline - Date.now()),
+        );
       } catch (error: unknown) {
         /*
          * Fail closed: when the store cannot answer, the server cannot tell
@@ -519,15 +579,20 @@ export function idempotencyHooks(replies: IdempotentReplyStore) {
           .headers({ ...begun.reply.headers, [REPLAYED_HEADER]: "true" })
           .send(begun.reply.payload);
       }
-      await begun.settled;
+      const left = deadline - Date.now();
+      if (left <= 0 || !(await settledWithin(begun.settled, left))) break;
     }
-    // Still claimed by someone else after three waits: tell the client to try again.
+    /*
+     * Still claimed by someone else when the budget ran out (or after three
+     * looks): tell the client to try again shortly, as the public API's
+     * receipt does for a message "being answered" (routes/public-api.ts).
+     */
     return reply
       .status(409)
-      .header("retry-after", "1")
+      .header("retry-after", String(BUSY_RETRY_AFTER_SECONDS))
       .send({
         ...errorReplyBody(new TurnError("internal", "idempotency key busy"), ""),
-        error: "This request is still being handled",
+        error: "This request is still being answered",
       });
   };
 
