@@ -18,9 +18,12 @@ import {
   describeDatabaseUrl,
   parseArgs,
   percentile,
+  politeWaitMs,
   renderMarkdown,
+  runPoliteLevel,
   summariseLevel,
 } from "./load-offline.mjs";
+import { createServer } from "node:http";
 
 test("with no options, the defaults are doc 19's levels and durations, and a throwaway database", () => {
   assert.deepEqual(parseArgs([]), {
@@ -31,6 +34,7 @@ test("with no options, the defaults are doc 19's levels and durations, and a thr
     outDir: DEFAULT_OUT_DIR,
     pgBinDir: null,
     apiNodeOptions: null,
+    respectRetryAfter: false,
     help: false,
   });
   assert.deepEqual(DEFAULT_CONNECTIONS, [1, 10, 50]);
@@ -237,6 +241,20 @@ test("a level's summary counts 2xx as served and everything else as errors", () 
   assert.equal(summary.timeouts, 1);
 });
 
+test("served and 503 replies get their own times, so fast refusals do not hide slow turns", () => {
+  const summary = summariseLevel({
+    connections: 10,
+    latenciesMs: [1, 2, 50, 60],
+    servedLatenciesMs: [50, 60],
+    refusedLatenciesMs: [1, 2],
+    statusCounts: { 200: 2, 503: 2 },
+    connectionErrors: 0,
+    elapsedSeconds: 1,
+  });
+  assert.deepEqual(summary.servedLatencyMs, { p50: 50, p95: 60, max: 60 });
+  assert.deepEqual(summary.refused503, { count: 2, latencyMs: { p50: 1, p95: 2, max: 2 } });
+});
+
 test("only 2xx replies count as served: a redirect or not-modified is an error", () => {
   const summary = summariseLevel({
     connections: 1,
@@ -268,6 +286,7 @@ test("the markdown table has one row per level and states its conditions", () =>
   const level = summariseLevel({
     connections: 1,
     latenciesMs: [2, 3, 4],
+    servedLatenciesMs: [2, 3, 4],
     statusCounts: { 200: 3 },
     connectionErrors: 0,
     elapsedSeconds: 1,
@@ -287,9 +306,52 @@ test("the markdown table has one row per level and states its conditions", () =>
     },
     levels: [{ ...level, apiMemoryMb: 150 }],
   });
-  assert.match(markdown, /\| 1 \| 3 \| 3 ms \| 4 ms \| 4 ms \| 4 ms \| 3 \| 0% \| 150 MB \|/);
+  assert.match(
+    markdown,
+    /\| 1 \| 3 \| 3 ms \| 4 ms \| 4 ms \| 4 ms \| 3 \| 0% \| 150 MB \| 4 ms \| 0 \(n\/a\) \|/,
+  );
   assert.match(markdown, /commit abc123, 2 CPUs/);
   assert.match(markdown, /Node\.js 22\.0\.0/);
   assert.match(markdown, /20 s per level after 3 s warm-up/);
   assert.doesNotMatch(markdown, /uncommitted/);
+});
+
+test("--respect-retry-after takes no value", () => {
+  assert.equal(parseArgs(["--respect-retry-after"]).respectRetryAfter, true);
+  assert.equal(parseArgs(["--respect-retry-after", "--duration", "5"]).durationSeconds, 5);
+});
+
+test("a polite client waits out a 503's Retry-After, and nothing else", () => {
+  assert.equal(politeWaitMs(503, "1"), 1_000);
+  assert.equal(politeWaitMs(503, "3"), 3_000);
+  assert.equal(politeWaitMs(503, undefined), 1_000, "a 503 without the header waits a second");
+  assert.equal(politeWaitMs(503, "nonsense"), 1_000);
+  assert.equal(politeWaitMs(200, "5"), 0);
+  assert.equal(politeWaitMs(429, "5"), 0, "only a 503 is waited out");
+});
+
+test("a polite level sends again only after the wait a 503 asks for", async () => {
+  let calls = 0;
+  const server = createServer((request, response) => {
+    request.resume();
+    calls += 1;
+    if (calls === 1) {
+      response.writeHead(503, { "retry-after": "1", "content-type": "application/json" });
+      response.end("{}");
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    setTimeout(() => response.end("{}"), 100);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  try {
+    const level = await runPoliteLevel({ baseUrl: `http://127.0.0.1:${port}`, token: "t" }, 1, 1.5);
+    // One 503, then a 1 s wait, then about 0.5 s of 100 ms turns: a hammering client would send hundreds.
+    assert.equal(level.statusCounts[503], 1);
+    assert.ok(level.statusCounts[200] >= 2 && level.statusCounts[200] <= 6, JSON.stringify(level));
+    assert.equal(level.connections, 1);
+  } finally {
+    server.close();
+  }
 });

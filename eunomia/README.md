@@ -171,6 +171,7 @@ pnpm load:offline --connections 1,10 --duration 5   # a quicker look
 pnpm load:offline --help                            # every option and its default
 pnpm load:offline --connections 50 --api-node-options "--cpu-prof --cpu-prof-dir=/tmp/prof"
                                                     # also profile the API (see below)
+pnpm load:offline --respect-retry-after             # polite callers (see below)
 ```
 
 `scripts/load-offline.mjs` measures how fast the API answers chat turns under
@@ -202,6 +203,16 @@ Ctrl+C. CI runs only its unit tests (`scripts/load-offline.test.mjs`), not the
 load: shared runners make the numbers too noisy. On Linux as root it runs
 PostgreSQL's commands as the `postgres` user, because PostgreSQL refuses root.
 See `docs/industrialisation/19-e11-resilience-inventory.md`, section 4, item 2.
+
+By default the load comes from autocannon, which sends the next request the
+moment it has an answer, whatever the answer was: a **hammering** caller.
+`--respect-retry-after` uses the script's own small client instead, a
+**polite** caller: after a 503 it waits as long as the reply's `Retry-After`
+asks (1 s if it says nothing) before sending again on that connection, as
+the web app does. The two can behave very differently under overload (doc
+19, section 4, item 8). Each level also reports the time of 2xx replies
+alone ("Served p95") and the number and time of 503 replies, so quick
+refusals cannot hide slow turns.
 
 ### Database fault test
 

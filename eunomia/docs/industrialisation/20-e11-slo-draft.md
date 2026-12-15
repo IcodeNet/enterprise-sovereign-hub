@@ -108,7 +108,7 @@ These are counted per event (each start-up, each outage), not per request.
 | **Why that number** | Measured 428–492 turns a second on two shared cores, with the load tool competing on the same machine (doc 19, section 2.3). 200 is under half of that, leaving room for a smaller host (a cloud container may get less than two cores) and a remote database. It is also far above expected demand: at the per-customer limit of 30 turns a minute (0.5 a second), 200 a second is 400 customers all sending at their maximum rate at once; at the public API's 600 calls a minute per key (10 a second), it is 20 platform keys at their maximum. |
 | **Error budget** | None: a release candidate below 200 a second is a miss and is looked into before release. The suspected bottleneck (writes made one at a time per process, doc 19 item 5) is the first place to look. |
 
-The overall in-flight limit of doc 19, item 8 (refusing new turns quickly when too many are running) should take its number from this measurement once approved.
+The overall in-flight limit of doc 19, item 8 (refusing new turns quickly when too many are running) was tried and not merged: refusing at once helped callers that wait as `Retry-After` asks but starved turns when callers sent again at once. Whether to queue briefly or refuse at once is an owner decision recorded there; this target is unchanged by it.
 
 ## 7. What happens when a target is missed
 
