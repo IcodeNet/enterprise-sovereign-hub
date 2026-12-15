@@ -29,6 +29,7 @@ import { GivenConsent, portfolioConsent, type ConsentRecord } from "../agent/con
 import {
   AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS,
   persistTurnOutcomeWithPolicy,
+  requestArrivedAt,
 } from "./turn-outcome.js";
 import {
   breakersFromEnv,
@@ -372,6 +373,7 @@ export function registerChatRoutes(
       const latencyMs = Date.now() - turn.startedAt;
       const persisted = await persistTurnOutcomeWithPolicy({
         app,
+        requestArrivedAt: requestArrivedAt(reply),
         traceService,
         policyAuditService,
         strictAuditOutcomes,
@@ -490,6 +492,7 @@ export function registerChatRoutes(
       const outcome = turnReply.outcome;
       const persisted = await persistTurnOutcomeWithPolicy({
         app,
+        requestArrivedAt: requestArrivedAt(reply),
         traceService,
         policyAuditService,
         strictAuditOutcomes,

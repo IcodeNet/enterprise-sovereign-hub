@@ -16,6 +16,7 @@ import type { TraceService } from "../trace/service.js";
 import {
   AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS,
   persistTurnOutcomeWithPolicy,
+  requestArrivedAt,
 } from "./turn-outcome.js";
 import { breakersFromEnv, newTurnContext, type ChatTurnDeps, type TurnReply } from "./chat-turn.js";
 import { BreakerRegistry } from "../shared/circuit-breaker.js";
@@ -190,6 +191,19 @@ function pruneReplayCache(nowMs: number): void {
       replayCache.delete(key);
     }
   }
+}
+
+/**
+ * Forgets a message id whose turn was not served (the "audit persistence
+ * unavailable" 503), so the retry that its Retry-After invites is accepted
+ * instead of refused as a duplicate. Safe: that turn wrote no policy audit
+ * record and sent no reply, so running the same signed message again is
+ * what the sender is asking for, exactly as a web chat retry after a 503
+ * runs again (a 5xx reply is not kept for its Idempotency-Key). Approvals it
+ * may have asked for are keyed per request, so a retry finds the same one.
+ */
+function forgetReplayKey(key: string): void {
+  replayCache.delete(key);
 }
 
 function rememberReplayKey(key: string, nowMs: number, maxAgeSeconds: number): boolean {
@@ -379,6 +393,7 @@ export function registerInboundRoutes(
     const outcome = turnReply.outcome;
     const persisted = await persistTurnOutcomeWithPolicy({
       app,
+      requestArrivedAt: requestArrivedAt(reply),
       traceService: deps.traceService,
       policyAuditService: deps.policyAuditService,
       strictAuditOutcomes: deps.strictAuditOutcomes,
@@ -398,6 +413,7 @@ export function registerInboundRoutes(
       goal: turnRecordRef(goal),
     });
     if (persisted === false) {
+      forgetReplayKey(replayKey);
       return auditUnavailable();
     }
     if (turnReply.kind === "error") {

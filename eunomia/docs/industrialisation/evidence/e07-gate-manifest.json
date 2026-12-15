@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 239,
-    "combinedSha256": "e9457f65db0b7d4d37922d0d7cdb6a1ff75a8aebf07f84e4ee0ddef1226cebbb",
+    "count": 240,
+    "combinedSha256": "becd3b1de5069d3bc138f210bbcfb1cd3cfd62a4bc685a49f5a34a910f297bf6",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -502,12 +502,12 @@
       {
         "path": "apps/api/src/routes/chat-turn.ts",
         "kind": "code",
-        "sha256": "8cfcb842bb00b73ca98982c0eee04a4a845dbeaf93dfec06773ac516f3f164c2"
+        "sha256": "75f1c2d367a62b09ea0e6cff03d5492a2145a5c01d53bb5504de91a81b469382"
       },
       {
         "path": "apps/api/src/routes/chat.ts",
         "kind": "code",
-        "sha256": "9d3b94047307b38743b63283e064fbe22fbbe9f5cf9e62a2a53f7f2f3633f7dd"
+        "sha256": "6a4d868038cf143e5f7c7b8bb1ea8aea3922e64d13f7377a16764f24a7c0bdd8"
       },
       {
         "path": "apps/api/src/routes/dev-customer-record.ts",
@@ -557,7 +557,7 @@
       {
         "path": "apps/api/src/routes/inbound.ts",
         "kind": "code",
-        "sha256": "42c8240b09ccd0cbde0c4f85fb49fb6375eb3f19c65cc0567c56fc9bede815ab"
+        "sha256": "3f0d913bc34f8e082b93c58e8f7ee30b63b85efaf81d2e236f6b950b9fd8f869"
       },
       {
         "path": "apps/api/src/routes/installation.ts",
@@ -577,7 +577,7 @@
       {
         "path": "apps/api/src/routes/public-api.ts",
         "kind": "code",
-        "sha256": "013b7599834d97f131c1cc9872af0d9f34d77739ca0cbdd9f83fb045cb97efb5"
+        "sha256": "55f85e76efecfe8690c06caf92c4da090e84a2f151e43eef6b9513ad1a697fbb"
       },
       {
         "path": "apps/api/src/routes/realtime.ts",
@@ -592,7 +592,7 @@
       {
         "path": "apps/api/src/routes/turn-outcome.ts",
         "kind": "code",
-        "sha256": "af0ef731fd9ceceedc12fd019498fa4b5138562fe231cbe50879d4fcb11d7b59"
+        "sha256": "40976a5f8c156a67f0b1b6df5f603390085b2f7249277de20505019f5110a825"
       },
       {
         "path": "apps/api/src/routes/turn-runner.ts",
@@ -637,7 +637,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "f38bd5fc851249fe92756521cf95f33d2569ab1f9bee1fe559573693d4e3644b"
+        "sha256": "66f334786e8d32b1773f725349649dfa0d3d9e9bb54f6bde0b8b9846cfa4e744"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -662,7 +662,7 @@
       {
         "path": "apps/api/src/shared/graceful-stop.ts",
         "kind": "code",
-        "sha256": "c58b30cae87aaffe66355060f89a8eb427afdf259a5af96f1f92aff366e4d78a"
+        "sha256": "aedef21fab57a89de8b282ccec035138d4f8f3554f8447df91b191103ce6e71b"
       },
       {
         "path": "apps/api/src/shared/hash.ts",
@@ -693,6 +693,11 @@
         "path": "apps/api/src/shared/node-error.ts",
         "kind": "code",
         "sha256": "95dccac89e3b6edfa36803841524ac696becd6b467d06ecff9a00886c5aad139"
+      },
+      {
+        "path": "apps/api/src/shared/pg-pool-errors.ts",
+        "kind": "code",
+        "sha256": "19b394cf01c20599d8d5e4cc9dddacb52e202d0e52809c416fcce538c2e48f97"
       },
       {
         "path": "apps/api/src/shared/postgres-api-presence.ts",
@@ -792,7 +797,7 @@
       {
         "path": "apps/api/src/trace/service.ts",
         "kind": "code",
-        "sha256": "8a4d4d6033f79564f0b182f4f8e933c0ea7f82ebe4c99b73c6ed78660c97c0cc"
+        "sha256": "c6e2120370c0f2b3bba987b49768a39a3f6c291d3f9a7405486ce9ff6f5e254c"
       },
       {
         "path": "apps/api/src/trace/store.ts",

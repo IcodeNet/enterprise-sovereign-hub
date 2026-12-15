@@ -1,7 +1,10 @@
 import type { TurnRecordRef } from "../shared/turn-facts.js";
-import { DEFAULT_TURN_DEADLINE_MS } from "./chat-turn.js";
+import { TURN_TRACE_WAIT_LIMIT_MS, TURN_TRACE_WRITTEN_BY_MS } from "./chat-turn.js";
+
+// Defined beside the turn deadline (graceful stop reads them there); re-exported for callers.
+export { TURN_TRACE_WAIT_LIMIT_MS, TURN_TRACE_WRITTEN_BY_MS };
 import type { ConsentRecord } from "../agent/consent.js";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import type { LlmCall } from "../agent/llm-call.js";
 import type { PolicyAuditRecord } from "../policy-audit/contracts.js";
 import type { PolicyAuditService } from "../policy-audit/service.js";
@@ -13,41 +16,12 @@ import {
 } from "./chat-support.js";
 
 /**
- * The longest a turn waits for its trace to be written, queue wait included
- * (E11, doc 19 section 4, item 15). The turn deadline (DEFAULT_TURN_DEADLINE_MS,
- * 20 s) covers only the turn's pipeline; the trace write comes after it and
- * waits its place in the trace service's one-at-a-time queue. With a database
- * that hangs, each queued write can take the database's own limits (up to 6 s
- * each), and they add up, so before this limit turns got no reply at all.
- *
- * Why 3 s: the graceful stop (GRACEFUL_STOP_LIMIT_MS, 25 s, in
- * shared/graceful-stop.ts) and the web app's chat limit
- * (DEFAULT_UPSTREAM_TIMEOUT_MS, 25 s) both allow 5 s after the turn deadline.
- * 3 s of that is for the trace write, leaving 2 s for the policy audit
- * append and sending the reply, so even a turn that used its whole deadline
- * answers before either gives up. A healthy write takes a few milliseconds,
- * and a whole turn's p95 at 50 parallel connections, queue waits included,
- * was under 0.2 s (doc 19, section 2.3), so 3 s is only reached when the
- * database is in trouble.
- * It also matches the database pool's 3 s limit for getting a connection.
- * Checked against both limits by routes/turn-outcome.test.ts.
+ * How long this turn may still wait for its trace write: the smaller of
+ * TURN_TRACE_WAIT_LIMIT_MS and the time left until TURN_TRACE_WRITTEN_BY_MS
+ * after the request arrived, and none once that has passed.
  */
-export const TURN_TRACE_WAIT_LIMIT_MS = 3_000;
-
-/**
- * The time after the turn's request arrived by which its trace must be
- * written: the turn deadline plus the trace wait, 23 s. Some reads happen
- * before the deadline starts (the customer's goal, the conversation), each
- * up to the database pool's 3 s, so a fixed 3 s wait after the pipeline
- * alone could still end past 25 s (the fault run of doc 19, item 15, saw
- * that). The wait is therefore the smaller of TURN_TRACE_WAIT_LIMIT_MS and
- * the time left until this point, and none once it has passed.
- */
-export const TURN_TRACE_WRITTEN_BY_MS = DEFAULT_TURN_DEADLINE_MS + TURN_TRACE_WAIT_LIMIT_MS;
-
-/** How long this turn may still wait for its trace write (see TURN_TRACE_WRITTEN_BY_MS). */
-export function traceWaitLimitMs(turnStartedAt: number, now: number = Date.now()): number {
-  const leftMs = turnStartedAt + TURN_TRACE_WRITTEN_BY_MS - now;
+export function traceWaitLimitMs(arrivedAt: number, now: number = Date.now()): number {
+  const leftMs = arrivedAt + TURN_TRACE_WRITTEN_BY_MS - now;
   return Math.max(0, Math.min(TURN_TRACE_WAIT_LIMIT_MS, leftMs));
 }
 
@@ -58,6 +32,15 @@ export function traceWaitLimitMs(turnStartedAt: number, now: number = Date.now()
  * likely meet the same trouble.
  */
 export const AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS = 5;
+
+/**
+ * When the request arrived: Fastify starts `reply.elapsedTime` when it
+ * receives the request, before any hook (sign-in, idempotency, the platform
+ * key) or read, so this covers time a route's own start time would miss.
+ */
+export function requestArrivedAt(reply: FastifyReply, now: number = Date.now()): number {
+  return now - reply.elapsedTime;
+}
 
 export interface TurnIdentity {
   traceId: string;
@@ -71,6 +54,11 @@ export interface PersistTurnOutcomeInput {
   policyAuditService: PolicyAuditService;
   strictAuditOutcomes: Set<PolicyAuditRecord["outcome"]>;
   turn: TurnIdentity;
+  /**
+   * When the request arrived, by Fastify's clock (`requestArrivedAt(reply)`):
+   * the trace wait ends TURN_TRACE_WRITTEN_BY_MS after it.
+   */
+  requestArrivedAt: number;
   outcome: PolicyAuditRecord["outcome"];
   intent: string;
   model: string | null;
@@ -154,7 +142,7 @@ async function recordTraceWithinLimit(
         consent: input.consent ?? null,
         goal: input.goal ?? null,
       },
-      { waitLimitMs: traceWaitLimitMs(input.turn.startedAt) },
+      { waitLimitMs: traceWaitLimitMs(input.requestArrivedAt) },
     );
     return true;
   } catch (error) {

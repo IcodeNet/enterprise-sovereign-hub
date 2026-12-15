@@ -12,7 +12,7 @@ import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import Fastify from "fastify";
-import { DEFAULT_TURN_DEADLINE_MS } from "../routes/chat-turn.js";
+import { DEFAULT_TURN_DEADLINE_MS, TURN_TRACE_WRITTEN_BY_MS } from "../routes/chat-turn.js";
 import {
   EXIT_CLEAN,
   EXIT_STOP_FAILED,
@@ -194,8 +194,9 @@ test("the limit leaves room for the longest normal request, a chat turn", () => 
   assert.ok(GRACEFUL_STOP_LIMIT_MS > DEFAULT_TURN_DEADLINE_MS);
 });
 
-test("the longest request is the chat turn's own deadline, not a copy of it", () => {
-  assert.equal(LONGEST_REQUEST_MS, DEFAULT_TURN_DEADLINE_MS);
+test("the longest request is the chat turn's deadline plus its trace wait, not a copy of it", () => {
+  assert.equal(LONGEST_REQUEST_MS, TURN_TRACE_WRITTEN_BY_MS);
+  assert.ok(LONGEST_REQUEST_MS > DEFAULT_TURN_DEADLINE_MS);
 });
 
 test("the limit stays below the platform's wait before it forces the stop", () => {

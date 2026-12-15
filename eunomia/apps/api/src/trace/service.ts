@@ -72,6 +72,7 @@ export class TraceService {
    * With `waitLimitMs`, the caller waits at most that long (queue wait and
    * write together) and then gets a TraceWriteWaitExceededError. What happens
    * to the write it gave up on (E11, doc 19 section 4, item 15):
+   * A limit of zero or less fails at once without queueing the write.
    * - **Not started yet**: it is cancelled. When its place in the queue comes
    *   it does nothing and the next write runs. A turn that was answered 503
    *   then leaves no trace saying it was served, and the queue's order is
@@ -91,6 +92,9 @@ export class TraceService {
   ): Promise<TraceRecord> {
     const { waitLimitMs } = options;
     if (waitLimitMs === undefined) return this.queue.run(() => this.write(input));
+    // No time left at all: never queue it, so a trace saying "served" cannot be
+    // saved later for a turn whose caller has already answered 503.
+    if (waitLimitMs <= 0) throw new TraceWriteWaitExceededError(input.traceId, waitLimitMs, false);
 
     let gaveUp = false;
     let started = false;
