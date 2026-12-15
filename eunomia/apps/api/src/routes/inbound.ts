@@ -308,10 +308,11 @@ export function registerInboundRoutes(
        * 4), nothing has been done yet, so the same 503 and Retry-After as a
        * turn whose trace could not be written invite a safe retry. Any other
        * store error (a bug, a broken table) is not fixed by a retry: it is
-       * thrown and answered as the generic 500.
+       * thrown and answered as the generic 500, and the generic error handler
+       * logs it, so it is not logged here as well (once per failure). The
+       * message id was not kept, so a retry runs once the fault is fixed.
        */
       if (!isDatabaseUnavailableError(error)) {
-        request.log.error({ traceId, err: error }, "inbound replay check failed; not run");
         throw error;
       }
       request.log.error({ traceId, err: error }, "inbound replay check unavailable; not run");
