@@ -541,7 +541,7 @@ export function assertDurableStorageForProduction(
  * every store that lives there (goals, conversations), closed with the
  * server. Null without the setting.
  */
-function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
+export function databasePoolFor(app: ReturnType<typeof Fastify>): pg.Pool | null {
   const url = process.env.EUNOMIA_DATABASE_URL;
   if (!url) return null;
   const pool = new pg.Pool({ connectionString: url, max: 5, ...POSTGRES_TIME_LIMITS });

@@ -20,12 +20,19 @@ export interface PoolErrorLog {
   warn(details: { err: unknown }, message: string): void;
 }
 
-export const IDLE_CONNECTION_LOST = "idle database connection lost";
-export const CHECKED_OUT_CONNECTION_LOST = "database connection lost while in use";
+export const CONNECTION_LOST = "database connection lost";
 
+/**
+ * One log line per lost connection. Every connection gets its own listener
+ * (`on`, not `once`: pg can report two errors for one connection, such as a
+ * reset and then "terminated unexpectedly"). When an idle connection is lost,
+ * pg-pool also raises the pool's 'error' event for the same loss; that one
+ * still needs a listener, or the pool itself would throw, but it logs nothing
+ * more, since the connection's own listener has already said so.
+ */
 export function watchPoolErrors(pool: pg.Pool, log: PoolErrorLog): void {
-  pool.on("error", (error) => log.warn({ err: error }, IDLE_CONNECTION_LOST));
+  pool.on("error", () => undefined);
   pool.on("connect", (client) => {
-    client.on("error", (error) => log.warn({ err: error }, CHECKED_OUT_CONNECTION_LOST));
+    client.on("error", (error) => log.warn({ err: error }, CONNECTION_LOST));
   });
 }
