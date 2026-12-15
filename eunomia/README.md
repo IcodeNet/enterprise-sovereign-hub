@@ -524,6 +524,7 @@ Current status:
   - `true`: `/v1/chat` responses include structured deterministic guardrail verdict metadata for eval/debug use.
 - Baseline escalation-policy eval coverage is implemented (prompt-injection block + unknown-intent bounded fallback cases).
 - Browser E2E is also enforced in CI (`pnpm e2e:playwright`).
+  - The tests run against `next dev`, which compiles each route the first time it is asked for. Before the first test, `tests/playwright/global-setup.ts` asks every route under `apps/web/app/api` once with OPTIONS (which Next answers itself, so no route code runs), so no test spends its own 5 s time limit waiting for a compile (issue #130). This adds about half a minute to a run from a fresh dev server.
 - Operator shortcut:
   - `pnpm eval:gate` for one-pass release decision output.
 
