@@ -149,8 +149,12 @@ test("every project's web app is warmed, each address once", async (t) => {
   assert.deepEqual(second.asked, expected, "the second web app was not warmed");
 });
 
+/** A project with only its base address, as baseURLsToWarm reads it. */
+function project(baseURL?: string): { use: { baseURL?: string } } {
+  return { use: { baseURL } };
+}
+
 test("baseURLsToWarm keeps each address once and refuses a project without one", () => {
-  const project = (baseURL?: string) => ({ use: { baseURL } });
   assert.deepEqual(
     baseURLsToWarm({
       projects: [project("http://a"), project("http://b"), project("http://a")],
