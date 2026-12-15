@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { waitForLivePage } from "./page-ready.js";
+import { TURN_REPLY_TIMEOUT_MS, waitForLivePage } from "./page-ready.js";
 
 async function sendTurn(page: import("@playwright/test").Page, message: string): Promise<void> {
   await page.getByPlaceholder("Ask Eunomia something").fill(message);
@@ -484,8 +484,18 @@ test("every demo profile is accepted by the API and greeted by name", async ({ p
     await expect(page.getByTestId("eunomia-welcome")).toContainText(`Hello, ${firstName}.`);
   }
 
+  // Issue #171: this failed once in CI because the reply took more than the
+  // usual 5 s, not because the page was not yet live (the welcome above only
+  // changes once React runs the page). Each switch of customer makes the page
+  // reload its data and reconnect its live event stream, so four quick
+  // switches send about 30 requests to the web server at once. Wait until the
+  // stream is connected again as the last customer, so the turn is not sent
+  // into that burst, and give the reply the time a busy machine can need.
+  await waitForLivePage(page);
   await sendTurn(page, "what is my balance?");
-  await expect(page.getByTestId("eunomia-message").filter({ hasText: "£90,000.00" })).toBeVisible();
+  await expect(page.getByTestId("eunomia-message").filter({ hasText: "£90,000.00" })).toBeVisible({
+    timeout: TURN_REPLY_TIMEOUT_MS,
+  });
   await expect(page.getByRole("alert").filter({ hasText: /invalid bearer token/i })).toHaveCount(0);
 });
 
@@ -1384,6 +1394,15 @@ test("a note on a turn that went wrong is grouped by a person into a failure kin
   await expect(analysis.getByTestId("error-analysis-line")).toContainText("E2E date missing 1");
 });
 
+/** How long the long set below may take to play every question: 60 s. */
+const LONG_SET_PLAY_TIMEOUT_MS = 60_000;
+/**
+ * The long-set test's own time limit: the 60 s for playing the set, plus the
+ * usual 30 s for everything else the test does (opening the page, choosing
+ * the set, checking the pane), so the wait for the set always fits inside it.
+ */
+const LONG_SET_TEST_TIMEOUT_MS = LONG_SET_PLAY_TIMEOUT_MS + 30_000;
+
 /**
  * Owner report 2026-11-06: a set played in one conversation lost its first
  * turns from the observability pane (it kept 8), and scrolling the chat
@@ -1393,6 +1412,13 @@ test("a note on a turn that went wrong is grouped by a person into a failure kin
 test("a long set in one conversation keeps every turn in the pane, and the pane follows the scroll", async ({
   page,
 }) => {
+  // The test's own time limit must be longer than the wait for the set below,
+  // or that wait can never be used (issue #171: the limit was the usual 30 s
+  // while the wait allowed 60 s). Playing a set sends more than 8 turns one
+  // after another, so a stall of the `next dev` web server during any one of
+  // them (up to about 16 s seen on a busy shared machine; see
+  // TURN_REPLY_TIMEOUT_MS in page-ready.ts) adds straight to the whole set.
+  test.setTimeout(LONG_SET_TEST_TIMEOUT_MS);
   await page.goto("/chat");
   // Before the page responds, the token below would not be applied and the
   // Scenario Player would not open (issue #166, see page-ready.ts).
@@ -1406,7 +1432,7 @@ test("a long set in one conversation keeps every turn in the pane, and the pane 
   expect(total).toBeGreaterThan(8);
   await player.getByTestId("scenario-play-all").click();
   await expect(player.getByTestId("scenario-summary")).toHaveText(new RegExp(`^${total} played`), {
-    timeout: 60_000,
+    timeout: LONG_SET_PLAY_TIMEOUT_MS,
   });
   const cards = page.getByTestId("progress-card-list").locator(":scope > li");
   await expect(cards).toHaveCount(total);
