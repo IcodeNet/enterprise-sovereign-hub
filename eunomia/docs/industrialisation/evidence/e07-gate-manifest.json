@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 241,
-    "combinedSha256": "5e49116d1a039e0f5ee051f7973c1ee583083175a24a53dc390aec160b8ca0cd",
+    "combinedSha256": "61a5203d7914da4ea7edf2474fcc6160a4ea6ac943932d35ff83a53acfa07b5e",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -903,7 +903,7 @@
       {
         "path": "package.json",
         "kind": "config",
-        "sha256": "b78f930e9ac0d5f89cf39dcf97a75b999e8647819e3c727ad8f2f6cd3331b48d",
+        "sha256": "9efb2ca9bff8b17c46bfbfa0f436c69ade7f6216d8ae432dc3dff86e168f1fb2",
         "reason": "defines `pnpm eval:gate` and the pinned pnpm version"
       },
       {
