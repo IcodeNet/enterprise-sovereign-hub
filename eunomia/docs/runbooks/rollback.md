@@ -74,6 +74,8 @@ The same steps on any platform:
 4. **Let the platform stop the old containers gracefully.** A platform stops a container by sending it `SIGTERM`, the operating system's "please stop" message, and forces it to stop after a grace period. The API needs up to 25 seconds to finish running requests and release its database lock (doc 18, item 6); give it the 30-second stop time the compose file uses (`stop_grace_period`).
 5. **Run the checks in section 5.**
 
+**Installation files go back with the image.** `clients/` is part of the API image and read-only in it, so the previous image brings back its own `instance.json`, `tools.json` and corpus. The API reads `instance.json` once, when first needed, so an edit to it on a running server (for example on a machine running from a checkout) is seen only after an API restart; `theme.json`, `logo.json` and the test profiles file are still read on every request ([doc 21](../industrialisation/21-e11-throughput-profile.md), section 4, item 1).
+
 ### Worked example: docker compose
 
 The local demo in [`docker-compose.yml`](../../docker-compose.yml) names its images `eunomia-api` and `eunomia-web` (compose's project name, `eunomia`, plus the service). Compose always runs the image with that name, so the way back is to keep each release's image under its commit tag as well.
