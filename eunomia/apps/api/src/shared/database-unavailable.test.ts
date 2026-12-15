@@ -176,6 +176,25 @@ test("bugs and other errors are not unavailable", () => {
   }
 });
 
+test("an error that is not from the database stays a 500 even when its message mentions a connection", () => {
+  // Only pg's own wording counts; a message match on the word "connection" alone would be too wide.
+  for (const message of [
+    "connection pool for the CRM is not configured",
+    "Connection to the platform's bin-day system failed",
+    "could not parse connection string",
+  ]) {
+    assert.equal(isDatabaseUnavailableError(new Error(message)), false, message);
+  }
+});
+
+test("a protocol violation (08P01) is a fault to fix, not an outage: it stays a 500", () => {
+  const protocolViolation = Object.assign(
+    new pg.DatabaseError("invalid message format", 0, "error"),
+    { code: "08P01" },
+  );
+  assert.equal(isDatabaseUnavailableError(protocolViolation), false);
+});
+
 test("a wrapped cause and every address of a host refusing (AggregateError) are followed", () => {
   const refused = Object.assign(new Error("connect ECONNREFUSED ::1:5432"), {
     code: "ECONNREFUSED",

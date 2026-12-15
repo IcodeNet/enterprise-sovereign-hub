@@ -12,7 +12,8 @@
  * - Node.js network error codes: the connection was refused, reset or timed
  *   out, the host could not be reached or its name not looked up;
  * - PostgreSQL SQLSTATE codes (the five-character error codes PostgreSQL
- *   gives every error): class 08 "connection exception", the 57P0x "the
+ *   gives every error): class 08 "connection exception" (except 08P01,
+ *   a protocol violation, which is a bug), the 57P0x "the
  *   server is shutting down or starting up" codes, 53300 "too many
  *   connections", and 57014 "statement cancelled" (the statement time limit,
  *   `statement_timeout` in server.ts, ran out);
@@ -44,6 +45,13 @@ const UNAVAILABLE_SQLSTATES = new Set([
 /** SQLSTATE class 08, "connection exception" (08000, 08003, 08006, 08001, 08004, ...). */
 const CONNECTION_EXCEPTION_CLASS = "08";
 
+/**
+ * The one class 08 code that is not an outage: 08P01 "protocol violation"
+ * means the client and server disagreed about a message, which is a fault to
+ * fix (a bug or a broken driver), so a retry would not help: it stays a 500.
+ */
+const PROTOCOL_VIOLATION = "08P01";
+
 /** Messages `pg` and `pg-pool` raise with no code when a connection is lost or too slow. */
 const UNAVAILABLE_MESSAGES = [
   /^Connection terminated/, // "... unexpectedly", "... due to connection timeout"
@@ -74,7 +82,8 @@ export function isDatabaseUnavailableError(error: unknown, depth = 0): boolean {
   };
   if (typeof code === "string") {
     if (NETWORK_CODES.has(code) || UNAVAILABLE_SQLSTATES.has(code)) return true;
-    if (code.length === 5 && code.startsWith(CONNECTION_EXCEPTION_CLASS)) return true;
+    const connectionException = code.length === 5 && code.startsWith(CONNECTION_EXCEPTION_CLASS);
+    if (connectionException && code !== PROTOCOL_VIOLATION) return true;
   }
   if (typeof message === "string" && UNAVAILABLE_MESSAGES.some((pattern) => pattern.test(message)))
     return true;
