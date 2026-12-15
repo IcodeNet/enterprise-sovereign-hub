@@ -179,7 +179,9 @@ carries the same `Idempotency-Key`. The API runs the turn once, keeps a final
 reply for ten minutes and replays it (`idempotent-replayed: true`). A reply
 that says "try again" (408, 425, 429, 5xx) is not kept, so the retry really
 runs. The same key with a different body gets 422
-(`apps/api/src/shared/idempotent-replies.ts`). The web page sends a failed
+(`apps/api/src/shared/idempotent-replies.ts`). With a database the replies
+are kept in PostgreSQL, so every API copy replays the same reply (E11,
+`docs/industrialisation/19-e11-resilience-inventory.md`, section 4, item 9). The web page sends a failed
 turn again by itself, at most twice, with jittered backoff:
 - when the request never reached the API;
 - when the proxy got a 502;
