@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 243,
-    "combinedSha256": "8e7caafb2b8b89450e9bbc2df80660f016f4b595e371577ce6553f2f0068f5c2",
+    "combinedSha256": "f76db9fe9c3810fc53a2e2ce679b3f7aa69582d0dfa830480058740a20724c81",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -352,7 +352,7 @@
       {
         "path": "apps/api/src/platform/authenticate.ts",
         "kind": "code",
-        "sha256": "b4a895d90bd0165185e8f964766f344436d0cdc90b1b6dd0cad791e65dd9ede0"
+        "sha256": "be4c02ebe9dc55574a556bdbeb418f06fec71e448f247995e53837ea67f0cf82"
       },
       {
         "path": "apps/api/src/platform/errors.ts",
@@ -512,7 +512,7 @@
       {
         "path": "apps/api/src/routes/chat.ts",
         "kind": "code",
-        "sha256": "b025f109ce0684900db58874f532c51801439723ce12385f01e7b7042f2e03ec"
+        "sha256": "3da5dd1f3bb22e840d1540fd91feea96bf5aa163430404319e4c76a367c970d8"
       },
       {
         "path": "apps/api/src/routes/dev-customer-record.ts",
@@ -567,7 +567,7 @@
       {
         "path": "apps/api/src/routes/inbound.ts",
         "kind": "code",
-        "sha256": "440c216423a61ca39b7055299fa93d76bdebec9efe470ee7c64d5eb9e2290320"
+        "sha256": "97567cfd4b8bef0768039be483b0a2a54ffca8b770c58d36d5aba9a0c57436b7"
       },
       {
         "path": "apps/api/src/routes/installation.ts",
@@ -587,7 +587,7 @@
       {
         "path": "apps/api/src/routes/public-api.ts",
         "kind": "code",
-        "sha256": "55f85e76efecfe8690c06caf92c4da090e84a2f151e43eef6b9513ad1a697fbb"
+        "sha256": "14ed2b7d1bb1580d267d78305bc3e2959acfc8a4df4bf4a7da71442e1ad7b721"
       },
       {
         "path": "apps/api/src/routes/realtime.ts",
@@ -647,7 +647,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "65312a7b8d0a043911c4a00e8f9a7f7c4765ddfd58aeee92148a900fd6652f04"
+        "sha256": "021b2f368a7c7a920f4c65065c3959e755939a51d437ee7d4abfc8f3d3e2b982"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -727,7 +727,7 @@
       {
         "path": "apps/api/src/shared/rate-limit.ts",
         "kind": "code",
-        "sha256": "1f65e164c97c4059e42e68b10d9556be0b308dd470313bfe91346c8a0f19a1d1"
+        "sha256": "0f19b573fe066090d61355a0e8cd1dccd66e168ae4b29e828e006d7e846ad0d4"
       },
       {
         "path": "apps/api/src/shared/readiness.ts",

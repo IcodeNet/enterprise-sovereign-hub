@@ -26,7 +26,7 @@ import type { PlatformKeyStore } from "../platform/keys.js";
 import type { PolicyAuditRecord } from "../policy-audit/contracts.js";
 import type { PolicyAuditService } from "../policy-audit/service.js";
 import { BreakerRegistry } from "../shared/circuit-breaker.js";
-import { rateLimitedResponse, type CustomerRateLimiter } from "../shared/rate-limit.js";
+import { checkRateLimit, type RateLimiter } from "../shared/rate-limit.js";
 import { unguardedSpend, type SpendGuard } from "../spend/spend-guard.js";
 import { turnContext } from "../trace/run-context.js";
 import type { TraceService } from "../trace/service.js";
@@ -62,7 +62,7 @@ export interface PublicApiDeps {
    */
   customerGrants: CustomerGrantStore;
   conversations: ConversationStore;
-  keyLimiter?: CustomerRateLimiter;
+  keyLimiter?: RateLimiter;
   /**
    * False while this server has lost its "API server running" lock
    * (shared/postgres-api-presence.ts): every route answers 503 until it is retaken,
@@ -76,7 +76,7 @@ export interface PublicApiDeps {
   outputGuardCheck?: (reply: string) => GuardrailResult;
   turnDepsOverride?: Partial<ChatTurnDeps>;
   turnDeadlineMs?: number;
-  rateLimiter?: CustomerRateLimiter;
+  rateLimiter?: RateLimiter;
   turnTelemetry?: TurnTelemetry;
   spendGuard?: SpendGuard;
   handoff?: HandoffChannel;
@@ -467,14 +467,13 @@ export function registerPublicApiRoutes(app: FastifyInstance, deps: PublicApiDep
   ) {
     const traceId = randomUUID();
     const customerId = conversation.customerId;
-    const limited = deps.rateLimiter?.take(customerId) ?? { allowed: true };
-    if (!limited.allowed) {
+    const limit = await checkRateLimit(deps.rateLimiter, customerId, traceId, request.log);
+    if (limit.kind !== "allowed") {
       await abandon();
-      const response = rateLimitedResponse(limited.retryAfterSeconds, traceId);
       return reply
-        .status(429)
-        .headers(response.headers)
-        .send(publicErrorFromCatalogue(response.body as CatalogueBody));
+        .status(limit.status)
+        .headers(limit.headers)
+        .send(publicErrorFromCatalogue(limit.body as CatalogueBody));
     }
     const stored = await deps.conversations.get(conversation.conversationId);
     const goal = deps.goals ? await deps.goals.current(customerId).catch(() => null) : null;
