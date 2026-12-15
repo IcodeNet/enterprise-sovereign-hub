@@ -99,7 +99,8 @@ There is no response cache and no shared cache (no Redis or similar). What is ke
 - each installation's `instance.json`, read once per process (a missing or unreadable file is not kept), and whether it has a FAQ corpus, checked once ([`domain/domain-pack.ts`](../../apps/api/src/domain/domain-pack.ts), `hasCorpus` in `knowledge/corpus-faq.ts`; E11, [doc 21](21-e11-throughput-profile.md), section 4, item 1). Editing either needs an API restart, as for the domain packs, `tools.json` and the corpus; `theme.json`, `logo.json` and the test profiles file are still read on every request;
 - organisation sign-in signing keys, fetched and kept by the token checker ([`auth/oidc-identity-resolver.ts`](../../apps/api/src/auth/oidc-identity-resolver.ts));
 - the review queue ids ([`review/review-queues.ts`](../../apps/api/src/review/review-queues.ts));
-- idempotent replies, the inbound replay check, the rate limits and the model and tool breakers, but only with no database or when a trace file is given (tests, e2e); with a database they are kept in PostgreSQL and shared by every API copy (sections 1.2, 1.3 and 1.12, and section 4, item 9);
+- idempotent replies and the inbound replay check, but only with no database: whenever there is one they are kept in PostgreSQL and shared by every API copy (section 1.2 and section 4, item 9);
+- the rate limits and the model and tool breakers, with no database or when a trace file is given (tests, e2e); otherwise they are kept in PostgreSQL and shared by every API copy (sections 1.3 and 1.12, and section 4, item 9);
 - the intent classifier's own breaker, always: one per API copy (section 1.1; moving it is an owner decision, section 4, item 9);
 - a platform key's "last used" time, written at most once a minute per key (`TOUCH_EVERY_MS`, `platform/authenticate.ts`).
 

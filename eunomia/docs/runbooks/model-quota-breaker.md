@@ -68,7 +68,7 @@ Every API copy closes the breaker the next time it reads the table, within about
 
 ## 5. The breaker opened but the database did not record it
 
-When a quota breaker opens, the copy that got the error writes its row to `dependency_breakers`. If that write fails (the database is down, slow or refusing connections), the turn is still answered, but:
+When a quota breaker opens, the copy that got the error writes its row to `dependency_breakers`. If that write fails (the database is down, slow or refusing connections), that turn's own trace write usually fails too: the turn is answered only if the database recovers in time; otherwise the user gets the 503 "audit persistence unavailable" (a "try again shortly" answer, with `Retry-After: 5`). Either way:
 
 - **the copy that got the error keeps the model off until it restarts**. It does not close after 1 hour, and deleting rows does not close it, because it has no row;
 - **the other copies keep calling the model**, until each gets the same quota error itself and opens its own breaker.
