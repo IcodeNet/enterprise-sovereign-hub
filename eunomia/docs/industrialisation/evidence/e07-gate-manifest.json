@@ -40,13 +40,13 @@
   ],
   "inputs": {
     "count": 243,
-    "combinedSha256": "4689bdc0a470b3d963ea0af12fb99d1f6e71307cd8955edb42f4b89fb44fc60e",
+    "combinedSha256": "fa436d830a73aef8a417ac5d89c06d5943bf4cf36063948a7acea28e6d88f8e6",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
         "path": "apps/api/package.json",
         "kind": "config",
-        "sha256": "7941f5f753a80bb9bceff3187d3472b907e1422f6ba29b618a5743b6c872b4be",
+        "sha256": "db782d298e5979b271dcdfc18694c6f291f1483c1f97085d49d29f8ae84d21a0",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
@@ -647,7 +647,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "0c876408cc55bb5eb5ce42bc186a00edbf26cecfa86312e41f522664d8e7da7f"
+        "sha256": "0334e450c469376676069e7c42406ef3108da8a79e90d97813128d28c453ef0e"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -1259,7 +1259,7 @@
       {
         "path": "pnpm-lock.yaml",
         "kind": "config",
-        "sha256": "d02ca9a25da9781342b27f08b85396294dce96934e5fc51209885479a928b468",
+        "sha256": "3b437a480a34230ed9f052baa8802fabb5b89d8569df0aae1afbdaf1bca73d71",
         "reason": "the lockfile: the exact version of every third-party package (installed with --frozen-lockfile, which fails rather than change a version)"
       },
       {

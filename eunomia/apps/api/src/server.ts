@@ -773,6 +773,12 @@ export function buildApp(options: BuildAppOptions = {}) {
 
       callback(null, allowedCorsOrigins.includes(origin));
     },
+    /**
+     * Set explicitly: @fastify/cors 11 narrowed its default to GET,HEAD,POST,
+     * which would make browsers refuse the web app's PUT, PATCH and DELETE
+     * calls (for example PUT /v1/goal). This is the list version 10 sent.
+     */
+    methods: "GET,HEAD,PUT,PATCH,POST,DELETE",
     exposedHeaders: ["retry-after", "idempotent-replayed"],
   });
   void app.after(() => {
