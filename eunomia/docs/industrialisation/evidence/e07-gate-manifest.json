@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 243,
-    "combinedSha256": "cc4677104c6df6fd9e0a424d08ccf723b87ffe250c23023cd907652db6e2c7a7",
+    "combinedSha256": "86d70f9c2375140166f823f84916b2dcf677c6162d116f0dad796a0ccedfda88",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -913,7 +913,7 @@
       {
         "path": "package.json",
         "kind": "config",
-        "sha256": "cebc154e393e178866934624115fd6d239a0ab6ab6ace9eb2d721dfe4ff3e1e6",
+        "sha256": "93707034940b56e8079b11335ecd64bf911a612f0692547803040ef675166b18",
         "reason": "defines `pnpm eval:gate` and the pinned pnpm version"
       },
       {
@@ -1259,7 +1259,7 @@
       {
         "path": "pnpm-lock.yaml",
         "kind": "config",
-        "sha256": "7c8af8e6d438d8123aa70ddb6c4e721a9f96594cdd2d8286e3a8c71127a5c200",
+        "sha256": "c246113f2ae380817ae3d509e04d1e3647e1960364b9417b00aa7b5b7cc30951",
         "reason": "the lockfile: the exact version of every third-party package (installed with --frozen-lockfile, which fails rather than change a version)"
       },
       {
