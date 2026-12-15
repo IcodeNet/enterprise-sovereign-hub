@@ -1630,6 +1630,39 @@ export function failedTurnReply(
 export const DEFAULT_TURN_DEADLINE_MS = 20_000;
 
 /**
+ * The longest a turn waits for its trace to be written, queue wait included
+ * (E11, doc 19 section 4, item 15). The turn deadline covers only the turn's
+ * pipeline; the trace write comes after it (persistTurnOutcomeWithPolicy in
+ * routes/turn-outcome.ts) and waits its place in the trace service's
+ * one-at-a-time queue. With a database that hangs, each queued write can take
+ * the database's own limits (up to 6 s each), and they add up, so before this
+ * limit turns got no reply at all.
+ *
+ * Why 3 s: the web app's chat limit (DEFAULT_UPSTREAM_TIMEOUT_MS, 25 s, in
+ * apps/web/app/api/chat/route.ts) allows 5 s after the turn deadline. 3 s of
+ * that is for the trace write, leaving 2 s for the policy audit append and
+ * sending the reply, so even a turn that used its whole deadline answers
+ * before the web app gives up. A healthy write takes a few milliseconds, and
+ * a whole turn's p95 at 50 parallel connections, queue waits included, was
+ * under 0.2 s (doc 19, section 2.3), so 3 s is only reached when the database
+ * is in trouble. It also matches the database pool's 3 s limit for getting a
+ * connection. Checked by routes/turn-outcome.test.ts.
+ */
+export const TURN_TRACE_WAIT_LIMIT_MS = 3_000;
+
+/**
+ * The time after the request arrived (Fastify's own clock, which starts
+ * before any sign-in check or read) by which a turn's trace must be written:
+ * the turn deadline plus the trace wait, 23 s. Reads before the deadline
+ * starts (the platform key, the customer's goal, the conversation, a public
+ * API receipt) can each take the database pool's 3 s, so a fixed 3 s wait
+ * after the pipeline alone could still end past 25 s (the fault run of doc 19,
+ * item 15, saw that). It is also the longest normal request for the graceful
+ * stop (LONGEST_REQUEST_MS in shared/graceful-stop.ts).
+ */
+export const TURN_TRACE_WRITTEN_BY_MS = DEFAULT_TURN_DEADLINE_MS + TURN_TRACE_WAIT_LIMIT_MS;
+
+/**
  * One deadline for the whole turn (design review section 3). Its signal goes
  * to the runner and to every port that waits on the network, so retries and
  * slow dependencies cannot add up past it; when it passes, the turn fails as

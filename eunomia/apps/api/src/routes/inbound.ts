@@ -13,7 +13,11 @@ import type { PolicyAuditRecord } from "../policy-audit/contracts.js";
 import type { PolicyAuditService } from "../policy-audit/service.js";
 import { isSha256Hex } from "../shared/hash.js";
 import type { TraceService } from "../trace/service.js";
-import { persistTurnOutcomeWithPolicy } from "./turn-outcome.js";
+import {
+  AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS,
+  persistTurnOutcomeWithPolicy,
+  requestArrivedAt,
+} from "./turn-outcome.js";
 import { breakersFromEnv, newTurnContext, type ChatTurnDeps, type TurnReply } from "./chat-turn.js";
 import { BreakerRegistry } from "../shared/circuit-breaker.js";
 import { runTurn, sharedTurnPorts } from "./turn-runner.js";
@@ -189,6 +193,19 @@ function pruneReplayCache(nowMs: number): void {
   }
 }
 
+/**
+ * Forgets a message id whose turn was not served (the "audit persistence
+ * unavailable" 503), so the retry that its Retry-After invites is accepted
+ * instead of refused as a duplicate. Safe: that turn wrote no policy audit
+ * record and sent no reply, so running the same signed message again is
+ * what the sender is asking for, exactly as a web chat retry after a 503
+ * runs again (a 5xx reply is not kept for its Idempotency-Key). Approvals it
+ * may have asked for are keyed per request, so a retry finds the same one.
+ */
+function forgetReplayKey(key: string): void {
+  replayCache.delete(key);
+}
+
 function rememberReplayKey(key: string, nowMs: number, maxAgeSeconds: number): boolean {
   pruneReplayCache(nowMs);
   const existingExpiry = replayCache.get(key);
@@ -311,7 +328,10 @@ export function registerInboundRoutes(
     const turnStartedAt = Date.now();
     const customerId = body.data.customerId;
     const auditUnavailable = () =>
-      reply.status(503).send({ error: "audit persistence unavailable", traceId });
+      reply
+        .status(503)
+        .header("retry-after", String(AUDIT_UNAVAILABLE_RETRY_AFTER_SECONDS))
+        .send({ error: "audit persistence unavailable", traceId });
 
     // The same per-customer limit as web chat.
     const decision = deps.rateLimiter?.take(customerId) ?? { allowed: true };
@@ -373,6 +393,7 @@ export function registerInboundRoutes(
     const outcome = turnReply.outcome;
     const persisted = await persistTurnOutcomeWithPolicy({
       app,
+      requestArrivedAt: requestArrivedAt(reply),
       traceService: deps.traceService,
       policyAuditService: deps.policyAuditService,
       strictAuditOutcomes: deps.strictAuditOutcomes,
@@ -392,6 +413,7 @@ export function registerInboundRoutes(
       goal: turnRecordRef(goal),
     });
     if (persisted === false) {
+      forgetReplayKey(replayKey);
       return auditUnavailable();
     }
     if (turnReply.kind === "error") {
