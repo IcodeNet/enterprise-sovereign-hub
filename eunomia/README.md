@@ -206,7 +206,7 @@ See `docs/industrialisation/19-e11-resilience-inventory.md`, section 4, item 2.
 ### Database fault test
 
 ```sh
-pnpm fault:db                          # stop, then freeze, the database; each held 20 s
+pnpm fault:db                          # stop, then freeze, the database; each held 40 s
 pnpm fault:db --faults freeze --hold 30
 pnpm fault:db --help                   # every option and its default
 ```
