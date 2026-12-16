@@ -118,6 +118,11 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   [#120](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/120),
   [#154](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/154),
   [#167](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/167)).
+- A runnable partner example, [`examples/partner-chat`](examples/partner-chat/README.md):
+  one chat call through `@eunomia/client`, the reply's trace id, and waiting for
+  `Retry-After` (`retryAfterSeconds`; 1 s when missing, 30 s at most) on "try again
+  later" answers. `pnpm test` runs it against the real API
+  ([#188](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/188)).
 
 ### Changed
 

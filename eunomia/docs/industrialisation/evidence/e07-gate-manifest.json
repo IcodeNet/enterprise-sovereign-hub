@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 243,
-    "combinedSha256": "cd4a13b6ccf5c4a88cbda5a0d060c32ec8d9dd37368cd0d656be2299c3abc4a5",
+    "combinedSha256": "67aba596443132c0a6407523ecd24b104b9cd7f18345a020c5ec4302c334697a",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -1259,13 +1259,13 @@
       {
         "path": "pnpm-lock.yaml",
         "kind": "config",
-        "sha256": "9cf5b0b9d561e172ae1eb219d32e0cccf7c82da4e02b297120088ffc2c9c1845",
+        "sha256": "993a7b025904449c6bab1e00729575eac065b4c73b0171c3c5d648ce78b5db30",
         "reason": "the lockfile: the exact version of every third-party package (installed with --frozen-lockfile, which fails rather than change a version)"
       },
       {
         "path": "pnpm-workspace.yaml",
         "kind": "config",
-        "sha256": "b4e56b0d55fdeabab23389444f57320af363fe6d5cd3b947e007ee78c72af59d",
+        "sha256": "e746dcac9b8a11a9773ff3cb784ccc4d06b5ebf65562cc9368f23de4d2e9415d",
         "reason": "which workspace packages exist"
       },
       {
