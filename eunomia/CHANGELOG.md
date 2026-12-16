@@ -170,7 +170,7 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   request, kept only in the server's log. The 503 "Keys cannot be checked right now."
   now sends `Retry-After: 5` like the other 503s, and the client's error gives the
   `Retry-After` wait as `retryAfterSeconds` (issue
-  [#185](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/185), PR_LINK).
+  [#185](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/185), [#187](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/187)).
 - A partner's key could read, reassign, finish or add messages to another partner's
   conversation if it knew the id; could act for another partner's customer; and
   could read or confirm another partner's write request. Each now gets the same
