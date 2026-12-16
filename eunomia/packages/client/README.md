@@ -89,9 +89,23 @@ try {
     error.requestId; // quote this when asking for help (the body's details.trace_id)
     error.retryable; // true when the API says trying again may work
     error.operation; // the method that failed, e.g. "sendMessage"
+    error.retryAfterSeconds; // seconds the API asked you to wait (its Retry-After header), or undefined
   }
 }
 ```
+
+`retryAfterSeconds` comes from the reply's `Retry-After` header, which the API
+sends with the 409 "That message is being answered.", a 429 for a key or
+customer over its limit, and the 503s that ask you to try again shortly (see
+"Errors" in docs/public-api.md). The header may be a number of seconds or a
+date; a date becomes the seconds from now until then, and 0 once it has
+passed. A missing or unreadable header gives `undefined`, never a guess. A
+simple retry: if `error.retryable`, wait `error.retryAfterSeconds ?? 1` seconds
+(or your own backoff), then repeat the call with the same ids.
+
+`requestId` is set for every error the API answers in its own shape, a 401
+(a missing or invalid key) and a 403 (a key of the wrong scope) included: the
+API sends a trace id with each.
 
 Two codes come from the client itself, for answers the API did not give in its
 own shape: `network_error` (no answer at all, status 0, the original error in

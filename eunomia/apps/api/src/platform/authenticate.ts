@@ -2,6 +2,7 @@
  * Signing in a platform's server. Fails closed: an unknown, revoked or expired
  * key is 401, the wrong scope 403, and a key store that cannot answer 503,
  * never let through. The secret itself is never logged.
+ * Every refusal carries a random trace id from sendPublicError (errors.ts).
  */
 import { markPlatformKeyCheck } from "../auth/sign-in-check.js";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -62,6 +63,8 @@ export function platformAuthenticator(
         key = await store.findByHash(hashSecret(secret));
       } catch (error) {
         request.log.error({ err: error, alert: true }, "platform key store unavailable");
+        // The same wait as the other 503s: nothing has been done yet, so a retry is safe.
+        reply.header("retry-after", String(LIMIT_STORE_UNAVAILABLE_RETRY_AFTER_SECONDS));
         return sendPublicError(reply, 503, "unavailable", "Keys cannot be checked right now.", {
           retryable: true,
         });

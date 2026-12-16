@@ -15,6 +15,7 @@ import { MemoryCustomerGrantStore } from "../platform/customer-grants.js";
 import { MemoryPlatformKeyStore, newPlatformKey } from "../platform/keys.js";
 import { AgentMessage, WriteView } from "../routes/public-api-schemas.js";
 import { withHarness, type Harness } from "./test-savings-platform.js";
+import { withoutTraceId } from "../platform/test-error-body.js";
 
 process.env.EUNOMIA_PRIMARY_CLASSIFIER = "rule";
 
@@ -251,7 +252,11 @@ test("another partner's key, not allowed this customer, cannot see or confirm th
     );
     for (const response of [seen, pressed]) {
       assert.equal(response.statusCode, 404, response.body);
-      assert.deepEqual(response.json(), missing.json(), "the same as a write that does not exist");
+      assert.deepEqual(
+        withoutTraceId(response),
+        withoutTraceId(missing),
+        "the same as a write that does not exist",
+      );
     }
     assert.equal(h.sent.length, 0, "nothing was sent");
     // The partner that is allowed this customer still can.

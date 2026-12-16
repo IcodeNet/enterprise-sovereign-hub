@@ -3,7 +3,7 @@
  * so the example cannot fall behind the API or the client (E12, doc 22,
  * item 7). The server starts the same way as in public-client.e2e.test.ts:
  * the real app on 127.0.0.1, a platform key and a grant in memory stores, no
- * database and no model (the reply is written by fixed rules, so it is free
+ * database (EUNOMIA_DATABASE_URL is unset here) and no model (the reply is written by fixed rules, so it is free
  * and the same every time). The example then runs as its own Node.js process,
  * exactly as a partner would run it, and its printed output is checked.
  *
@@ -22,6 +22,10 @@ import { MemoryPlatformKeyStore, newPlatformKey } from "./platform/keys.js";
 
 // The default installation (savings), which answers the example's question.
 delete process.env.EUNOMIA_INSTALLATION;
+// No database, even where `pnpm test` has one: with a database the app would
+// take the shared "API server running" lock, and a database restart would turn
+// every partner route into a 503. The memory stores below are all it needs.
+delete process.env.EUNOMIA_DATABASE_URL;
 const { buildApp } = await import("./server.js");
 const { withTempDir } = await import("./shared/test-temp-dir.js");
 

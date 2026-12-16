@@ -12,6 +12,14 @@ const schemaOf = (schema: z.ZodType) => {
   return rest;
 };
 
+/**
+ * The failure reply's words. Retry-After is described here, not as a response
+ * header object, because the v1 compatibility check (scripts/check-api-compat.mjs)
+ * reads only a response's description and content.
+ */
+const FAILURE_DESCRIPTION =
+  'Any failure, in one shape. When the API knows how long to wait, the reply also has a Retry-After header, in whole seconds: the 409 "That message is being answered.", a 429 for a key or customer over its limit, and the 503s that ask you to try again shortly.';
+
 const json = (schema: z.ZodType) => ({ "application/json": { schema: schemaOf(schema) } });
 
 export function publicOpenApi() {
@@ -38,7 +46,7 @@ export function publicOpenApi() {
       ...("body" in route ? { requestBody: { required: true, content: json(route.body) } } : {}),
       responses: {
         [route.success]: { description: "Success", content: json(route.response) },
-        default: { description: "Any failure, in one shape", content: json(PublicErrorBody) },
+        default: { description: FAILURE_DESCRIPTION, content: json(PublicErrorBody) },
       },
     };
   }

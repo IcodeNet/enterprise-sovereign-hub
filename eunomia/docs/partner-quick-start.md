@@ -252,14 +252,16 @@ server, the API's log line for the message (`"msg":"chat turn served"`) carries
 the same id as `traceId`, so an operator can find the turn from the id you
 quote.
 
-Only errors that happen while a message is being answered carry a trace id, in
-`details.trace_id` (with the SDK, `error.requestId`): the customer's `429`
-("You're sending messages quickly."), the `503` "The turn could not be
-recorded.", and a turn that fails or runs out of time. Every other error has
-none: `400`, `401`, `403`, `404`, every `409`, the key's own `429` ("This key is
-over its limit."), and the `503`s "Try again shortly." and "Keys cannot be
-checked right now.". For those, note the time, the route and your own ids when
-you ask for help.
+Every error reply carries a trace id too, in `details.trace_id` (with the SDK,
+`error.requestId`). An error that happens while a message is being answered
+carries that turn's own trace id: the customer's `429` ("You're sending
+messages quickly."), the `503` "The turn could not be recorded.", and a turn
+that fails or runs out of time. Every other error (`400`, `401`, `403`, `404`,
+every `409`, the key's own `429` "This key is over its limit.", and the other
+`503`s) gets a random id made for that one request. That id is written only to
+the server's log, with the status and the reason, so an operator can find the
+request from it, but it names no key, partner, customer or conversation. Quote
+it, with the time and your own ids, when you ask for help.
 
 **No model is called.** The partner API always writes the reply from the
 evidence it found (the platform's data, or its FAQ, the list of frequently asked
@@ -281,9 +283,11 @@ planning questions from its own FAQ.
 Every error has the same JSON shape: `code` (a fixed word for the kind of
 error), `message` (for you, the developer), and `details`, which may hold
 `trace_id`, `retryable` (`true` when the same call may work if tried again) and
-`customer_message` (safe to show the customer). With the SDK every error is
-thrown as an `EunomiaApiError` with `status`, `code`, `retryable` and
-`requestId`.
+`customer_message` (safe to show the customer). Every error has a `trace_id`
+(see step 5). With the SDK every error is thrown as an `EunomiaApiError` with
+`status`, `code`, `retryable`, `requestId` (the trace id) and
+`retryAfterSeconds` (the `Retry-After` wait in seconds, or `undefined` when the
+reply had none).
 
 `Retry-After` is an HTTP response header giving the number of seconds to wait
 before trying again. Wait at least that long; when an error says retryable but
@@ -337,7 +341,8 @@ start it again (`pnpm db:up`; your data is kept): the API answers again within
 a few seconds of the database coming back.
 
 **Retrying with the SDK.** A small helper that retries only what the API calls
-retryable, and keeps your ids so nothing runs twice:
+retryable, waits as long as the API asks (`retryAfterSeconds`) or else backs
+off, and keeps your ids so nothing runs twice:
 
 ```js
 async function withRetry(call, tries = 4) {
@@ -346,7 +351,9 @@ async function withRetry(call, tries = 4) {
       return await call();
     } catch (error) {
       if (!(error instanceof EunomiaApiError) || !error.retryable || attempt === tries) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 1000 * attempt)); // 1 s, 2 s, 3 s
+      // The server's Retry-After when it sent one; otherwise 1 s, 2 s, 3 s.
+      const seconds = error.retryAfterSeconds ?? attempt;
+      await new Promise((resolve) => setTimeout(resolve, 1000 * seconds));
     }
   }
 }
@@ -357,8 +364,9 @@ const reply = await withRetry(() =>
 ```
 
 The runnable example [`examples/partner-chat`](../examples/partner-chat/README.md)
-goes one step further: it waits exactly the seconds the server's `Retry-After`
-asks for, read through its own `fetch` function (see "Known issues" below).
+goes one step further: it waits the seconds in `retryAfterSeconds`, 1 second
+when the server sent no `Retry-After`, and never more than 30 seconds, so a very
+long `Retry-After` cannot hold a request for an hour.
 
 ## Clean up
 
@@ -371,19 +379,15 @@ platform-key revoke --key=<key id from platform-key list>`.
 
 Found while testing this guide (16 December 2026):
 
-- **The SDK does not expose `Retry-After`.** `EunomiaApiError` carries
-  `status`, `code`, `retryable` and `requestId`, but not the `Retry-After`
-  header, so SDK code cannot wait exactly as long as the server asks. The helper
-  above waits 1, 2 then 3 seconds instead. To read the header, pass your own
-  `fetch` function in `createEunomiaClient({ fetch })` and look at the
-  response there.
-- **Most errors have no trace id, and one has no `Retry-After`.** Only errors
-  raised while a message is being answered carry `details.trace_id` (see step
-  5). `400`, `401`, `403`, `404`, every `409`, the key's `429` and the `503`s
-  "Try again shortly." and "Keys cannot be checked right now." carry none, so
-  an operator has only the time and your ids to find them by. The `503` "Keys
-  cannot be checked right now." (the key store is unreachable) is also
-  retryable but sends no `Retry-After`.
+- **Fixed since this guide was first tested.** Three gaps found while testing it
+  were fixed by [#187](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/187)
+  (issue [#185](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/185)):
+  the SDK now gives `Retry-After` as `error.retryAfterSeconds`; every error reply
+  now carries a trace id (a turn's failure keeps the turn's own, every other
+  error gets a random id kept only in the server's log); and the `503` "Keys
+  cannot be checked right now." now sends `Retry-After: 5` like the other `503`s.
+  The runnable example ([`examples/partner-chat`](../examples/partner-chat/README.md))
+  uses `retryAfterSeconds` too.
 - **How this guide was tested.** Every command above was run in order, as
   written, in a fresh checkout with its own throwaway database, except three:
   `pnpm db:up` and `pnpm db:down` were not run, because the test machine had no
