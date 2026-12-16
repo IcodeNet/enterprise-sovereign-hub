@@ -34,7 +34,7 @@ Every package in the workspace is version `0.1.0`, `"private": true`, and has **
 | Package | What it is | Entry point | Build step |
 |---------|------------|-------------|------------|
 | `@eunomia/api` ([`apps/api`](../../apps/api)) | The Fastify API server | Source: exports `./*.js` mapped to `./src/*.ts`; started with `tsx` | None: runs TypeScript directly, in development and in its image |
-| `@eunomia/web` ([`apps/web`](../../apps/web)) | The Next.js chat app | Next.js app | `next build` (its `prebuild` builds the design tokens first) |
+| `@eunomia/web` ([`apps/web`](../../apps/web)) | The Next.js chat app (Next.js 16) | Next.js app | `next build`, which since Next.js 16 bundles with Turbopack, Next.js's own bundler (its `prebuild` builds the design tokens first) |
 | `@eunomia/client` ([`packages/client`](../../packages/client)) | The SDK for the public API (section 1.2) | Built: `dist/index.js` and `dist/index.d.ts`; `files: ["dist"]` | `tsc -p tsconfig.build.json` after cleaning `dist/` |
 | `@eunomia/design-tokens` ([`packages/design-tokens`](../../packages/design-tokens)) | Colours and type shared by the book and the web app | Named files: `./theme.css`, `./controls.css`, `./tokens.json` and others; has a `files` list and a `prepack` step | `node ./scripts/build-theme.mjs` writes `dist/theme.css` |
 | `@eunomia/tools` ([`packages/tools`](../../packages/tools)) | Tool contracts and the in-memory mock data | Source: `./src/index.ts` and `./kit` → `./src/kit.ts` | None |
