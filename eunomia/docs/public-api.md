@@ -309,7 +309,8 @@ internal cause cannot leak. Codes: `not_found`, `unauthenticated`,
 **The trace id.** Every error reply has `details.trace_id`, the id to quote to
 support: they use it to find the request in the server's logs. A failed turn
 carries the turn's own trace id. Every other error reply (`400`, `401`, `403`,
-`404`, `409`, `500`, `503`) carries one too, since issue
+`404`, `409`, the key's own `429` "too many requests", `500`, `503`) carries one
+too, since issue
 [#185](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/185): a
 random id made for that one request and written only to the server's log, with
 the status and the reason. It names no key, partner, customer or conversation,

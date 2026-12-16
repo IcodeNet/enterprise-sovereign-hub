@@ -68,4 +68,5 @@ this example as its own Node.js process, and checks what it prints. The first
 message is answered with the API's own "Try again shortly." `503` and
 `Retry-After: 1`, so the test also checks that the example waits and retries,
 and that the trace id it prints is the one the API stored for the turn. It adds
-about 1.5 seconds to `pnpm test`.
+about 1.5 seconds to `pnpm test` (measured once at 1.45 seconds; 1 second of it
+is the `Retry-After` wait).
