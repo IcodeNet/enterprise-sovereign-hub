@@ -101,7 +101,7 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   outcomes, both rate limits, the spend guard, where shared state is kept, open
   model quota breakers and when they close, how many web origins are allowed, and
   the build version. Values only, never a secret
-  ([#PR_NUM](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/PR_NUM)).
+  ([#190](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/190)).
 - Traces and evaluation results record which version of the answer checks ran
   ([#68](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/68)).
 - For operators: a graceful stop on `SIGTERM` (the signal a platform sends before
