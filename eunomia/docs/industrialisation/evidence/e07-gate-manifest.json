@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 243,
-    "combinedSha256": "67aba596443132c0a6407523ecd24b104b9cd7f18345a020c5ec4302c334697a",
+    "count": 245,
+    "combinedSha256": "720cdaa5f3ab06501fa0eaf3895c127b53a5b52c2c92df4204c187b29331afb2",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -48,6 +48,11 @@
         "kind": "config",
         "sha256": "db782d298e5979b271dcdfc18694c6f291f1483c1f97085d49d29f8ae84d21a0",
         "reason": "how a workspace package is resolved (its main file or exports)"
+      },
+      {
+        "path": "apps/api/src/admin/settings-view.ts",
+        "kind": "code",
+        "sha256": "0e4fb6e6528ec8749c61b603658ec378d185de6df14fabc138ce10593052bf73"
       },
       {
         "path": "apps/api/src/agent/action-policy.ts",
@@ -437,7 +442,7 @@
       {
         "path": "apps/api/src/policy/policy-studio-view.ts",
         "kind": "code",
-        "sha256": "c925573ad5d47bc4e78c02d1f3f08e07f320e8507edd96c91e4f4e21a6550331"
+        "sha256": "3f13e43bf1247fb05bd9ff1cb6261fdd29241265315a174cfb2d59b452edeb12"
       },
       {
         "path": "apps/api/src/policy/rule-set-versions.ts",
@@ -555,6 +560,11 @@
         "sha256": "60c037c577aba58c813f2dd59d77bf56f28ed90abb550d1c83528eabcdbdefb1"
       },
       {
+        "path": "apps/api/src/routes/dev-settings.ts",
+        "kind": "code",
+        "sha256": "932953302a17f789db6dc01496fbd7daab14fed1915f251e12076035a171bb7e"
+      },
+      {
         "path": "apps/api/src/routes/feedback.ts",
         "kind": "code",
         "sha256": "421afca0356588dd1f574a5f2aba2f8d84ef1d2435d664680d6380084a9136fd"
@@ -647,7 +657,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "0334e450c469376676069e7c42406ef3108da8a79e90d97813128d28c453ef0e"
+        "sha256": "d350944e00289a02b9024dc1b26d6030bf83132c60784a35edd2559f71b2b5b8"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -772,7 +782,7 @@
       {
         "path": "apps/api/src/spend/spend-config.ts",
         "kind": "code",
-        "sha256": "83d3f5119038c6a52fc3b0672185c8d5ba9e807a5b6b5feb08345e6bd40cf78d"
+        "sha256": "1f465d85f487d98f6c22db4e2cddfacb2d314947fad4a1b076588fda4f844db5"
       },
       {
         "path": "apps/api/src/spend/spend-guard.ts",

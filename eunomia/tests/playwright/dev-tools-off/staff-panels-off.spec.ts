@@ -47,6 +47,7 @@ test("no staff panel is drawn with developer tools off", async ({ page }) => {
   for (const testId of [
     "observability-pane",
     "policy-studio",
+    "settings-panel",
     "installation-panel",
     "scenario-player-button",
     "demo-access-control",
@@ -62,9 +63,11 @@ test("the staff panels' routes answer 404 to a customer and a reviewer alike", a
     for (const url of [
       // Through the web app, as the panels would call them.
       "/api/dev/policy",
+      "/api/dev/settings",
       "/api/dev/installation",
       // Straight to the API.
       `${devToolsOffApiUrl}/v1/dev/policy`,
+      `${devToolsOffApiUrl}/v1/dev/settings`,
       `${devToolsOffApiUrl}/v1/dev/installation`,
     ]) {
       expect(await statusFromPage(page, { url, token }), `${url} for ${token}`).toBe(404);

@@ -7,8 +7,9 @@
  * the same rules where a person meets them: in the chat page, with developer
  * tools on, signed in once as the demo customer and once as the demo reviewer
  * (the two roles in apps/api/src/auth/identity.ts). It checks:
- *  - what each role sees in the staff panels: the Policy Studio (reviewers
- *    only; a customer is told it is for reviewers), the Installation panel
+ *  - what each role sees in the staff panels: the Policy Studio and the
+ *    Settings panel (reviewers only; a customer is told each is for
+ *    reviewers and sees none of its contents), the Installation panel
  *    and the Scenario Player (anyone signed in, as developer tools);
  *  - that a customer cannot take a reviewer-only action by calling the
  *    routes from the page itself, and that nothing changes when refused;
@@ -118,7 +119,7 @@ test("every reviewer-only action in the role rules has a call in this test", () 
   expect(Object.keys(REVIEWER_ACTION_CALLS).sort()).toEqual([...REVIEWER_ACTIONS].sort());
 });
 
-test("a reviewer reads today's rules in the Policy Studio, with every reviewer-only action listed", async ({
+test("a reviewer reads today's rules in the Policy Studio, with every reviewer-only action listed, and the Settings panel", async ({
   page,
 }) => {
   await page.goto("/chat");
@@ -136,13 +137,22 @@ test("a reviewer reads today's rules in the Policy Studio, with every reviewer-o
   }
   await expect(studio.getByTestId("policy-r9")).toContainText(/^On:/);
 
+  // The Settings panel: the settings in force, each with its label, read only.
+  await openPanel(page, "settings-panel");
+  const settings = page.getByTestId("settings-panel");
+  await expect(settings.getByTestId("settings-panel-values")).toBeVisible();
+  await expect(settings.getByRole("alert")).toHaveCount(0);
+  await expect(settings.getByTestId("setting-database")).toContainText("Database configured");
+  await expect(settings.getByTestId("setting-strict-audit")).toContainText("Strict audit outcomes");
+  await expect(settings.getByTestId("setting-build")).toContainText("Build version");
+
   // The developer panels any signed-in person may use are there for a reviewer too.
   await openPanel(page, "installation-panel");
   await expect(page.getByTestId("installation-folders")).toBeVisible();
   await expect(page.getByTestId("scenario-player-button")).toBeVisible();
 });
 
-test("a customer is told the Policy Studio is for reviewers and sees no rules", async ({
+test("a customer is told the Policy Studio and the Settings panel are for reviewers, and sees neither", async ({
   page,
 }) => {
   await page.goto("/chat");
@@ -151,6 +161,12 @@ test("a customer is told the Policy Studio is for reviewers and sees no rules", 
   const studio = page.getByTestId("policy-studio");
   await expect(studio.getByRole("alert")).toContainText("The Policy Studio is for reviewers");
   await expect(studio.getByTestId("policy-studio-rules")).toHaveCount(0);
+
+  // The Settings panel likewise: told it is for reviewers, and no setting is shown.
+  await openPanel(page, "settings-panel");
+  const settings = page.getByTestId("settings-panel");
+  await expect(settings.getByRole("alert")).toContainText("The Settings panel is for reviewers");
+  await expect(settings.getByTestId("settings-panel-values")).toHaveCount(0);
 
   // The panels any signed-in person may use while developer tools are on.
   await openPanel(page, "installation-panel");
@@ -190,10 +206,15 @@ test("a customer cannot take a reviewer-only action from the page; a reviewer ca
       body: { error: ACTION_ROLES[action as keyof typeof ACTION_ROLES].refusal },
     });
   }
-  // The web app's own pass-through to the Policy Studio refuses too.
-  expect((await callFromPage(page, { url: "/api/dev/policy", token: CUSTOMER_TOKEN })).status).toBe(
-    403,
-  );
+  // The Settings panel reuses the Policy Studio's `policy.view`, so it is not a row
+  // above. Straight to the API and through the web app's own pass-throughs, each
+  // refuses with the refusal and nothing else.
+  for (const url of ["/api/dev/policy", "/api/dev/settings", `${apiUrl}/v1/dev/settings`]) {
+    expect(await callFromPage(page, { url, token: CUSTOMER_TOKEN }), url).toEqual({
+      status: 403,
+      body: { error: "reviewer role required" },
+    });
+  }
 
   // Nothing changed: the approval still waits and the challenge is still open.
   const approvalBefore = await callFromPage(page, {
@@ -210,9 +231,9 @@ test("a customer cannot take a reviewer-only action from the page; a reviewer ca
     const result = await callFromPage(page, { ...call, token: REVIEWER_TOKEN });
     expect(result.status, `${action} as the reviewer: ${JSON.stringify(result.body)}`).toBe(200);
   }
-  expect((await callFromPage(page, { url: "/api/dev/policy", token: REVIEWER_TOKEN })).status).toBe(
-    200,
-  );
+  for (const url of ["/api/dev/policy", "/api/dev/settings", `${apiUrl}/v1/dev/settings`]) {
+    expect((await callFromPage(page, { url, token: REVIEWER_TOKEN })).status, url).toBe(200);
+  }
 
   // And the customer sees the reviewer's decisions on their own records.
   const approvalAfter = await callFromPage(page, {

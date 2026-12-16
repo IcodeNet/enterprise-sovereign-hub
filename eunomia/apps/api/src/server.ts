@@ -95,6 +95,8 @@ import { registerDevErrorAnalysisRoutes } from "./routes/dev-error-analysis.js";
 import { registerInstallationRoutes } from "./routes/installation.js";
 import { registerDevInstallationRoutes } from "./routes/dev-installation.js";
 import { collectPlatformKeyRoutes, registerDevPolicyRoutes } from "./routes/dev-policy.js";
+import { registerDevSettingsRoutes } from "./routes/dev-settings.js";
+import { releaseFromEnv } from "./admin/settings-view.js";
 import { publicKeyLimitPerMinute } from "./platform/authenticate.js";
 import {
   assertInstallationPack,
@@ -121,7 +123,12 @@ import { LangfuseSink, langfuseConfigFromEnv, type TraceSink } from "./trace/lan
 import { createLangfuseTelemetry, tracingEnvironmentFromEnv } from "./trace/langfuse-telemetry.js";
 import { noopTurnTelemetry, type TurnTelemetry } from "./trace/turn-telemetry.js";
 import type { SpendGuard } from "./spend/spend-guard.js";
-import { DEFAULT_SPEND_LEDGER_PATH, spendGuardFromEnv } from "./spend/spend-config.js";
+import {
+  DEFAULT_SPEND_LEDGER_PATH,
+  monthlyCeilingFromEnv,
+  spendGuardFromEnv,
+} from "./spend/spend-config.js";
+import { unguardedSpend } from "./spend/spend-guard.js";
 import { FileTraceStore } from "./trace/store.js";
 import { withLogRedaction } from "./trace/log-redaction.js";
 import { PolicyAuditService } from "./policy-audit/service.js";
@@ -834,8 +841,8 @@ export function buildApp(options: BuildAppOptions = {}) {
       : new CustomerRateLimiter(config);
   };
   // One limiter for every channel: a customer's limit counts turns however they arrive.
-  const rateLimiter =
-    options.rateLimiter ?? limiterFor(options.rateLimit ?? rateLimitFromEnv(), "customer");
+  const customerRateLimit = options.rateLimit ?? rateLimitFromEnv();
+  const rateLimiter = options.rateLimiter ?? limiterFor(customerRateLimit, "customer");
   /*
    * The model and tool breakers are kept in PostgreSQL when this server keeps
    * its turns' records there, so when one API copy finds a model or tool down
@@ -1252,6 +1259,35 @@ export function buildApp(options: BuildAppOptions = {}) {
   registerDevPolicyRoutes(app, options.devTools ?? devToolsEnabled(), {
     platformKeyRoutes: () => platformKeyRoutes,
     keyLimitPerMinute,
+  });
+  // The Settings panel: the settings in force, read only, values never secrets (E09, doc 23 item 3).
+  registerDevSettingsRoutes(app, options.devTools ?? devToolsEnabled(), {
+    databaseConfigured: pool !== null,
+    // The value parsed at start above; policy-audit/ is only read, never changed.
+    strictAuditOutcomes: policyAuditStrictOutcomes,
+    strictAuditAllowed: POLICY_AUDIT_STRICT_POLICY.strictCompatibleOutcomes,
+    customerTurnsPerMinute: Math.round(
+      (customerRateLimit.maxPerWindow * 60_000) / customerRateLimit.windowMs,
+    ),
+    platformKeyCallsPerMinute: keyLimitPerMinute,
+    spendGuardOn: spendGuard !== unguardedSpend,
+    monthlyCeilingGbp: monthlyCeilingFromEnv(process.env),
+    sharedState: {
+      rateLimits: rateLimiter instanceof PostgresRateLimiter ? "postgres" : "memory",
+      breakers: breakerStore,
+      idempotentReplies:
+        chatRouteDeps.idempotentReplies instanceof PostgresIdempotentReplies
+          ? "postgres"
+          : "memory",
+      inboundReplayGuard:
+        inboundRouteDeps.replayGuard instanceof PostgresInboundReplayGuard ? "postgres" : "memory",
+    },
+    openQuotaBreakers:
+      breakers instanceof SharedBreakers ? () => breakers.openQuotaBreakers() : null,
+    allowedOriginsCount: allowedCorsOrigins.length,
+    release: releaseFromEnv(),
+    onBreakerReadError: (error) =>
+      app.log.warn({ err: error }, "settings panel: could not list open model quota breakers"),
   });
   registerAlertRoutes(app, {
     guard: alertGuard,

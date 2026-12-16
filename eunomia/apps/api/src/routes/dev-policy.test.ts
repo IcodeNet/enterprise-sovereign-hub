@@ -174,8 +174,10 @@ test("today's values (doc 14, section 1), pinned so a changed table shows up her
   assert.equal(view.r8PlatformKeys.limitPerMinute, 600);
   assert.equal(view.r8PlatformKeys.limitFrom, "default");
   // 20 "developer tool" routes, the 2 signed-in routes served only while the
-  // switch is on (traces, realtime stream), and this one (doc 14, R9).
-  assert.equal(view.r9DevTools.developerRoutes.length, 23);
+  // switch is on (traces, realtime stream), this one (doc 14, R9) and the
+  // Settings panel (doc 23, section 3, item 3), both reviewers only.
+  assert.equal(view.r9DevTools.developerRoutes.length, 24);
+  assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/dev/settings"));
   assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/traces/:traceId"));
   assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/realtime/stream"));
 });
