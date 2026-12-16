@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { parseRetryAfter } from "./errors.js";
 import { createEunomiaClient, EunomiaApiError } from "./index.js";
 
 const KEY = "eu_pk_secret-value-for-tests";
@@ -104,6 +105,72 @@ test("without a trace id in the body the request id header is used", async () =>
     assert.equal(error.retryable, false);
     return true;
   });
+});
+
+test("Retry-After on 409, 429 and 503 is exposed as retryAfterSeconds", async () => {
+  const cases = [
+    { status: 409, code: "already_exists", retryAfter: "1" },
+    { status: 429, code: "resource_exhausted", retryAfter: "17" },
+    { status: 503, code: "unavailable", retryAfter: "5" },
+  ];
+  for (const { status, code, retryAfter } of cases) {
+    const { fetchImpl } = fake(() =>
+      json(
+        status,
+        { code, message: "Try again later.", details: { retryable: true } },
+        { "retry-after": retryAfter },
+      ),
+    );
+    const client = createEunomiaClient({
+      baseUrl: "http://example.test",
+      platformKey: KEY,
+      fetch: fetchImpl,
+    });
+    await assert.rejects(client.sendMessage("c-1", { id: "m-1", body: "hi" }), (error) => {
+      assert.ok(error instanceof EunomiaApiError);
+      assert.equal(error.status, status);
+      assert.equal(error.retryAfterSeconds, Number(retryAfter), String(status));
+      return true;
+    });
+  }
+});
+
+test("retryAfterSeconds is also read from a reply not in the API's shape, and is undefined without the header", async () => {
+  const { fetchImpl } = fake(
+    () => new Response("<html>Busy</html>", { status: 503, headers: { "retry-after": "30" } }),
+  );
+  const client = createEunomiaClient({
+    baseUrl: "http://example.test",
+    platformKey: KEY,
+    fetch: fetchImpl,
+  });
+  await assert.rejects(client.getConversation("c-1"), (error) => {
+    assert.ok(error instanceof EunomiaApiError);
+    assert.equal(error.code, "unreadable_error");
+    assert.equal(error.retryAfterSeconds, 30);
+    return true;
+  });
+  const plain = createEunomiaClient({
+    baseUrl: "http://example.test",
+    platformKey: KEY,
+    fetch: fake(() => json(404, { code: "not_found", message: "No.", details: {} })).fetchImpl,
+  });
+  await assert.rejects(plain.getConversation("c-1"), (error) => {
+    assert.ok(error instanceof EunomiaApiError);
+    assert.equal(error.retryAfterSeconds, undefined);
+    return true;
+  });
+});
+
+test("parseRetryAfter reads seconds or a date and ignores anything else", () => {
+  const now = Date.parse("2026-12-16T12:00:00.000Z");
+  assert.equal(parseRetryAfter("5", now), 5);
+  assert.equal(parseRetryAfter(" 0 ", now), 0);
+  assert.equal(parseRetryAfter("Wed, 16 Dec 2026 12:00:10 GMT", now), 10);
+  assert.equal(parseRetryAfter("Wed, 16 Dec 2026 11:59:00 GMT", now), 0, "a past date is 0");
+  for (const bad of [null, "", "-1", "1.5", "soon", "1e3", "99999999999999999999", "2026-12-16"]) {
+    assert.equal(parseRetryAfter(bad, now), undefined, String(bad));
+  }
 });
 
 test("an answer that is not the API's error shape is still a typed error", async () => {

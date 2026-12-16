@@ -145,7 +145,11 @@ export const AgentMessage = z.object({
 export const PublicErrorBody = z.object({
   code: z.string(),
   message: z.string(),
-  details: z.record(z.string(), z.unknown()),
+  details: z
+    .record(z.string(), z.unknown())
+    .describe(
+      "More about the failure; new keys may appear. trace_id is the id to quote to support: a failed turn's own trace id, or else a random id made for that one request and kept only in the server's log. retryable is true when the same call may work if tried again. customer_message, when present, is safe to show the customer.",
+    ),
 });
 
 export const PUBLIC_ROUTES = [

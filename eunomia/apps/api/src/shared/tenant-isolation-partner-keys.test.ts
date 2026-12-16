@@ -62,6 +62,7 @@ import { withHarness } from "../writes/test-savings-platform.js";
 import { PostgresWriteRepository } from "../writes/postgres-write-repository.js";
 import { withoutEnv } from "./test-env.js";
 import { withTempDir } from "./test-temp-dir.js";
+import { withoutTraceId } from "../platform/test-error-body.js";
 
 process.env.EUNOMIA_PRIMARY_CLASSIFIER = "rule"; // offline rules, no paid model
 process.env.EUNOMIA_INSTALLATION = "brookfield";
@@ -136,7 +137,7 @@ async function checkPartnerIsolation(stores: Stores, appOptions: object): Promis
     }
     // The refusal is the same as for an id nobody used (B cannot tell the two apart).
     const unused = await asB("GET", "/conversations/never-used");
-    assert.deepEqual(attempts[0]!.json(), unused.json());
+    assert.deepEqual(withoutTraceId(attempts[0]!), withoutTraceId(unused));
     // Issue #49: B starts a conversation of its own but names A's customer. It must be
     // refused, or every turn would run as A's customer (goal, records, write cards).
     const impostor = await asB("POST", "/conversations", {
@@ -151,7 +152,7 @@ async function checkPartnerIsolation(stores: Stores, appOptions: object): Promis
       customer_id: "customer-nobody-has",
       channel: "web",
     });
-    assert.deepEqual(impostor.json(), nobody.json());
+    assert.deepEqual(withoutTraceId(impostor), withoutTraceId(nobody));
     assert.equal(impostor.json().code, "not_found");
     assert.ok(!impostor.body.includes(CUSTOMER_A), "the refusal does not echo the customer id");
     // A NUL character in a customer id is refused as invalid, on every route that takes one.
@@ -181,7 +182,7 @@ async function checkPartnerIsolation(stores: Stores, appOptions: object): Promis
     const unknownWrite = await asB("GET", `/writes/${writeId}?customer_id=${CUSTOMER_B}`);
     for (const response of lookups) {
       assert.equal(response.statusCode, 404, response.body);
-      assert.deepEqual(response.json(), unknownWrite.json());
+      assert.deepEqual(withoutTraceId(response), withoutTraceId(unknownWrite));
     }
     // Starting a conversation under A's id must not return or take over A's record:
     // with A's customer it is refused as above; with B's own, the id is taken (409).
@@ -224,7 +225,7 @@ async function checkPartnerIsolation(stores: Stores, appOptions: object): Promis
       body: QUESTION,
     });
     assert.equal(afterRevoke.statusCode, 404, afterRevoke.body);
-    assert.deepEqual(afterRevoke.json(), unused.json());
+    assert.deepEqual(withoutTraceId(afterRevoke), withoutTraceId(unused));
     const restart = await as(a.secret, "POST", "/conversations", {
       id: "a-new-id",
       customer_id: CUSTOMER_A,
@@ -858,10 +859,10 @@ async function checkPartnerWrites(
             account_id: "acc-2001",
           });
         // What a write id that does not exist answers: every refusal must match it exactly.
-        const missing = (await lookUp(a.secret, randomUUID())).json();
+        const missing = withoutTraceId(await lookUp(a.secret, randomUUID()));
         const refused = async (response: Awaited<ReturnType<typeof lookUp>>) => {
           assert.equal(response.statusCode, 404, response.body);
-          assert.deepEqual(response.json(), missing);
+          assert.deepEqual(withoutTraceId(response), missing);
         };
 
         const fromA = await cardIn(a.secret, "a-conversation");

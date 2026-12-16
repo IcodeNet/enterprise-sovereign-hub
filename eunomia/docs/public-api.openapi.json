@@ -129,7 +129,7 @@
             }
           },
           "default": {
-            "description": "Any failure, in one shape",
+            "description": "Any failure, in one shape. When the API knows how long to wait, the reply also has a Retry-After header, in whole seconds: the 409 \"That message is being answered.\", a 429 for a key or customer over its limit, and the 503s that ask you to try again shortly.",
             "content": {
               "application/json": {
                 "schema": {
@@ -146,7 +146,8 @@
                       "propertyNames": {
                         "type": "string"
                       },
-                      "additionalProperties": {}
+                      "additionalProperties": {},
+                      "description": "More about the failure; new keys may appear. trace_id is the id to quote to support: a failed turn's own trace id, or else a random id made for that one request and kept only in the server's log. retryable is true when the same call may work if tried again. customer_message, when present, is safe to show the customer."
                     }
                   },
                   "required": [
@@ -278,7 +279,7 @@
             }
           },
           "default": {
-            "description": "Any failure, in one shape",
+            "description": "Any failure, in one shape. When the API knows how long to wait, the reply also has a Retry-After header, in whole seconds: the 409 \"That message is being answered.\", a 429 for a key or customer over its limit, and the 503s that ask you to try again shortly.",
             "content": {
               "application/json": {
                 "schema": {
@@ -295,7 +296,8 @@
                       "propertyNames": {
                         "type": "string"
                       },
-                      "additionalProperties": {}
+                      "additionalProperties": {},
+                      "description": "More about the failure; new keys may appear. trace_id is the id to quote to support: a failed turn's own trace id, or else a random id made for that one request and kept only in the server's log. retryable is true when the same call may work if tried again. customer_message, when present, is safe to show the customer."
                     }
                   },
                   "required": [
@@ -529,7 +531,7 @@
             }
           },
           "default": {
-            "description": "Any failure, in one shape",
+            "description": "Any failure, in one shape. When the API knows how long to wait, the reply also has a Retry-After header, in whole seconds: the 409 \"That message is being answered.\", a 429 for a key or customer over its limit, and the 503s that ask you to try again shortly.",
             "content": {
               "application/json": {
                 "schema": {
@@ -546,7 +548,8 @@
                       "propertyNames": {
                         "type": "string"
                       },
-                      "additionalProperties": {}
+                      "additionalProperties": {},
+                      "description": "More about the failure; new keys may appear. trace_id is the id to quote to support: a failed turn's own trace id, or else a random id made for that one request and kept only in the server's log. retryable is true when the same call may work if tried again. customer_message, when present, is safe to show the customer."
                     }
                   },
                   "required": [
@@ -669,7 +672,7 @@
             }
           },
           "default": {
-            "description": "Any failure, in one shape",
+            "description": "Any failure, in one shape. When the API knows how long to wait, the reply also has a Retry-After header, in whole seconds: the 409 \"That message is being answered.\", a 429 for a key or customer over its limit, and the 503s that ask you to try again shortly.",
             "content": {
               "application/json": {
                 "schema": {
@@ -686,7 +689,8 @@
                       "propertyNames": {
                         "type": "string"
                       },
-                      "additionalProperties": {}
+                      "additionalProperties": {},
+                      "description": "More about the failure; new keys may appear. trace_id is the id to quote to support: a failed turn's own trace id, or else a random id made for that one request and kept only in the server's log. retryable is true when the same call may work if tried again. customer_message, when present, is safe to show the customer."
                     }
                   },
                   "required": [
@@ -781,7 +785,7 @@
             }
           },
           "default": {
-            "description": "Any failure, in one shape",
+            "description": "Any failure, in one shape. When the API knows how long to wait, the reply also has a Retry-After header, in whole seconds: the 409 \"That message is being answered.\", a 429 for a key or customer over its limit, and the 503s that ask you to try again shortly.",
             "content": {
               "application/json": {
                 "schema": {
@@ -798,7 +802,8 @@
                       "propertyNames": {
                         "type": "string"
                       },
-                      "additionalProperties": {}
+                      "additionalProperties": {},
+                      "description": "More about the failure; new keys may appear. trace_id is the id to quote to support: a failed turn's own trace id, or else a random id made for that one request and kept only in the server's log. retryable is true when the same call may work if tried again. customer_message, when present, is safe to show the customer."
                     }
                   },
                   "required": [
@@ -931,7 +936,7 @@
             }
           },
           "default": {
-            "description": "Any failure, in one shape",
+            "description": "Any failure, in one shape. When the API knows how long to wait, the reply also has a Retry-After header, in whole seconds: the 409 \"That message is being answered.\", a 429 for a key or customer over its limit, and the 503s that ask you to try again shortly.",
             "content": {
               "application/json": {
                 "schema": {
@@ -948,7 +953,8 @@
                       "propertyNames": {
                         "type": "string"
                       },
-                      "additionalProperties": {}
+                      "additionalProperties": {},
+                      "description": "More about the failure; new keys may appear. trace_id is the id to quote to support: a failed turn's own trace id, or else a random id made for that one request and kept only in the server's log. retryable is true when the same call may work if tried again. customer_message, when present, is safe to show the customer."
                     }
                   },
                   "required": [
@@ -1059,7 +1065,7 @@
             }
           },
           "default": {
-            "description": "Any failure, in one shape",
+            "description": "Any failure, in one shape. When the API knows how long to wait, the reply also has a Retry-After header, in whole seconds: the 409 \"That message is being answered.\", a 429 for a key or customer over its limit, and the 503s that ask you to try again shortly.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1076,7 +1082,8 @@
                       "propertyNames": {
                         "type": "string"
                       },
-                      "additionalProperties": {}
+                      "additionalProperties": {},
+                      "description": "More about the failure; new keys may appear. trace_id is the id to quote to support: a failed turn's own trace id, or else a random id made for that one request and kept only in the server's log. retryable is true when the same call may work if tried again. customer_message, when present, is safe to show the customer."
                     }
                   },
                   "required": [

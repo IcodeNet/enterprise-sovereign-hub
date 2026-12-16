@@ -3,6 +3,7 @@
  * platform's developer; `customer_message`, when there is one, comes from the
  * error catalogue and is safe to show the customer.
  */
+import { randomUUID } from "node:crypto";
 import type { FastifyReply } from "fastify";
 import type { ErrorClass } from "../errors/catalogue.js";
 
@@ -43,6 +44,14 @@ export function publicError(
   return { code, message, details };
 }
 
+/**
+ * Sends an error reply in the public shape. Every reply carries a trace id
+ * (details.trace_id) to quote to support. A reply about a turn passes the
+ * turn's own; any other gets a fresh random id, made for this one request and
+ * written only to this server's log with the status and reason. It names no
+ * key, partner, customer or conversation, so it tells a caller, even one
+ * without a valid key, nothing it did not already know (issue #185).
+ */
 export function sendPublicError(
   reply: FastifyReply,
   status: number,
@@ -50,7 +59,12 @@ export function sendPublicError(
   message: string,
   details: Record<string, unknown> = {},
 ) {
-  return reply.status(status).send(publicError(code, message, details));
+  let traceId = details["trace_id"];
+  if (typeof traceId !== "string") {
+    traceId = randomUUID();
+    reply.request.log.info({ traceId, status, code, reason: message }, "public API error reply");
+  }
+  return reply.status(status).send(publicError(code, message, { trace_id: traceId, ...details }));
 }
 
 /** A catalogue failure (a turn that could not finish, maintenance) in the public shape. */

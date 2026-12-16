@@ -91,6 +91,28 @@ test("without a valid key nothing is served, in the public error shape", async (
   });
 });
 
+test("every error reply carries its own trace id: 400, 404 and 409 (issue #185)", async () => {
+  await withApi(async ({ call, start }) => {
+    await start("c-trace", ALEX);
+    const replies = {
+      400: await call("POST", "/conversations", { id: "" }),
+      404: await call("GET", "/conversations/never-used"),
+      409: await call("POST", "/conversations", {
+        id: "c-trace",
+        customer_id: SAM,
+        channel: "web",
+      }),
+      "404 route": await call("GET", "/no-such-route"),
+    };
+    const ids = Object.entries(replies).map(([name, response]) => {
+      const traceId = response.json().details.trace_id;
+      assert.match(traceId, /^[0-9a-f-]{36}$/, `${name}: ${response.body}`);
+      return traceId;
+    });
+    assert.equal(new Set(ids).size, ids.length, "each reply has its own id");
+  });
+});
+
 test("starting twice with the same id is safe; another customer's id is refused", async () => {
   await withApi(async ({ call }) => {
     const body = { id: "c-1", customer_id: ALEX, channel: "web", metadata: { source: "site" } };

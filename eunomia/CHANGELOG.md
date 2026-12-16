@@ -165,6 +165,12 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Fixed
 
+- Every partner API error reply now carries a trace id to quote to support: the 400,
+  401, 403, 404, 409, 500 and 503 replies that had none now get a random id for that one
+  request, kept only in the server's log. The 503 "Keys cannot be checked right now."
+  now sends `Retry-After: 5` like the other 503s, and the client's error gives the
+  `Retry-After` wait as `retryAfterSeconds` (issue
+  [#185](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/185), [#187](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/187)).
 - A partner's key could read, reassign, finish or add messages to another partner's
   conversation if it knew the id; could act for another partner's customer; and
   could read or confirm another partner's write request. Each now gets the same
