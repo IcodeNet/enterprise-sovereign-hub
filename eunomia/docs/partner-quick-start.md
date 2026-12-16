@@ -220,6 +220,9 @@ trace id.
 instead of importing from `dist/` by path: put
 `"@eunomia/client": "workspace:*"` in that package's `dependencies`, run
 `pnpm install`, and `import { createEunomiaClient } from "@eunomia/client"`.
+[`examples/partner-chat`](../examples/partner-chat/README.md) is such a package,
+ready to run: the same call, its trace id, and waiting for `Retry-After`, checked
+by CI on every pull request.
 TypeScript types come with the build (`packages/client/dist/index.d.ts`).
 
 ## 5. Read the reply and its trace id
@@ -360,6 +363,11 @@ const reply = await withRetry(() =>
 );
 ```
 
+The runnable example [`examples/partner-chat`](../examples/partner-chat/README.md)
+goes one step further: it waits the seconds in `retryAfterSeconds`, 1 second
+when the server sent no `Retry-After`, and never more than 30 seconds, so a very
+long `Retry-After` cannot hold a request for an hour.
+
 ## Clean up
 
 Stop the server with Ctrl+C in terminal 1. `pnpm db:down` stops the local
@@ -378,6 +386,8 @@ Found while testing this guide (16 December 2026):
   now carries a trace id (a turn's failure keeps the turn's own, every other
   error gets a random id kept only in the server's log); and the `503` "Keys
   cannot be checked right now." now sends `Retry-After: 5` like the other `503`s.
+  The runnable example ([`examples/partner-chat`](../examples/partner-chat/README.md))
+  uses `retryAfterSeconds` too.
 - **How this guide was tested.** Every command above was run in order, as
   written, in a fresh checkout with its own throwaway database, except three:
   `pnpm db:up` and `pnpm db:down` were not run, because the test machine had no
