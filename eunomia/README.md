@@ -160,6 +160,12 @@ goals are lost on restart). To keep them in PostgreSQL, and for the partner API
 starting. `pnpm db:up` starts one in Docker (`postgres/docker-compose.yml`, on port
 5433); any PostgreSQL you can reach works.
 
+**Partner developers:** [`docs/partner-quick-start.md`](docs/partner-quick-start.md)
+takes you from nothing to a first answered message on the partner API: start the
+API with a database, make a platform key (the partner server's secret) and a
+customer grant, call it with curl and with `@eunomia/client`, read the reply and
+its trace id, and handle the common errors.
+
 `pnpm dev` starts the local Langfuse first and waits until it answers (see
 [Local Langfuse telemetry](#local-langfuse-telemetry-optional)). If Docker is missing or
 stopped, it says so once and starts without traces, because chat does not need Langfuse.

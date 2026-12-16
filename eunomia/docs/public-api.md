@@ -11,6 +11,11 @@ is the instance serving that platform; each platform has its own.
 
 Shipped so far: see "Status" at the end. Everything else here is design.
 
+**New here?** [`docs/partner-quick-start.md`](partner-quick-start.md) is a
+short, tested, copy-paste guide from nothing to a first answered message on a
+local Eunomia, with curl and with the client, and what to do about each common
+error.
+
 ## The shape
 
 Base path `/public/v1`. The platform owns its data and tools; the agent asks
