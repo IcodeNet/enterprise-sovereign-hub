@@ -60,6 +60,10 @@ test("every setting is shown with its label, value and explanation", async () =>
     assert.ok(html.includes(row.explanation.replaceAll("&", "&amp;")), row.id);
   }
   assert.match(html, /23-e09-admin-portal-inventory\.md#15-settings-an-administrator-would-need/);
+  assert.match(
+    html,
+    /<a href="[^"]*docs\/runbooks\/model-quota-breaker\.md"[^>]*>Runbook: model quota breaker<\/a>/,
+  );
 });
 
 test("read only: nothing on the page can change a setting", async () => {

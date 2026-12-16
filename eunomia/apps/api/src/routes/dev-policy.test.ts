@@ -147,7 +147,6 @@ test("today's values (doc 14, section 1), pinned so a changed table shows up her
       "approval.decide:reviewer",
       "challenge.setStatus:reviewer",
       "policy.view:reviewer",
-      "settings.view:reviewer",
       "write.confirm:customer",
     ],
   );

@@ -113,7 +113,6 @@ const REVIEWER_ACTION_CALLS: Record<
     body: { status: "in_review" },
   }),
   "policy.view": () => ({ url: `${apiUrl}/v1/dev/policy`, method: "GET" }),
-  "settings.view": () => ({ url: `${apiUrl}/v1/dev/settings`, method: "GET" }),
 };
 
 test("every reviewer-only action in the role rules has a call in this test", () => {
@@ -207,8 +206,10 @@ test("a customer cannot take a reviewer-only action from the page; a reviewer ca
       body: { error: ACTION_ROLES[action as keyof typeof ACTION_ROLES].refusal },
     });
   }
-  // The web app's own pass-throughs refuse too, with the refusal and nothing else.
-  for (const url of ["/api/dev/policy", "/api/dev/settings"]) {
+  // The Settings panel reuses the Policy Studio's `policy.view`, so it is not a row
+  // above. Straight to the API and through the web app's own pass-throughs, each
+  // refuses with the refusal and nothing else.
+  for (const url of ["/api/dev/policy", "/api/dev/settings", `${apiUrl}/v1/dev/settings`]) {
     expect(await callFromPage(page, { url, token: CUSTOMER_TOKEN }), url).toEqual({
       status: 403,
       body: { error: "reviewer role required" },
@@ -230,7 +231,7 @@ test("a customer cannot take a reviewer-only action from the page; a reviewer ca
     const result = await callFromPage(page, { ...call, token: REVIEWER_TOKEN });
     expect(result.status, `${action} as the reviewer: ${JSON.stringify(result.body)}`).toBe(200);
   }
-  for (const url of ["/api/dev/policy", "/api/dev/settings"]) {
+  for (const url of ["/api/dev/policy", "/api/dev/settings", `${apiUrl}/v1/dev/settings`]) {
     expect((await callFromPage(page, { url, token: REVIEWER_TOKEN })).status, url).toBe(200);
   }
 

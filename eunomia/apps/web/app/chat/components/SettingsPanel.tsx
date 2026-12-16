@@ -24,7 +24,17 @@ export function SettingsList({ view }: { view: SettingsView }) {
             <dd>
               <strong>{row.value}</strong>
               <br />
-              <span className={styles.metaText}>{row.explanation}</span>
+              <span className={styles.metaText}>
+                {row.explanation}
+                {row.link ? (
+                  <>
+                    {" "}
+                    <a href={row.link.href} target="_blank" rel="noreferrer">
+                      {row.link.text}
+                    </a>
+                  </>
+                ) : null}
+              </span>
             </dd>
           </div>
         ))}

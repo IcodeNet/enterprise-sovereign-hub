@@ -35,7 +35,13 @@ export type SettingsRow = {
   label: string;
   value: string;
   explanation: string;
+  /** Where to read more, when the explanation names a document. */
+  link?: { href: string; text: string };
 };
+
+/** The runbook for resetting a model quota breaker by hand. */
+export const QUOTA_BREAKER_RUNBOOK_URL =
+  "https://github.com/IcodeNet/enterprise-sovereign-hub/blob/industrialisation/eunomia/eunomia/docs/runbooks/model-quota-breaker.md";
 
 /** Where the settings are described in full (the E09 inventory, section 1.5). */
 export const SETTINGS_INVENTORY_URL =
@@ -147,7 +153,8 @@ export function settingsRows(view: SettingsView): SettingsRow[] {
       label: "Open quota breakers",
       value: quotaBreakerValue(view.quotaBreakers),
       explanation:
-        "A model whose paid quota ran out is not called until its breaker closes, by itself within an hour, or an operator resets it (runbook: model quota breaker).",
+        "A model whose paid quota ran out is not called until its breaker closes, by itself within an hour, or an operator resets it.",
+      link: { href: QUOTA_BREAKER_RUNBOOK_URL, text: "Runbook: model quota breaker" },
     },
     {
       id: "allowed-origins",

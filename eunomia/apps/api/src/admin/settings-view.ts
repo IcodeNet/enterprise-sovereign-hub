@@ -16,7 +16,8 @@
  * (resolvePolicyAuditStrictOutcomes in server.ts); nothing in policy-audit/
  * is changed or called here.
  *
- * Reviewers only (`settings.view` in auth/permissions.ts), and only while
+ * Reviewers only (the Policy Studio's `policy.view` in auth/permissions.ts,
+ * reused: a permission of its own would be an owner decision), and only while
  * developer tools are on (routes/dev-settings.ts).
  */
 import type { OpenQuotaBreaker } from "../shared/circuit-breaker.js";

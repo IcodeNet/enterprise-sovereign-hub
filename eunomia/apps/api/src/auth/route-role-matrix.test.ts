@@ -96,7 +96,8 @@ const ROLE_MATRIX: Readonly<Record<string, Category>> = {
   // (tested below).
   "GET /v1/dev/policy": "reviewer only",
   // The Settings panel (E09, doc 23, section 3, item 3): the settings in force, read
-  // only. Like the Policy Studio, a developer view behind a role check (`settings.view`).
+  // only. Like the Policy Studio, a developer view behind a role check: it reuses
+  // `policy.view`, as a permission of its own would be an owner decision.
   "GET /v1/dev/settings": "reviewer only",
 
   // Customers only: the card asks the customer to confirm their own request,

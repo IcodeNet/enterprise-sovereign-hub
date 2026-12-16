@@ -4,7 +4,8 @@
  * know about, as values only and never a secret. The answer is built in
  * admin/settings-view.ts from an explicit list of fields.
  *
- * Reviewers only (`settings.view`), and the route exists only while developer
+ * Reviewers only, through the Policy Studio's own action `policy.view` (a
+ * separate permission would be an owner decision, doc 23), and the route exists only while developer
  * tools are on; switched off it is not registered, so everyone gets 404, as
  * with the Policy Studio (routes/dev-policy.ts).
  */
@@ -34,7 +35,9 @@ export function registerDevSettingsRoutes(
   if (!enabled) return;
   app.get(
     "/v1/dev/settings",
-    { preHandler: [authenticateRequest, roleCheck("settings.view")] },
+    // Reuses the Policy Studio's reviewer-only `policy.view` on purpose: a permission of
+    // its own would change the role rules (R3 in doc 14), which is an owner decision.
+    { preHandler: [authenticateRequest, roleCheck("policy.view")] },
     async () => settingsView(sources),
   );
 }
