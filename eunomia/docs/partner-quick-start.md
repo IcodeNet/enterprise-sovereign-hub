@@ -99,7 +99,8 @@ export EUNOMIA_URL=http://127.0.0.1:8787
 curl -sS "$EUNOMIA_URL/ready"; echo
 ```
 
-You should see `"ready":true`, with each store reported as `ok (database)`. A
+You should see `"ready":true`, with the audit, approval and trace stores reported
+as `ok (database)` (and `identity` and `accountData` as `ok`). A
 `503` here means the server cannot reach the database yet: wait a few seconds
 and try again.
 
@@ -243,10 +244,19 @@ curl -sS "$EUNOMIA_URL/public/v1/conversations/conv-quickstart-1" \
 echo
 ```
 
-Each entry in `turns` (one per message answered) has its `trace_id`. On the server, the API's log line for
-the message (`"msg":"chat turn served"`) carries the same id as `traceId`, so an
-operator can find the turn from the id you quote. Most error bodies carry one
-too, in `details.trace_id`; with the SDK it is `error.requestId`.
+Each entry in `turns` (one per message answered) has its `trace_id`. On the
+server, the API's log line for the message (`"msg":"chat turn served"`) carries
+the same id as `traceId`, so an operator can find the turn from the id you
+quote.
+
+Only errors that happen while a message is being answered carry a trace id, in
+`details.trace_id` (with the SDK, `error.requestId`): the customer's `429`
+("You're sending messages quickly."), the `503` "The turn could not be
+recorded.", and a turn that fails or runs out of time. Every other error has
+none: `400`, `401`, `403`, `404`, every `409`, the key's own `429` ("This key is
+over its limit."), and the `503`s "Try again shortly." and "Keys cannot be
+checked right now.". For those, note the time, the route and your own ids when
+you ask for help.
 
 **No model is called.** The partner API always writes the reply from the
 evidence it found (the platform's data, or its FAQ, the list of frequently asked
@@ -360,10 +370,13 @@ Found while testing this guide (16 December 2026):
   above waits 1, 2 then 3 seconds instead. To read the header, pass your own
   `fetch` function in `createEunomiaClient({ fetch })` and look at the
   response there.
-- **Some errors have no trace id or no `Retry-After`.** `401` and `403` bodies
-  have empty `details` (nothing to quote but the time), and the `503` "Keys
-  cannot be checked right now." (the key store is unreachable) is retryable but
-  sends no `Retry-After`.
+- **Most errors have no trace id, and one has no `Retry-After`.** Only errors
+  raised while a message is being answered carry `details.trace_id` (see step
+  5). `400`, `401`, `403`, `404`, every `409`, the key's `429` and the `503`s
+  "Try again shortly." and "Keys cannot be checked right now." carry none, so
+  an operator has only the time and your ids to find them by. The `503` "Keys
+  cannot be checked right now." (the key store is unreachable) is also
+  retryable but sends no `Retry-After`.
 - **How this guide was tested.** Every command above was run in order, as
   written, in a fresh checkout with its own throwaway database, except three:
   `pnpm db:up` and `pnpm db:down` were not run, because the test machine had no
