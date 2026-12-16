@@ -69,6 +69,11 @@ same conversation id, or the same message id with the same body, returns what
 was stored and runs nothing twice (see "Retries" in docs/public-api.md). So the
 client adds nothing; reuse your ids when you retry.
 
+A complete, runnable example (one chat call, the reply's trace id, and waiting
+for `Retry-After` on "try again later" answers), which CI runs against the real
+API on every pull request, is
+[`examples/partner-chat`](../../examples/partner-chat/README.md).
+
 ## Errors
 
 Any failure throws `EunomiaApiError`. It never contains the platform key.

@@ -220,6 +220,9 @@ trace id.
 instead of importing from `dist/` by path: put
 `"@eunomia/client": "workspace:*"` in that package's `dependencies`, run
 `pnpm install`, and `import { createEunomiaClient } from "@eunomia/client"`.
+[`examples/partner-chat`](../examples/partner-chat/README.md) is such a package,
+ready to run: the same call, its trace id, and waiting for `Retry-After`, checked
+by CI on every pull request.
 TypeScript types come with the build (`packages/client/dist/index.d.ts`).
 
 ## 5. Read the reply and its trace id
@@ -352,6 +355,10 @@ const reply = await withRetry(() =>
   client.sendMessage("conv-quickstart-sdk", { id: "msg-2", body: "What is my balance?" }),
 );
 ```
+
+The runnable example [`examples/partner-chat`](../examples/partner-chat/README.md)
+goes one step further: it waits exactly the seconds the server's `Retry-After`
+asks for, read through its own `fetch` function (see "Known issues" below).
 
 ## Clean up
 

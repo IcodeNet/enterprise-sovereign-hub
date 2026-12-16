@@ -1,0 +1,21 @@
+{
+  "name": "@eunomia/example-partner-chat",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A runnable partner example for the Eunomia public API, through @eunomia/client. Checked in CI.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint .",
+    "format:check": "oxfmt --check ."
+  },
+  "dependencies": {
+    "@eunomia/client": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "tsx": "^4.20.6",
+    "typescript": "^5.6.0"
+  }
+}
