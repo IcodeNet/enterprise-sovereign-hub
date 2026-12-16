@@ -121,7 +121,7 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 - A runnable partner example, [`examples/partner-chat`](examples/partner-chat/README.md):
   one chat call through `@eunomia/client`, the reply's trace id, and waiting for
   `Retry-After` on "try again later" answers. `pnpm test` runs it against the real API
-  (PRNUM).
+  ([#188](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/188)).
 
 ### Changed
 
