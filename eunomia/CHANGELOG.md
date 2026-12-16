@@ -96,6 +96,12 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   recorded on every turn (one question and its answer)
   ([#96](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/96),
   [#99](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/99)).
+- A read-only Settings panel for reviewers, beside the Policy Studio in the
+  developer view: whether a database is configured (yes or no), the strict audit
+  outcomes, both rate limits, the spend guard, where shared state is kept, open
+  model quota breakers and when they close, how many web origins are allowed, and
+  the build version. Values only, never a secret
+  ([#190](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/190)).
 - Traces and evaluation results record which version of the answer checks ran
   ([#68](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/68)).
 - For operators: a graceful stop on `SIGTERM` (the signal a platform sends before
@@ -118,6 +124,11 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   [#120](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/120),
   [#154](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/154),
   [#167](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/167)).
+- A runnable partner example, [`examples/partner-chat`](examples/partner-chat/README.md):
+  one chat call through `@eunomia/client`, the reply's trace id, and waiting for
+  `Retry-After` (`retryAfterSeconds`; 1 s when missing, 30 s at most) on "try again
+  later" answers. `pnpm test` runs it against the real API
+  ([#188](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/188)).
 
 ### Changed
 
@@ -165,6 +176,13 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Fixed
 
+- Every partner API error reply now carries a trace id to quote to support: the 400,
+  401, 403, 404, 409, 500 and 503 replies and the key's own 429 ("too many requests"
+  for the key) that had none now get a random id for that one request, kept only in
+  the server's log. The 503 "Keys cannot be checked right now."
+  now sends `Retry-After: 5` like the other 503s, and the client's error gives the
+  `Retry-After` wait as `retryAfterSeconds` (issue
+  [#185](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/185), [#187](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/187)).
 - A partner's key could read, reassign, finish or add messages to another partner's
   conversation if it knew the id; could act for another partner's customer; and
   could read or confirm another partner's write request. Each now gets the same

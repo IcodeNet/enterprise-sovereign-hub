@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 243,
-    "combinedSha256": "e5ec99aa3a11d64e10243dcb67efd08ca1f4082b5cf169977f4d75ffd13b7f65",
+    "count": 245,
+    "combinedSha256": "720cdaa5f3ab06501fa0eaf3895c127b53a5b52c2c92df4204c187b29331afb2",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -48,6 +48,11 @@
         "kind": "config",
         "sha256": "db782d298e5979b271dcdfc18694c6f291f1483c1f97085d49d29f8ae84d21a0",
         "reason": "how a workspace package is resolved (its main file or exports)"
+      },
+      {
+        "path": "apps/api/src/admin/settings-view.ts",
+        "kind": "code",
+        "sha256": "0e4fb6e6528ec8749c61b603658ec378d185de6df14fabc138ce10593052bf73"
       },
       {
         "path": "apps/api/src/agent/action-policy.ts",
@@ -352,12 +357,12 @@
       {
         "path": "apps/api/src/platform/authenticate.ts",
         "kind": "code",
-        "sha256": "be4c02ebe9dc55574a556bdbeb418f06fec71e448f247995e53837ea67f0cf82"
+        "sha256": "13d2c8c5da571acaf7a0cfb2a4a13d26162b1ce6f53d6c43034a31c1c8d319b9"
       },
       {
         "path": "apps/api/src/platform/errors.ts",
         "kind": "code",
-        "sha256": "6b6804c1d157288a595e1819fb8d2b6c027e48cd3bf2a19ab3b91f3dc9972241"
+        "sha256": "16756bc8719a7fbbc4e749e9199ac067aff8974384e0f48b2ac4715ac938d9fb"
       },
       {
         "path": "apps/api/src/platform/keys.ts",
@@ -437,7 +442,7 @@
       {
         "path": "apps/api/src/policy/policy-studio-view.ts",
         "kind": "code",
-        "sha256": "c925573ad5d47bc4e78c02d1f3f08e07f320e8507edd96c91e4f4e21a6550331"
+        "sha256": "3f13e43bf1247fb05bd9ff1cb6261fdd29241265315a174cfb2d59b452edeb12"
       },
       {
         "path": "apps/api/src/policy/rule-set-versions.ts",
@@ -555,6 +560,11 @@
         "sha256": "60c037c577aba58c813f2dd59d77bf56f28ed90abb550d1c83528eabcdbdefb1"
       },
       {
+        "path": "apps/api/src/routes/dev-settings.ts",
+        "kind": "code",
+        "sha256": "932953302a17f789db6dc01496fbd7daab14fed1915f251e12076035a171bb7e"
+      },
+      {
         "path": "apps/api/src/routes/feedback.ts",
         "kind": "code",
         "sha256": "421afca0356588dd1f574a5f2aba2f8d84ef1d2435d664680d6380084a9136fd"
@@ -582,7 +592,7 @@
       {
         "path": "apps/api/src/routes/public-api-schemas.ts",
         "kind": "code",
-        "sha256": "b067601d9cbf5ba7ee3d60b8e5a1372cced6e433c60d607373038f6988403a33"
+        "sha256": "44cc5c56ff96fec25cb666a1cc956e0bf1ed7a8cc8fc96012d7b9784f3448ad0"
       },
       {
         "path": "apps/api/src/routes/public-api.ts",
@@ -647,7 +657,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "0334e450c469376676069e7c42406ef3108da8a79e90d97813128d28c453ef0e"
+        "sha256": "d350944e00289a02b9024dc1b26d6030bf83132c60784a35edd2559f71b2b5b8"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -772,7 +782,7 @@
       {
         "path": "apps/api/src/spend/spend-config.ts",
         "kind": "code",
-        "sha256": "83d3f5119038c6a52fc3b0672185c8d5ba9e807a5b6b5feb08345e6bd40cf78d"
+        "sha256": "1f465d85f487d98f6c22db4e2cddfacb2d314947fad4a1b076588fda4f844db5"
       },
       {
         "path": "apps/api/src/spend/spend-guard.ts",
@@ -1259,13 +1269,13 @@
       {
         "path": "pnpm-lock.yaml",
         "kind": "config",
-        "sha256": "9cf5b0b9d561e172ae1eb219d32e0cccf7c82da4e02b297120088ffc2c9c1845",
+        "sha256": "993a7b025904449c6bab1e00729575eac065b4c73b0171c3c5d648ce78b5db30",
         "reason": "the lockfile: the exact version of every third-party package (installed with --frozen-lockfile, which fails rather than change a version)"
       },
       {
         "path": "pnpm-workspace.yaml",
         "kind": "config",
-        "sha256": "b4e56b0d55fdeabab23389444f57320af363fe6d5cd3b947e007ee78c72af59d",
+        "sha256": "e746dcac9b8a11a9773ff3cb784ccc4d06b5ebf65562cc9368f23de4d2e9415d",
         "reason": "which workspace packages exist"
       },
       {

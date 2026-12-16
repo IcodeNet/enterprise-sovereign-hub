@@ -35,6 +35,7 @@ export const ROUTES = {
   devCustomerRecord: "/api/dev/customer-record",
   devInstallation: "/api/dev/installation",
   devPolicy: "/api/dev/policy",
+  devSettings: "/api/dev/settings",
   devLabels: "/api/dev/labels",
   devExperiments: "/api/dev/experiments",
   devReadiness: "/api/dev/readiness",

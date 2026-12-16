@@ -1,4 +1,4 @@
-import { EunomiaApiError, isApiErrorBody } from "./errors.js";
+import { EunomiaApiError, isApiErrorBody, parseRetryAfter } from "./errors.js";
 import {
   OPERATIONS,
   type ConfirmWriteBody,
@@ -114,6 +114,7 @@ export function createEunomiaClient(options: EunomiaClientOptions): EunomiaClien
     if (response.ok) return parsed as T;
 
     const headerId = REQUEST_ID_HEADERS.map((h) => response.headers.get(h)).find(Boolean);
+    const retryAfterSeconds = parseRetryAfter(response.headers.get("retry-after"));
     if (isApiErrorBody(parsed)) {
       const traceId = parsed.details?.["trace_id"];
       throw new EunomiaApiError({
@@ -123,6 +124,7 @@ export function createEunomiaClient(options: EunomiaClientOptions): EunomiaClien
         message: clean(parsed.message),
         body: parsed,
         requestId: typeof traceId === "string" ? traceId : (headerId ?? undefined),
+        ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
       });
     }
     throw new EunomiaApiError({
@@ -131,6 +133,7 @@ export function createEunomiaClient(options: EunomiaClientOptions): EunomiaClien
       code: "unreadable_error",
       message: "The server's answer was not in the API's error shape.",
       requestId: headerId ?? undefined,
+      ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
     });
   }
 

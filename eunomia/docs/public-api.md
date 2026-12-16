@@ -306,6 +306,34 @@ internal cause cannot leak. Codes: `not_found`, `unauthenticated`,
 `resource_exhausted`, `already_exists`, `unavailable`, `deadline_exceeded`,
 `internal`.
 
+**The trace id.** Every error reply has `details.trace_id`, the id to quote to
+support: they use it to find the request in the server's logs. A failed turn
+carries the turn's own trace id. Every other error reply (`400`, `401`, `403`,
+`404`, `409`, the key's own `429` "too many requests", `500`, `503`) carries one
+too, since issue
+[#185](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/185): a
+random id made for that one request and written only to the server's log, with
+the status and the reason. It names no key, partner, customer or conversation,
+so it tells a caller, even one without a valid platform key, nothing new; a
+`404` for another partner's conversation and one for an id never used still
+look the same.
+
+**How long to wait (`Retry-After`).** When the API knows how long to wait
+before a retry, the error reply also has a `Retry-After` header, in whole
+seconds:
+
+| Reply | When | `Retry-After` |
+| --- | --- | --- |
+| `409 already_exists`, "That message is being answered." | The same message id is still being answered | 1 |
+| `429 resource_exhausted` | A key or a customer is over its request limit | Seconds until the oldest counted request leaves the limit's window |
+| `503 unavailable`, "Keys cannot be checked right now." | The key store or the key's limit store cannot be reached | 5 |
+| `503 unavailable`, "Try again shortly." | The server does not hold its lock (see "If a server loses its lock") | 5 |
+| `503 unavailable`, "The turn could not be recorded." | The turn's record could not be saved | 5 |
+
+Other failures (a 503 from the error catalogue, for example) may come without
+it; then use your own backoff. The client in `packages/client` gives the value
+as `retryAfterSeconds` on its error.
+
 **A refusal is not an error.** A blocked message or an out-of-area resident
 is a 200 with the reply and an `outcome`. Non-2xx means the API could not do
 the job, so a client's retry logic never resends a refused message.

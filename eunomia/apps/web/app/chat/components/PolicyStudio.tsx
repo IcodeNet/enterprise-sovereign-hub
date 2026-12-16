@@ -84,7 +84,7 @@ export function PolicyStudioRules({ view }: { view: PolicyStudioView }) {
           Any other action: refused for everyone. Routes any signed-in person may use:{" "}
           {view.r3Roles.anySignedInRoutes.length}, of which{" "}
           {devToolRouteCount(view.r3Roles.anySignedInRoutes)} exist only while developer tools are
-          on (R9 counts one more: this Policy Studio, which is for reviewers only).
+          on (R9 counts two more, for reviewers only: this Policy Studio and the Settings panel).
           <details>
             <summary>Show them, each with its reason</summary>
             <ul className={styles.recordList}>

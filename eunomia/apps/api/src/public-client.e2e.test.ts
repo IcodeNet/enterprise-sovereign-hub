@@ -78,6 +78,8 @@ test("a partner's server runs a short flow through the client", async () => {
         assert.equal(error.status, 401);
         assert.equal(error.code, "unauthenticated");
         assert.ok(!error.message.includes("not-a-real-key"));
+        // The refusal's own trace id, to quote to support (issue #185).
+        assert.match(error.requestId ?? "", /^[0-9a-f-]{36}$/);
         return true;
       });
 

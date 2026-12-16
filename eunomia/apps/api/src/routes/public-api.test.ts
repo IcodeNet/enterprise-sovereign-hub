@@ -4,6 +4,15 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
+import Fastify from "fastify";
+import { ApprovalService } from "../approval/service.js";
+import { FileApprovalStore } from "../approval/store.js";
+import { JsonConversationStore, type Conversation } from "../conversation/store.js";
+import { PolicyAuditService } from "../policy-audit/service.js";
+import { JsonlPolicyAuditStore } from "../policy-audit/store.js";
+import { TraceService } from "../trace/service.js";
+import { FileTraceStore, JsonTraceRepository } from "../trace/store.js";
+import { registerPublicApiRoutes } from "./public-api.js";
 import { RecordingBreakers } from "../shared/test-breakers.js";
 import { withoutEnv } from "../shared/test-env.js";
 import { newPlatformKey, MemoryPlatformKeyStore } from "../platform/keys.js";
@@ -88,6 +97,144 @@ test("without a valid key nothing is served, in the public error shape", async (
       headers: { authorization: "Bearer demo-customer-001" },
     });
     assert.equal(customerToken.statusCode, 401, "a customer's token is not a platform key");
+  });
+});
+
+test("every error reply carries its own trace id: 400, 404 and 409 (issue #185)", async () => {
+  await withApi(async ({ call, start }) => {
+    await start("c-trace", ALEX);
+    const replies = {
+      400: await call("POST", "/conversations", { id: "" }),
+      404: await call("GET", "/conversations/never-used"),
+      409: await call("POST", "/conversations", {
+        id: "c-trace",
+        customer_id: SAM,
+        channel: "web",
+      }),
+      "404 route": await call("GET", "/no-such-route"),
+    };
+    const ids = Object.entries(replies).map(([name, response]) => {
+      const traceId = response.json().details.trace_id;
+      assert.match(traceId, /^[0-9a-f-]{36}$/, `${name}: ${response.body}`);
+      return traceId;
+    });
+    assert.equal(new Set(ids).size, ids.length, "each reply has its own id");
+  });
+});
+
+/**
+ * The public routes on their own, with the server log kept in `logs`: the
+ * server-lock check (serverLockHeld) cannot be set through buildApp, and a
+ * failing store shows the catch-all 500.
+ */
+async function withBareApi(
+  options: { lockHeld?: () => boolean; publicConversations?: MemoryPublicConversationStore },
+  run: (api: {
+    call: (url: string) => ReturnType<ReturnType<typeof Fastify>["inject"]>;
+    logs: string[];
+  }) => Promise<void>,
+) {
+  await withTempDir("eunomia-public-api-bare-", async (dir) => {
+    const keys = new MemoryPlatformKeyStore();
+    const { key, secret } = newPlatformKey({
+      partnerId: "test-partner",
+      name: "bare",
+      scope: "runtime",
+      now: new Date().toISOString(),
+    });
+    await keys.insert(key);
+    let rows: Conversation[] = [];
+    const logs: string[] = [];
+    const app = Fastify({
+      logger: { level: "info", stream: { write: (line: string) => void logs.push(line) } },
+    });
+    registerPublicApiRoutes(app, {
+      keys,
+      publicConversations: options.publicConversations ?? new MemoryPublicConversationStore(),
+      customerGrants: new MemoryCustomerGrantStore({ "test-partner": [ALEX] }),
+      conversations: new JsonConversationStore({
+        list: async () => structuredClone(rows),
+        save: async (next) => {
+          rows = structuredClone(next);
+        },
+      }),
+      approvalService: new ApprovalService(new FileApprovalStore(join(dir, "approvals.json"))),
+      traceService: new TraceService(
+        new JsonTraceRepository(new FileTraceStore(join(dir, "traces.json"))),
+      ),
+      policyAuditService: new PolicyAuditService(
+        new JsonlPolicyAuditStore(join(dir, "policy-audit.jsonl")),
+      ),
+      strictAuditOutcomes: new Set(),
+      ...(options.lockHeld ? { serverLockHeld: options.lockHeld } : {}),
+    });
+    const call = (url: string) =>
+      app.inject({
+        method: "GET",
+        url: `/public/v1${url}`,
+        headers: { authorization: `Bearer ${secret}` },
+      });
+    try {
+      await run({ call, logs });
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+/** The reply's trace id is a fresh random id (a version 4 UUID) and is in the log with its status. */
+function assertLoggedTraceId(response: { json(): unknown; body: string }, logs: string[]) {
+  const traceId = (response.json() as { details: { trace_id: string } }).details.trace_id;
+  assert.match(
+    traceId,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    response.body,
+  );
+  const line = logs.find((entry) => entry.includes(traceId));
+  assert.ok(line, `trace id ${traceId} is in the log`);
+  assert.match(line, /public API error reply/);
+  return { traceId, line };
+}
+
+test("the 500 (internal error) reply carries a random trace id that is in the log (issue #189)", async () => {
+  const broken = new MemoryPublicConversationStore();
+  broken.get = async () => {
+    throw new Error("store exploded");
+  };
+  await withBareApi({ publicConversations: broken }, async ({ call, logs }) => {
+    const first = await call("/conversations/c-1");
+    const second = await call("/conversations/c-1");
+    for (const response of [first, second]) {
+      assert.equal(response.statusCode, 500, response.body);
+      assert.equal(response.json().code, "internal");
+      assert.doesNotMatch(response.body, /store exploded/);
+    }
+    const { line } = assertLoggedTraceId(first, logs);
+    assert.match(line, /"status":500/);
+    assert.notEqual(
+      first.json().details.trace_id,
+      assertLoggedTraceId(second, logs).traceId,
+      "each reply has its own id",
+    );
+  });
+});
+
+test("the server-lock 503 carries a random trace id that is in the log (issue #189)", async () => {
+  await withBareApi({ lockHeld: () => false }, async ({ call, logs }) => {
+    const first = await call("/conversations/c-1");
+    const second = await call("/conversations/c-1");
+    for (const response of [first, second]) {
+      assert.equal(response.statusCode, 503, response.body);
+      assert.equal(response.json().message, "Try again shortly.");
+      assert.equal(response.headers["retry-after"], "5");
+    }
+    const { line } = assertLoggedTraceId(first, logs);
+    assert.match(line, /"status":503/);
+    assert.notEqual(
+      first.json().details.trace_id,
+      assertLoggedTraceId(second, logs).traceId,
+      "each reply has its own id",
+    );
   });
 });
 
