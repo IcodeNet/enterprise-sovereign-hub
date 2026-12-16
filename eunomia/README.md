@@ -53,7 +53,7 @@ eunomia/
   - `GET /v1/traces/:traceId` is customer-scoped.
   - Customer role tokens can read only their own traces.
   - Reviewer role tokens can read any trace.
-- `apps/web` — a Next.js chat page at `/chat` built with assistant-ui's thread
+- `apps/web` — a Next.js 16 chat page at `/chat` built with assistant-ui's thread
   and composer primitives. Eunomia keeps its existing API contract; no cloud
   model or API key is required.
   - Browser calls now use same-origin adapter routes (`/api/*`) for chat, challenges, approval, trace, goal, models, profiles, installation, feedback, confirming a write request, the developer tools and the realtime event stream (`/api/realtime/stream`, passed through without buffering), and forward server-side to Eunomia API `/v1/*` endpoints. The developer tools (`/v1/dev/*`) go the same way, through `/api/dev/*`. No browser call goes straight to the API any more (step 1 of `docs/decisions/0003-web-sign-in-through-the-provider.md`; sign-in itself is the later steps).
@@ -159,6 +159,12 @@ goals are lost on restart). To keep them in PostgreSQL, and for the partner API
 (`/public/v1`), which needs one, set `EUNOMIA_DATABASE_URL` to its address before
 starting. `pnpm db:up` starts one in Docker (`postgres/docker-compose.yml`, on port
 5433); any PostgreSQL you can reach works.
+
+**Partner developers:** [`docs/partner-quick-start.md`](docs/partner-quick-start.md)
+takes you from nothing to a first answered message on the partner API: start the
+API with a database, make a platform key (the partner server's secret) and a
+customer grant, call it with curl and with `@eunomia/client`, read the reply and
+its trace id, and handle the common errors.
 
 `pnpm dev` starts the local Langfuse first and waits until it answers (see
 [Local Langfuse telemetry](#local-langfuse-telemetry-optional)). If Docker is missing or

@@ -1387,7 +1387,14 @@ test("an experiment records a played question and runs it again, compared", asyn
  */
 test("a note on a turn that went wrong is grouped by a person into a failure kind", async ({
   page,
-}) => {
+}, testInfo) => {
+  // Saved notes and failure kinds stay for the whole Playwright run, so each
+  // repeat (--repeat-each) and retry writes its own note and makes its own
+  // kind, and the counts below are about this attempt's note alone (issue
+  // #180: repeated runs share saved data).
+  const attempt = `repeat ${testInfo.repeatEachIndex} try ${testInfo.retry}`;
+  const noteText = `e2e: limit asked, no date shown (${attempt})`;
+  const kindName = `E2E date missing ${attempt}`;
   await page.goto("/chat");
   await setBearerToken(page, "demo-customer-005");
   await page.getByTestId("scenario-player-button").click();
@@ -1399,24 +1406,22 @@ test("a note on a turn that went wrong is grouped by a person into a failure kin
   const label = item.getByTestId("scenario-label");
   await label.locator(":scope > summary").click();
   await label.getByTestId("scenario-label-verdict").selectOption("partially_answered");
-  await label.getByLabel("What went wrong first").fill("e2e: limit asked, no date shown");
+  await label.getByLabel("What went wrong first").fill(noteText);
   await label.getByTestId("scenario-label-save").click();
   await expect(label.getByText("Saved.")).toBeVisible();
 
   const analysis = player.getByTestId("error-analysis");
   await analysis.locator(":scope > summary").click();
-  const mine = analysis
-    .getByTestId("error-analysis-note")
-    .filter({ hasText: "e2e: limit asked, no date shown" });
+  const mine = analysis.getByTestId("error-analysis-note").filter({ hasText: noteText });
   await expect(mine).toBeVisible();
-  await analysis.getByTestId("error-analysis-kind-name").fill("E2E date missing");
+  await analysis.getByTestId("error-analysis-kind-name").fill(kindName);
   await analysis.getByTestId("error-analysis-kind-make").click();
-  await mine.getByLabel("Failure kind").selectOption("e2e-date-missing");
+  await mine.getByLabel("Failure kind").selectOption({ label: kindName });
   await mine.getByTestId("error-analysis-put").click();
   await expect(
-    analysis.getByTestId("error-analysis-kind").filter({ hasText: "E2E date missing (1)" }),
+    analysis.getByTestId("error-analysis-kind").filter({ hasText: `${kindName} (1)` }),
   ).toBeVisible();
-  await expect(analysis.getByTestId("error-analysis-line")).toContainText("E2E date missing 1");
+  await expect(analysis.getByTestId("error-analysis-line")).toContainText(`${kindName} 1`);
 });
 
 /** How long the long set below may take to play every question: 60 s. */
@@ -1578,6 +1583,14 @@ test("the customer record shows the goal's versions and the conversation just he
 }) => {
   const apiBase = `http://localhost:${process.env.EUNOMIA_E2E_API_PORT ?? "8787"}`;
   const headers = { authorization: "Bearer demo-customer-002" };
+  // Earlier goal versions stay for the whole Playwright run, even after the
+  // goal is removed, so a repeat (--repeat-each) finds the last repeat's
+  // versions too. Count the two versions this test adds on top of those
+  // (issue #180: repeated runs share saved data).
+  const before = await page.request.get(`${apiBase}/v1/dev/customer-record`, { headers });
+  expect(before.ok()).toBe(true);
+  const versionsBefore = ((await before.json()) as { goal: { versions: unknown[] } }).goal.versions
+    .length;
   const goal = {
     purpose: "emergency_fund",
     targetMinorUnits: 500_000,
@@ -1604,7 +1617,7 @@ test("the customer record shows the goal's versions and the conversation just he
   await record.locator("summary").first().click();
   await expect(record.locator("summary").first()).toContainText("customer-002");
   const versions = record.getByTestId("record-goal-versions").locator("li");
-  await expect(versions).toHaveCount(2);
+  await expect(versions).toHaveCount(versionsBefore + 2);
   await expect(versions.first()).toContainText("in force since");
   await expect(versions.first()).toContainText(`A rainy-day fund: £8,000 by December ${GOAL_YEAR}`);
   await expect(versions.nth(1)).toContainText("changed: A rainy-day fund: £5,000");
