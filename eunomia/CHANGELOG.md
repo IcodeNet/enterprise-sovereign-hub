@@ -131,7 +131,7 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   prints a warning that version 17 will need React 19, which will be its own
   change. The workspace no longer forces a newer `postcss` (a CSS tool Next.js
   uses), because Next.js 16 ships a version without the known advisories
-  ([#PR](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/PR)).
+  ([#183](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/183)).
 - The API refuses to start if a signed-in route has no sign-in or role check, or a
   role rule names an action it does not know; role rules live in one place
   ([#21](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/21),
