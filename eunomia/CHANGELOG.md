@@ -121,6 +121,17 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Changed
 
+- The web app now runs on Next.js 16 (was 15), the framework that serves the chat
+  page and its `/api/*` routes. Nothing changes for people using it. For people who
+  run or build it: Next.js 16 needs Node.js 20.9 or later (the images and CI use
+  Node.js 22); `next dev` and `next build` now use Turbopack (Next.js's own
+  bundler) by default; `next dev` now writes to a `dev` folder inside the output
+  folder (`apps/web/.next/dev`), so a development server and a build can run side
+  by side. The web app stays on React 18 for now: Next.js 16 still accepts it but
+  prints a warning that version 17 will need React 19, which will be its own
+  change. The workspace no longer forces a newer `postcss` (a CSS tool Next.js
+  uses), because Next.js 16 ships a version without the known advisories
+  ([#PR](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/PR)).
 - The API refuses to start if a signed-in route has no sign-in or role check, or a
   role rule names an action it does not know; role rules live in one place
   ([#21](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/21),
