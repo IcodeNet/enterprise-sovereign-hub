@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Fastify from "fastify";
 import pg from "pg";
-import { CustomerRateLimiter } from "../shared/rate-limit.js";
+import {
+  CustomerRateLimiter,
+  LIMIT_STORE_UNAVAILABLE_RETRY_AFTER_SECONDS,
+} from "../shared/rate-limit.js";
 import { platformAuthenticator } from "./authenticate.js";
 import {
   hashSecret,
@@ -105,6 +108,45 @@ test("a key store that cannot answer refuses the request", async () => {
   assert.equal(response.statusCode, 503);
   assert.equal(response.json().code, "unavailable");
   assert.doesNotMatch(response.body, /db-internal/);
+  // The same Retry-After as the other "try again shortly" 503s (issue #185).
+  assert.equal(
+    response.headers["retry-after"],
+    String(LIMIT_STORE_UNAVAILABLE_RETRY_AFTER_SECONDS),
+  );
+  assert.match(response.json().details.trace_id, /^[0-9a-f-]{36}$/);
+});
+
+test("a 401 or 403 carries a fresh random trace id that is in the log, never the secret", async () => {
+  const store = new MemoryPlatformKeyStore();
+  const { key, secret } = newPlatformKey({
+    partnerId: "test-partner",
+    name: "a",
+    scope: "runtime",
+    now: NOW,
+  });
+  await store.insert(key);
+  const { call, logs } = await appWith(store);
+  const refusals = [
+    await call("/runtime"),
+    await call("/runtime", "not-a-real-key"),
+    await call("/config", secret),
+  ];
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const ids = refusals.map((response) => {
+    const traceId = response.json().details.trace_id;
+    assert.match(traceId, uuid, String(response.statusCode));
+    const line = logs.find((entry) => entry.includes(traceId));
+    assert.ok(line, `trace id ${traceId} is in the log`);
+    assert.match(line, /public API error reply/);
+    return traceId;
+  });
+  assert.deepEqual(
+    refusals.map((response) => response.statusCode),
+    [401, 401, 403],
+  );
+  assert.equal(new Set(ids).size, ids.length, "each refusal has its own id");
+  assert.doesNotMatch(logs.join("\n"), new RegExp(secret));
+  assert.doesNotMatch(logs.join("\n"), /not-a-real-key/);
 });
 
 test("a key over its limit gets 429; another key is not affected", async () => {

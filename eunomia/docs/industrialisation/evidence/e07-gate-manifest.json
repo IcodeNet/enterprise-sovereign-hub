@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 243,
-    "combinedSha256": "e5ec99aa3a11d64e10243dcb67efd08ca1f4082b5cf169977f4d75ffd13b7f65",
+    "combinedSha256": "cd4a13b6ccf5c4a88cbda5a0d060c32ec8d9dd37368cd0d656be2299c3abc4a5",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -352,12 +352,12 @@
       {
         "path": "apps/api/src/platform/authenticate.ts",
         "kind": "code",
-        "sha256": "be4c02ebe9dc55574a556bdbeb418f06fec71e448f247995e53837ea67f0cf82"
+        "sha256": "13d2c8c5da571acaf7a0cfb2a4a13d26162b1ce6f53d6c43034a31c1c8d319b9"
       },
       {
         "path": "apps/api/src/platform/errors.ts",
         "kind": "code",
-        "sha256": "6b6804c1d157288a595e1819fb8d2b6c027e48cd3bf2a19ab3b91f3dc9972241"
+        "sha256": "16756bc8719a7fbbc4e749e9199ac067aff8974384e0f48b2ac4715ac938d9fb"
       },
       {
         "path": "apps/api/src/platform/keys.ts",
@@ -582,7 +582,7 @@
       {
         "path": "apps/api/src/routes/public-api-schemas.ts",
         "kind": "code",
-        "sha256": "b067601d9cbf5ba7ee3d60b8e5a1372cced6e433c60d607373038f6988403a33"
+        "sha256": "44cc5c56ff96fec25cb666a1cc956e0bf1ed7a8cc8fc96012d7b9784f3448ad0"
       },
       {
         "path": "apps/api/src/routes/public-api.ts",
