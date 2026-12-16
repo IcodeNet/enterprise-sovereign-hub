@@ -32,6 +32,8 @@ const TODAY: Record<RoleLimitedAction, [boolean, boolean, string]> = {
   "challenge.setStatus": [false, true, "reviewer role required"],
   // Added with the read-only Policy Studio (doc 14, section 5, item 5): reading today's rules.
   "policy.view": [false, true, "reviewer role required"],
+  // Added with the read-only Settings panel (doc 23, section 3, item 3): reading the settings in force.
+  "settings.view": [false, true, "reviewer role required"],
   "write.confirm": [true, false, "only the customer can confirm their own request"],
 };
 

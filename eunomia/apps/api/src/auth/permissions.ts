@@ -37,6 +37,15 @@ export const ACTION_ROLES = {
     role: "reviewer",
     refusal: "reviewer role required",
   },
+  /**
+   * Read the settings in force in the Settings panel (E09, issue #10; doc 23,
+   * section 3, item 3): a developer view, read only, values never secrets.
+   * Reviewers only, because it shows how the deployment is set up.
+   */
+  "settings.view": {
+    role: "reviewer",
+    refusal: "reviewer role required",
+  },
   /** Confirm a change to the customer's own account, such as giving notice. */
   "write.confirm": {
     role: "customer",

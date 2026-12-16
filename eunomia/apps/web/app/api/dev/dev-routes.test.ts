@@ -4,6 +4,7 @@ import { GET as questionsGet } from "./questions/route";
 import { GET as customerRecordGet } from "./customer-record/route";
 import { GET as installationGet } from "./installation/route";
 import { GET as policyGet } from "./policy/route";
+import { GET as settingsGet } from "./settings/route";
 import { GET as readinessGet } from "./readiness/route";
 import { GET as scoredSetsGet } from "./scored-sets/route";
 import { GET as errorAnalysisGet } from "./error-analysis/route";
@@ -68,6 +69,7 @@ test("each developer route goes to its one fixed upstream path, with the method 
     ],
     ["installation", () => installationGet(call("installation")), "GET", "/v1/dev/installation"],
     ["policy", () => policyGet(call("policy")), "GET", "/v1/dev/policy"],
+    ["settings", () => settingsGet(call("settings")), "GET", "/v1/dev/settings"],
     ["readiness", () => readinessGet(call("readiness")), "GET", "/v1/dev/readiness"],
     ["scored-sets", () => scoredSetsGet(call("scored-sets")), "GET", "/v1/dev/scored-sets"],
     [
@@ -147,7 +149,7 @@ test("each developer route goes to its one fixed upstream path, with the method 
       "/v1/dev/experiments/exp-1/runs/run-2/progress",
     ],
   ];
-  assert.equal(cases.length, 20, "every developer route and method is covered");
+  assert.equal(cases.length, 21, "every developer route and method is covered");
   for (const [name, run, method, path] of cases) {
     const seen = stubFetch();
     const response = await run();
@@ -195,6 +197,7 @@ test("a route without a method the screen uses does not exist", async () => {
   const modules = await Promise.all([
     import("./questions/route"),
     import("./policy/route"),
+    import("./settings/route"),
     import("./experiments/[id]/route"),
     import("./experiments/[id]/runs/[runId]/sets/route"),
     import("./experiments/[id]/runs/[runId]/progress/route"),

@@ -46,10 +46,15 @@ export function spendGuardFromEnv(
   return new LedgerSpendGuard({
     invites,
     ledger: sharedLedger ?? new FileJsonRecordStore<LedgerRecord>(ledgerPath),
-    monthlyCeilingGbp: Number(env.EUNOMIA_MONTHLY_CEILING_GBP) || DEFAULT_MONTHLY_CEILING_GBP,
+    monthlyCeilingGbp: monthlyCeilingFromEnv(env),
     prices: pricesFromEnv(env.EUNOMIA_MODEL_PRICES_JSON),
     notifier,
   });
+}
+
+/** The monthly paid-model ceiling in pounds: EUNOMIA_MONTHLY_CEILING_GBP, or the default (3). */
+export function monthlyCeilingFromEnv(env: NodeJS.ProcessEnv): number {
+  return Number(env.EUNOMIA_MONTHLY_CEILING_GBP) || DEFAULT_MONTHLY_CEILING_GBP;
 }
 
 /** Configured prices replace the defaults per model; a malformed setting stops start-up. */

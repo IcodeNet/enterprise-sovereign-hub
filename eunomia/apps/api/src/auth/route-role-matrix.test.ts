@@ -95,6 +95,9 @@ const ROLE_MATRIX: Readonly<Record<string, Category>> = {
   // ANY_SIGNED_IN_ROUTES; it is registered only while developer tools are on
   // (tested below).
   "GET /v1/dev/policy": "reviewer only",
+  // The Settings panel (E09, doc 23, section 3, item 3): the settings in force, read
+  // only. Like the Policy Studio, a developer view behind a role check (`settings.view`).
+  "GET /v1/dev/settings": "reviewer only",
 
   // Customers only: the card asks the customer to confirm their own request,
   // so a reviewer may not confirm it for them (routes/writes.ts).
@@ -292,7 +295,7 @@ test("with developer tools off, the traces and realtime-stream routes answer 404
   });
 });
 
-test("with developer tools off, the Policy Studio route answers 404 to a customer and a reviewer alike", async () => {
+test("with developer tools off, the Policy Studio and Settings routes answer 404 to a customer and a reviewer alike", async () => {
   /**
    * It is a reviewer-only route, so it is not among the "developer tool" rows
    * above; it is registered only while developer tools are on
@@ -300,9 +303,11 @@ test("with developer tools off, the Policy Studio route answers 404 to a custome
    */
   await withRouteTableApp(
     async (app, routes) => {
-      assert.equal(routes.includes("GET /v1/dev/policy"), false, "served with developer tools off");
-      for (const token of [CUSTOMER_TOKEN, REVIEWER_TOKEN]) {
-        assert.equal(await statusOf(app, "GET /v1/dev/policy", token), 404, token);
+      for (const route of ["GET /v1/dev/policy", "GET /v1/dev/settings"]) {
+        assert.equal(routes.includes(route), false, `${route} served with developer tools off`);
+        for (const token of [CUSTOMER_TOKEN, REVIEWER_TOKEN]) {
+          assert.equal(await statusOf(app, route, token), 404, `${route} ${token}`);
+        }
       }
     },
     { devTools: false },

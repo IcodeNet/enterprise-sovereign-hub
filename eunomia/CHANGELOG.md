@@ -96,6 +96,12 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   recorded on every turn (one question and its answer)
   ([#96](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/96),
   [#99](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/99)).
+- A read-only Settings panel for reviewers, beside the Policy Studio in the
+  developer view: whether a database is configured (yes or no), the strict audit
+  outcomes, both rate limits, the spend guard, where shared state is kept, open
+  model quota breakers and when they close, how many web origins are allowed, and
+  the build version. Values only, never a secret
+  ([#PR_NUM](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/PR_NUM)).
 - Traces and evaluation results record which version of the answer checks ran
   ([#68](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/68)).
 - For operators: a graceful stop on `SIGTERM` (the signal a platform sends before

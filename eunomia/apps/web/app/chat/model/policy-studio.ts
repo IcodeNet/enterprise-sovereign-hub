@@ -126,6 +126,7 @@ const ACTION_MEANING: Record<string, string> = {
   "approval.decide": "approve or reject a request that needs a reviewer's sign-off",
   "challenge.setStatus": "move a customer's dispute of a reply to a new status",
   "policy.view": "read today's rules in this Policy Studio",
+  "settings.view": "read the settings in force in the Settings panel (read only, never a secret)",
   "write.confirm": "confirm a change to the customer's own account on its card",
 };
 

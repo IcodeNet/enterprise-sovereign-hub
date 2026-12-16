@@ -2283,6 +2283,22 @@
   overflow-wrap: anywhere;
 }
 
+/* The Settings panel's list: each setting's label, then its value and a one-line explanation. */
+.settingsList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.settingsList dt {
+  font-weight: 600;
+}
+
+.settingsList dd {
+  margin: 0;
+}
+
 .recordList li[data-current="true"] {
   font-weight: 600;
 }
