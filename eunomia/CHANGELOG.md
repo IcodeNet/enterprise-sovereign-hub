@@ -87,7 +87,8 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   the same database and checks the data still reads, retried messages get their stored
   reply, new messages are served and no table or column was dropped.
   [`docs/upgrading.md`](docs/upgrading.md) gathers the upgrade notes in the order to
-  follow them (doc 22, item 10).
+  follow them (doc 22, item 10)
+  ([#212](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/212)).
 - Organisation sign-in (OIDC) for the API, and for the web app through its own
   server: sign in and out, automatic token renewal and a "sign in again" prompt
   ([#30](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/30),
