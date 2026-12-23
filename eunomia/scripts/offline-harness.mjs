@@ -205,12 +205,37 @@ export function createCleanups() {
   const entries = [];
   let cleanedUp = false;
   let cleanupPromise = null;
+  // True once sync() or run() has begun: from then on nothing new may start.
+  let stopping = false;
+  // The polite stop's list of failures, kept so a late entry's failure joins it.
+  const runFailures = [];
   return {
+    /**
+     * Registers something to stop. If the stop has already begun (a Ctrl+C or
+     * SIGTERM arrived while the script was still starting things), the new
+     * entry is stopped at once, since the pass over the list may be over, and
+     * add() throws, so the caller does not go on to start what it registered
+     * (a database server, say) after everything else was stopped.
+     */
     add(entry) {
-      entries.push(entry);
+      if (!stopping) {
+        entries.push(entry);
+        return;
+      }
+      try {
+        entry.sync();
+      } catch (error) {
+        cleanupFailed(entry, error, runFailures);
+      }
+      throw new Error(`stopping: ${entry.name} was stopped as soon as it was registered`);
+    },
+    /** Whether the stop has begun; a script checks this before starting its next step. */
+    get stopping() {
+      return stopping;
     },
     /** Stops everything at once; safe to call more than once (later calls return []). */
     sync() {
+      stopping = true;
       if (cleanedUp) return [];
       cleanedUp = true;
       const failures = [];
@@ -225,17 +250,17 @@ export function createCleanups() {
     },
     /** Stops everything once, politely; a second call waits for the first and gets the same list. */
     run() {
+      stopping = true;
       cleanupPromise ??= (async () => {
-        const failures = [];
         for (const entry of [...entries].reverse()) {
           try {
             await (entry.async ?? entry.sync)();
           } catch (error) {
-            cleanupFailed(entry, error, failures);
+            cleanupFailed(entry, error, runFailures);
           }
         }
         cleanedUp = true;
-        return failures;
+        return runFailures;
       })();
       return cleanupPromise;
     },
@@ -424,15 +449,20 @@ async function waitForReady(baseUrl, child) {
   throw new Error(`the API was not ready after ${API_READY_TIMEOUT_MS / 1000} s`);
 }
 
-/** Starts the API from source the way its image does, offline, signed in with a fresh private token. */
-export async function startApi(databaseUrl, nodeOptions, cleanups) {
+/**
+ * Starts the API from source the way its image does, offline, signed in with a
+ * fresh private token. `apiDir` is the API folder to start (default this
+ * workspace's); the upgrade check (scripts/upgrade-check.mjs) passes an older
+ * release's, which starts the same way.
+ */
+export async function startApi(databaseUrl, nodeOptions, cleanups, { apiDir = API_DIR } = {}) {
   const port = await freePort();
   const token = `load-${randomBytes(18).toString("hex")}`;
   const child = spawn(
     process.execPath,
     ["--import", "../../scripts/legacy-env-guard-preload.mjs", "--import", "tsx", "src/server.ts"],
     {
-      cwd: API_DIR,
+      cwd: apiDir,
       env: apiEnvironment({ databaseUrl, port, token, nodeOptions }),
       stdio: ["ignore", "ignore", "pipe"],
     },
