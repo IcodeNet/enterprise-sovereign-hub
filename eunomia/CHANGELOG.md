@@ -225,7 +225,8 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 - The chat no longer logs "Encountered two children with the same key" when the
   assistant answers "What can you do?": that answer has one "Can" row (and one
   "Won't" row) per item, so each row's key now includes its position. A test now
-  keeps it so, for tables with repeated labels too (issue
+  keeps it so, for tables with repeated labels too, and it draws the answer card
+  itself with repeated "Can", "Won't", holdings and account labels (issue
   [#205](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/205)).
 - In the developer view, the "Partners and keys" and Settings panels no longer
   keep one reviewer's data on screen after the Bearer token in the page is changed
@@ -240,9 +241,13 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   throwaway database that does not stop keeps its folder and process id file
   instead of having it deleted, in the load and fault scripts too
   ([#204](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/204)).
-- The clean-install check now sends one more SIGKILL to a command's process group
-  once the command has exited, so a program it started that ignores SIGTERM cannot
-  outlive it. After a Ctrl+C it no longer also prints "Clean-install check failed:
+- The clean-install check (and the upgrade check, which runs commands the same
+  way) now sends SIGKILL, the signal a program cannot ignore, to a command's
+  process group (the command and everything it started) as soon as the command
+  exits, whether it finished or was stopped, so a program it started cannot
+  outlive it, even one that ignores SIGTERM (the polite "please stop" signal). At
+  the end-of-run teardown that extra SIGKILL now goes only to the commands the
+  teardown itself stopped. After a Ctrl+C it no longer also prints "Clean-install check failed:
   pnpm build failed (SIGTERM)" for the command it stopped on purpose. When a
   throwaway database cannot be stopped and the script runs as root, the stop
   command it suggests now starts with `runuser -u postgres --`, as PostgreSQL will

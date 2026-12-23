@@ -36,29 +36,38 @@ test("the document names the pinned conventions version and the contract version
 
 /**
  * Every module path a file names: `import … from "x"`, `export … from "x"`,
- * a bare `import "x"`, and a dynamic `import("x")`.
+ * a bare `import "x"`, a dynamic `import("x")` (also with backticks), and
+ * `require("x")` (also as `import x = require("x")`). A path built at run
+ * time is judged by the part written before its first variable (issue #205).
  */
 function importedPaths(text: string): string[] {
   const pattern =
-    /\bfrom\s+["']([^"']+)["']|\bimport\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']/g;
-  return [...text.matchAll(pattern)].map((found) => found[1] ?? found[2] ?? found[3]);
+    /\bfrom\s+(["'])(.+?)\1|\bimport\s+(["'])(.+?)\3|\b(?:import|require)\s*\(\s*(["'`])(.+?)\5/g;
+  return [...text.matchAll(pattern)].map((found) => found[2] ?? found[4] ?? found[6]);
 }
 
-test("importedPaths finds static, bare and dynamic imports", () => {
+test("importedPaths finds static, bare, dynamic and require imports", () => {
   // Built from parts, so this file's own text does not name the paths it checks for.
   const scope = ["@", "eunomia"].join("");
   const up = "../../../";
+  const tick = "`";
   const text = [
     `import { a } from "${scope}/api";`,
     'export * from "./turn.js";',
     `import "${up}apps/api/src/x";`,
     `const later = await import("${scope}/web");`,
+    `const ticked = await import(${tick}${scope}/client${tick});`,
+    `const required = require('${up}apps/web/y');`,
+    `import legacy = require("${scope}/policy");`,
   ].join("\n");
   assert.deepEqual(importedPaths(text), [
     `${scope}/api`,
     "./turn.js",
     `${up}apps/api/src/x`,
     `${scope}/web`,
+    `${scope}/client`,
+    `${up}apps/web/y`,
+    `${scope}/policy`,
   ]);
 });
 

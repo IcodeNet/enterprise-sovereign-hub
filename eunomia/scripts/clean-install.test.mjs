@@ -9,6 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { asDatabaseUser, createCleanups, stuckDatabaseHint } from "./offline-harness.mjs";
@@ -20,10 +21,12 @@ import {
   childEnvironment,
   failureLine,
   finalReport,
+  killGroupOnExit,
   parseArgs,
   parseCreatedKey,
   readyProblems,
   renderSummary,
+  runCommand,
   seconds,
   signalGroup,
   stopCommandTree,
@@ -309,7 +312,7 @@ test(
   },
 );
 
-test("after the command exits, its group gets one more SIGKILL; a group already gone is fine", async () => {
+test("a group stopCommandTree signalled gets one more SIGKILL; a group already gone is fine", async () => {
   const sent = [];
   const kill = (pid, signal) => {
     sent.push([pid, signal]);
@@ -322,7 +325,7 @@ test("after the command exits, its group gets one more SIGKILL; a group already 
     [-4321, "SIGTERM"],
     [-4321, "SIGKILL"],
   ]);
-  // Already exited on its own: only the SIGKILL, for anything it left behind.
+  // Already exited on its own: nothing at teardown (killGroupOnExit sent its SIGKILL then).
   sent.length = 0;
   await stopCommandTree(
     { pid: 4321, exitCode: 0, signalCode: null },
@@ -330,8 +333,39 @@ test("after the command exits, its group gets one more SIGKILL; a group already 
     5_000,
     kill,
   );
+  assert.deepEqual(sent, []);
+});
+
+test("a command's group gets SIGKILL as soon as the command exits; a group already gone is fine", () => {
+  const sent = [];
+  const child = new EventEmitter();
+  child.pid = 4321;
+  killGroupOnExit(child, (pid, signal) => {
+    sent.push([pid, signal]);
+    throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+  });
+  assert.deepEqual(sent, [], "nothing is sent while the command runs");
+  child.emit("exit", 0, null);
   assert.deepEqual(sent, [[-4321, "SIGKILL"]]);
 });
+
+test(
+  "a program a finished command left running is killed when the command exits",
+  { skip: process.platform === "win32" ? "process groups are POSIX only" : false },
+  async () => {
+    // The shell starts a background program that ignores SIGTERM, prints its id and exits at once.
+    const { stdout } = await runCommand(
+      "sh",
+      ["-c", "(trap '' TERM; exec sleep 30) >/dev/null 2>&1 & echo $!"],
+      { cwd: process.cwd(), env: process.env, capture: true, cleanups: { add: () => {} } },
+    );
+    const leftover = Number(stdout.trim());
+    for (let tries = 0; tries < 20 && isAlive(leftover); tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(!isAlive(leftover), "the background program outlived the command");
+  },
+);
 
 test(
   "a program in the group that ignores SIGTERM does not outlive the command",
