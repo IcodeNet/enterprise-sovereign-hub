@@ -2,8 +2,9 @@
 # fingerprint of one exact published image, so a rebuild gets the same base
 # even after the `22-alpine` tag moves to a newer one. The tag stays in front
 # for readers; Docker uses the digest. This digest is the multi-platform index
-# (one entry per processor type) for Node.js 22.24.0, as listed on
-# 14 December 2026 in github.com/docker-library/repo-info, file
+# (one entry per processor type) of a `22-alpine` rebuild that Dependabot
+# proposed in PR #193 (December 2026), replacing the Node.js 22.24.0 index
+# listed on 14 December 2026 in github.com/docker-library/repo-info, file
 # repos/node/remote/22-alpine.md. To update: take the new digest from that
 # file (or `docker buildx imagetools inspect node:22-alpine`) and change it in
 # both Dockerfiles together (apps/web/Dockerfile uses the same base).
