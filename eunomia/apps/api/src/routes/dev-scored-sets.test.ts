@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
-import { CLIENTS_DIR } from "../dev/labels.js";
+import { CLIENTS_DIR } from "../shared/installation-paths.js";
 import { playAndWait } from "../shared/test-play.js";
 import { createRecordsServer, readRecordsFolder } from "../dev/records-server.js";
 

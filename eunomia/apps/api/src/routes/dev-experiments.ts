@@ -19,13 +19,8 @@ import {
   type ScoredSetResult,
 } from "../dev/experiments.js";
 import { compareScored, guardLine, verdictLine } from "../dev/scorecard.js";
-import {
-  CLIENTS_DIR,
-  findTurnSeen,
-  installationId,
-  LabelFileStore,
-  type TurnSeen,
-} from "../dev/labels.js";
+import { findTurnSeen, LabelFileStore, type TurnSeen } from "../dev/labels.js";
+import { CLIENTS_DIR, installationId } from "../shared/installation-paths.js";
 import { compareExpected, runExpected } from "../dev/expected-labels.js";
 import { GUARD_SCORERS, SPLITS, type Split } from "../scoring/registry.js";
 import {

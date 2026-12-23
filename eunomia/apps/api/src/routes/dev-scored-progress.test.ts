@@ -12,7 +12,7 @@ import test from "node:test";
 import Fastify from "fastify";
 import { JsonConversationStore, type Conversation } from "../conversation/store.js";
 import { ExperimentFileStore, PLAY_STALE_AFTER_MS } from "../dev/experiments.js";
-import { CLIENTS_DIR } from "../dev/labels.js";
+import { CLIENTS_DIR } from "../shared/installation-paths.js";
 import { playAndWait } from "../shared/test-play.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 import { registerDevExperimentRoutes, type PlayTurn } from "./dev-experiments.js";

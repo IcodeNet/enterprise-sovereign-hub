@@ -17,7 +17,7 @@ import {
   type PlatformTheme,
   type Tokens,
 } from "@eunomia/design-tokens/theme-check";
-import { CLIENTS_DIR, installationId, shownPath } from "../dev/labels.js";
+import { CLIENTS_DIR, installationId, shownPath } from "../shared/installation-paths.js";
 
 const tokens = JSON.parse(
   readFileSync(

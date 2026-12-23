@@ -43,11 +43,15 @@
  * Today's ties are recorded in scripts/scenario-player-baseline.json; --check
  * fails when a NEW one appears and when a recorded one has gone (delete its
  * entry in the same pull request), so the list only shrinks.
+ * The other direction is checked the same way (issue #209): every import
+ * from the rest of Eunomia into a player file is recorded in
+ * scripts/eunomia-into-player-baseline.json, and --check fails on a new one
+ * and on a recorded one that has gone.
  * The Scenario Player files still count as core for the check above.
  *   node scripts/check-boundaries.mjs --write-player-baseline
- *                                                write today's Scenario Player
- *                                                list (use once, then only
- *                                                delete entries)
+ *                                                write today's two Scenario
+ *                                                Player lists (use once, then
+ *                                                only delete entries)
  *
  * Imports are read with a regular expression, not a compiler, so a type-only
  * import counts the same as a value import. That is deliberate: a type from a
@@ -91,6 +95,7 @@ if (rootValue !== undefined) {
 }
 const ALLOWLIST = join(ROOT, "scripts", "boundary-allowlist.json");
 const PLAYER_BASELINE = join(ROOT, "scripts", "scenario-player-baseline.json");
+const INTO_PLAYER_BASELINE = join(ROOT, "scripts", "eunomia-into-player-baseline.json");
 
 // Folders whose shipped code is scanned.
 const SCAN = ["apps/api/src", "apps/web/app", "packages"];
@@ -122,23 +127,24 @@ const COUNCILS = [
 
 // The Scenario Player: the files planned to move out of Eunomia into their own
 // product (icode-hq plans/eunomia-components.md, "Suggested order", step 0).
-// The web screens and their model and hooks, and the API's developer tools
-// (labels, experiments, failure kinds, scorecards, question library, the
-// Langfuse mirror) and scoring (scored sets, rows from turns). Domain files in
-// these folders (dev/savings-platform.ts, dev/council-platform.ts) keep their
-// domain layer and are not part of the player.
+// The web screens, with their model and hooks, all in one folder, so a new
+// player file there is counted without editing this list; the API's developer
+// tools (labels, experiments, failure kinds, scorecards, question library, the
+// Langfuse mirror), the developer routes that serve them, the script that
+// mirrors an experiment to Langfuse, and scoring (scored sets, rows from
+// turns). Domain files in these folders (dev/savings-platform.ts,
+// dev/council-platform.ts) keep their domain layer and are not part of the
+// player.
 const SCENARIO_PLAYER = [
-  "apps/web/app/chat/components/ScenarioPlayer.tsx",
-  "apps/web/app/chat/components/ScoredSets.tsx",
-  "apps/web/app/chat/components/ErrorAnalysis.tsx",
-  "apps/web/app/chat/components/RowFromTurn.tsx",
-  "apps/web/app/chat/components/ScenarioLabel.tsx",
-  "apps/web/app/chat/model/scenario-player.ts",
-  "apps/web/app/chat/model/play-progress.ts",
-  "apps/web/app/chat/hooks/useExperiments.ts",
-  "apps/web/app/chat/hooks/useQuestionLibrary.ts",
+  "apps/web/app/chat/scenario-player/",
   "apps/api/src/dev/",
   "apps/api/src/scoring/",
+  "apps/api/src/routes/dev-labels.ts",
+  "apps/api/src/routes/dev-experiments.ts",
+  "apps/api/src/routes/dev-questions.ts",
+  "apps/api/src/routes/dev-rows.ts",
+  "apps/api/src/routes/dev-error-analysis.ts",
+  "apps/api/src/scripts/mirror-experiment.ts",
   // The player's side of the seam: the turn and telemetry contracts
   // (docs/scenario-player-contract.md). It must import nothing from Eunomia.
   "packages/scenario-contract/",
@@ -218,6 +224,7 @@ const IMPORT_RE =
 const files = SCAN.flatMap((d) => (existsSync(join(ROOT, d)) ? walk(join(ROOT, d)) : []));
 const edges = [];
 const playerEdges = [];
+const intoPlayerEdges = [];
 let playerFiles = 0;
 const vocab = new Map();
 const layerFiles = { core: 0, savings: 0, councils: 0 };
@@ -243,6 +250,7 @@ for (const file of files) {
     const toLayer = layerOf(toRel);
     const line = text.slice(0, m.index + m[0].indexOf(spec)).split("\n").length;
     if (fromPlayer && !isPlayer(toRel)) playerEdges.push({ from: rel, line, to: toRel });
+    if (!fromPlayer && isPlayer(toRel)) intoPlayerEdges.push({ from: rel, line, to: toRel });
     if (toLayer === fromLayer) continue;
     edges.push({
       from: rel,
@@ -262,6 +270,7 @@ const key = (e) => `${e.from} -> ${e.to}`;
 const keys = [...new Set(coreToDomain.map(key))].sort();
 
 const playerKeys = [...new Set(playerEdges.map(key))].sort();
+const intoPlayerKeys = [...new Set(intoPlayerEdges.map(key))].sort();
 
 if (process.argv.includes("--write-player-baseline")) {
   writeFileSync(
@@ -276,7 +285,20 @@ if (process.argv.includes("--write-player-baseline")) {
       2,
     )}\n`,
   );
+  writeFileSync(
+    INTO_PLAYER_BASELINE,
+    `${JSON.stringify(
+      {
+        _note:
+          "Imports from the rest of Eunomia into the Scenario Player's files (the other direction from scripts/scenario-player-baseline.json), recorded on the day the check began (issue #209). Checked by scripts/check-boundaries.mjs --check, which fails on any import not listed here and on any entry whose import has gone. Each pull request that cuts one deletes its entry; never add one.",
+        imports: intoPlayerKeys,
+      },
+      null,
+      2,
+    )}\n`,
+  );
   console.log(`wrote ${playerKeys.length} entries to ${relative(ROOT, PLAYER_BASELINE)}`);
+  console.log(`wrote ${intoPlayerKeys.length} entries to ${relative(ROOT, INTO_PLAYER_BASELINE)}`);
   process.exit(0);
 }
 
@@ -310,6 +332,9 @@ const summary = {
   scenarioPlayerImportLinesIntoEunomia: playerEdges.length,
   scenarioPlayerFilePairsIntoEunomia: playerKeys.length,
   eunomiaModulesImportedByScenarioPlayer: new Set(playerEdges.map((e) => e.to)).size,
+  eunomiaImportLinesIntoScenarioPlayer: intoPlayerEdges.length,
+  eunomiaFilePairsIntoScenarioPlayer: intoPlayerKeys.length,
+  scenarioPlayerModulesImportedByEunomia: new Set(intoPlayerEdges.map((e) => e.to)).size,
 };
 
 if (process.argv.includes("--check")) {
@@ -373,23 +398,62 @@ if (process.argv.includes("--check")) {
       "  What to do: delete these entries from scripts/scenario-player-baseline.json in the same\n" +
         "  pull request that cut the import, so the list only shrinks and the tie cannot come back unseen.",
     );
+  // The other direction: Eunomia's own files importing the player. The same
+  // rules, with its own baseline (issue #209).
+  const intoBaseline = new Set(
+    existsSync(INTO_PLAYER_BASELINE)
+      ? JSON.parse(readFileSync(INTO_PLAYER_BASELINE, "utf8")).imports
+      : [],
+  );
+  const intoAdded = intoPlayerKeys.filter((k) => !intoBaseline.has(k));
+  const intoGone = [...intoBaseline].filter((k) => !intoPlayerKeys.includes(k));
+  for (const k of intoAdded)
+    console.error(`NEW Eunomia import of Scenario Player code (not allowed): ${k}`);
+  if (intoAdded.length)
+    console.error(
+      [
+        "  What to do: Eunomia must not come to depend on the Scenario Player, which is leaving to",
+        "  become its own product. Move what the file needs out of the player into Eunomia's own",
+        "  code (as issue #209 did with shared/installation-paths.ts), or reach the player through",
+        "  its contract (docs/scenario-player-contract.md).",
+        "  Do not add the pair to scripts/eunomia-into-player-baseline.json: that list only shrinks.",
+      ].join("\n"),
+    );
+  for (const k of intoGone)
+    console.error(`Eunomia-into-player baseline entry whose import is gone (delete it): ${k}`);
+  if (intoGone.length)
+    console.error(
+      "  What to do: delete these entries from scripts/eunomia-into-player-baseline.json in the same\n" +
+        "  pull request that cut the import, so the list only shrinks and the tie cannot come back unseen.",
+    );
   if (
     added.length ||
     stale.length ||
     domainToOther.length ||
     playerAdded.length ||
-    playerGone.length
+    playerGone.length ||
+    intoAdded.length ||
+    intoGone.length
   )
     process.exit(1);
   console.log(`boundaries ok: ${keys.length} known core->domain pairs, none new`);
   console.log(`scenario player ok: ${playerKeys.length} known imports into Eunomia, none new`);
+  console.log(
+    `eunomia into scenario player ok: ${intoPlayerKeys.length} known imports of the player, none new`,
+  );
   process.exit(0);
 }
 
 if (process.argv.includes("--json")) {
   console.log(
     JSON.stringify(
-      { summary, edges, scenarioPlayerEdges: playerEdges, vocabulary: Object.fromEntries(vocab) },
+      {
+        summary,
+        edges,
+        scenarioPlayerEdges: playerEdges,
+        eunomiaIntoScenarioPlayerEdges: intoPlayerEdges,
+        vocabulary: Object.fromEntries(vocab),
+      },
       null,
       2,
     ),
@@ -409,6 +473,9 @@ for (const e of edges.filter((x) => x.fromLayer !== "core"))
   console.log(`  [${e.kind}] ${e.from}:${e.line} -> ${e.to}`);
 console.log("\nSCENARIO PLAYER -> REST OF EUNOMIA IMPORTS (file:line -> target)");
 for (const e of playerEdges.sort((a, b) => a.from.localeCompare(b.from) || a.line - b.line))
+  console.log(`  ${e.from}:${e.line} -> ${e.to}`);
+console.log("\nREST OF EUNOMIA -> SCENARIO PLAYER IMPORTS (file:line -> target)");
+for (const e of intoPlayerEdges.sort((a, b) => a.from.localeCompare(b.from) || a.line - b.line))
   console.log(`  ${e.from}:${e.line} -> ${e.to}`);
 console.log("\nSAVINGS VOCABULARY IN CORE FILES (lines, top 15)");
 for (const [f, n] of [...vocab.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15))

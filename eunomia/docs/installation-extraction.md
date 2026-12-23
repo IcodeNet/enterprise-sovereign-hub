@@ -64,7 +64,8 @@ With the setting on, the developer view shows a file in that folder as
 `$EUNOMIA_CLIENTS_DIR/<installation>/…` ("in the folder the setting names")
 and a repository file by its repository path, never as `../…`; unset, every
 path is shown as before (issue #73 item 3, `shownPath` in
-`apps/api/src/dev/labels.ts`).
+`apps/api/src/shared/installation-paths.ts`, moved there from the Scenario
+Player's `dev/labels.ts` by issue #209).
 
 ## The sweep (2026-11-06)
 
