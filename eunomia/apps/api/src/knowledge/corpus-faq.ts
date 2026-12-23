@@ -29,7 +29,7 @@ const QUESTION_WORDS = new Set(
   ),
 );
 import type { FaqSearch } from "@eunomia/tools/kit";
-import { CLIENTS_DIR, installationId } from "../dev/labels.js";
+import { CLIENTS_DIR, installationId } from "../shared/installation-paths.js";
 import { domainPack, installationSettings } from "../domain/domain-pack.js";
 
 /** "none": the domain has no built-in passages and this installation no corpus. */

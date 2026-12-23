@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import test, { after } from "node:test";
 import { councilHandlers, nextWorkingDay, roundsFrom } from "../dev/council-platform.js";
-import { CLIENTS_DIR } from "../dev/labels.js";
+import { CLIENTS_DIR } from "../shared/installation-paths.js";
 import { createRecordsServer, readRecordsFolder } from "../dev/records-server.js";
 
 const TODAY = new Date().toISOString().slice(0, 10);

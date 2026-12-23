@@ -8,7 +8,7 @@ import {
   VERDICT_LABEL,
   type ExpectedView,
   type LabelVerdict,
-} from "../model/scenario-player";
+} from "./scenario-player";
 import styles from "../page.module.css";
 import { RowFromTurn } from "./RowFromTurn";
 
