@@ -192,6 +192,22 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Fixed
 
+- In the developer view, the "Partners and keys" and Settings panels no longer
+  keep one reviewer's data on screen after the Bearer token in the page is changed
+  or cleared: the data is shown only for the token that read it, and cleared with
+  the token. Closing either panel while it reads no longer leaves "reading…" on
+  for good ([#FU](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/FU)).
+- The clean-install check (`pnpm clean-install:check`) now stops a command it is
+  running (install, build, `platform-key`, the example) with everything that
+  command started, and waits for it, when it is stopped with Ctrl+C or SIGTERM,
+  before it removes the fresh checkout. It says "passed" only after everything is
+  stopped, and a teardown failure now fails the run (exit 1) with what was left. A
+  throwaway database that does not stop keeps its folder and process id file
+  instead of having it deleted, in the load and fault scripts too
+  ([#FU](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/FU)).
+- `LICENSE` now says exactly what the SBOM covers: the packages needed at run time
+  only, with their licences where the package records one
+  ([#FU](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/FU)).
 - Every partner API error reply now carries a trace id to quote to support: the 400,
   401, 403, 404, 409, 500 and 503 replies and the key's own 429 ("too many requests"
   for the key) that had none now get a random id for that one request, kept only in

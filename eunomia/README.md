@@ -326,8 +326,10 @@ the database, makes a platform key and grants it `customer-001` with
 `platform-key`, and runs the partner example (`examples/partner-chat`) with that
 key, which must get a served reply and a trace id. It prints each step's time,
 never prints the key's secret, refuses to run with a model key set, passes none of
-your shell's database settings on, and removes the checkout, the API and the
-database at the end. It needs git, pnpm and PostgreSQL's server programs (`initdb`
+your shell's database settings on, and at the end stops any command still
+running (with everything it started), the API and the database, and removes the
+checkout, before it says whether the check passed; if any of that fails it says
+what was left and exits 1. It needs git, pnpm and PostgreSQL's server programs (`initdb`
 and `pg_ctl`, found with `pg_config` or given with `--pg-bin`), but not Docker.
 It is not called `pnpm clean-install`: that is pnpm's own name for `pnpm ci`,
 which deletes `node_modules` and installs again. About 35 seconds on a two-core machine and 16 seconds in CI, most of it the build. "Eunomia checks" runs

@@ -1,23 +1,31 @@
 /**
  * The pure parts of scripts/clean-install.mjs: the command line, the
  * environment passed to the commands it starts, and how it reads what
- * `platform-key create`, /ready and the partner example answer. The check
- * itself (a fresh checkout, an install, a build, a database and the API) is
- * not run here; "Eunomia checks" runs it as its own step.
+ * `platform-key create`, /ready and the partner example answer, what it
+ * reports once everything is stopped, and how a running command's whole
+ * process tree is stopped (with a real `sh` and `sleep`, POSIX only). The
+ * check itself (a fresh checkout, an install, a build, a database and the API)
+ * is not run here; "Eunomia checks" runs it as its own step.
  */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { createCleanups } from "./offline-harness.mjs";
 import {
   BUILD_ARGS,
   CHECK_CUSTOMER_ID,
   INSTALL_ARGS,
   checkExampleOutput,
   childEnvironment,
+  finalReport,
   parseArgs,
   parseCreatedKey,
   readyProblems,
   renderSummary,
   seconds,
+  signalGroup,
+  stopCommandTree,
 } from "./clean-install.mjs";
 
 test("with no options it checks the current commit and finds PostgreSQL itself", () => {
@@ -142,3 +150,119 @@ test("the summary lists each step's time and the total", () => {
   assert.match(summary, /\| \*\*Total\*\* \| \*\*26\.4 s\*\* \|/);
   assert.match(summary, /Commit abc123, checked out fresh; Node\.js 22\./);
 });
+
+test("passed is said only when the teardown left nothing behind", () => {
+  assert.deepEqual(finalReport({ checkPassed: true, teardownFailures: [] }), {
+    message: "Clean-install check passed.",
+    exitCode: 0,
+  });
+  const kept = finalReport({
+    checkPassed: true,
+    teardownFailures: ["Could not stop the throwaway database in /tmp/db: pg_ctl failed"],
+  });
+  assert.equal(kept.exitCode, 1);
+  assert.match(kept.message, /^Teardown failed: one thing could not be stopped or removed/);
+  assert.match(kept.message, /- Could not stop the throwaway database in \/tmp\/db/);
+  assert.match(kept.message, /passed, but its teardown failed/);
+  // A failed check stays failed, with or without teardown trouble, and never says passed.
+  assert.deepEqual(finalReport({ checkPassed: false, teardownFailures: [] }), {
+    message: "",
+    exitCode: 1,
+  });
+  assert.doesNotMatch(
+    finalReport({ checkPassed: false, teardownFailures: ["a", "b"] }).message,
+    /passed/,
+  );
+});
+
+test("the cleanups give back every stop that failed, and still run the others", async () => {
+  const stopped = [];
+  const cleanups = createCleanups();
+  cleanups.add({ name: "the checkout", sync: () => stopped.push("checkout") });
+  cleanups.add({
+    name: "the database",
+    sync: () => {
+      throw new Error("pg_ctl stop failed");
+    },
+  });
+  cleanups.add({ name: "a command", sync: () => {}, async: async () => stopped.push("command") });
+  const errors = console.error;
+  console.error = () => {};
+  try {
+    const failures = await cleanups.run();
+    assert.deepEqual(failures, ["Could not stop the database: pg_ctl stop failed"]);
+    // Newest first, so the checkout is removed last, after the command has stopped.
+    assert.deepEqual(stopped, ["command", "checkout"]);
+    // A second call waits for the first and gets the same answer; sync() then has nothing left.
+    assert.deepEqual(await cleanups.run(), failures);
+    assert.deepEqual(cleanups.sync(), []);
+  } finally {
+    console.error = errors;
+  }
+});
+
+test("a signal goes to the command's whole process group; a group already gone is not an error", () => {
+  const sent = [];
+  assert.equal(
+    signalGroup(4321, "SIGTERM", (pid, signal) => sent.push([pid, signal])),
+    true,
+  );
+  assert.deepEqual(sent, [[-4321, "SIGTERM"]]);
+  const gone = Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+  assert.equal(
+    signalGroup(4321, "SIGTERM", () => {
+      throw gone;
+    }),
+    false,
+  );
+  const denied = Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+  assert.throws(
+    () =>
+      signalGroup(4321, "SIGTERM", () => {
+        throw denied;
+      }),
+    /EPERM/,
+  );
+});
+
+/**
+ * Whether a process still runs. A killed process whose parent has gone can
+ * stay a "zombie" (finished, waiting to be collected) where nothing collects
+ * it, as in some containers; on Linux /proc says so ("Z"), and that counts as stopped.
+ */
+const isAlive = (pid) => {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.[0] !== "Z";
+  } catch {
+    return true;
+  }
+};
+
+test(
+  "stopping a command stops what it started too, and waits for it",
+  { skip: process.platform === "win32" ? "process groups are POSIX only" : false },
+  async () => {
+    // A shell that starts a long sleep in the background and waits, as pnpm waits for its tools.
+    const child = spawn("sh", ["-c", "sleep 30 & echo $!; wait"], {
+      detached: true,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const exited = new Promise((done) => child.once("exit", done));
+    const grandchild = await new Promise((resolve) =>
+      child.stdout.once("data", (chunk) => resolve(Number(String(chunk).trim()))),
+    );
+    assert.ok(isAlive(grandchild), "the background sleep should be running");
+    await stopCommandTree(child, exited, 5_000);
+    assert.ok(child.exitCode !== null || child.signalCode !== null, "the command has exited");
+    // The sleep was in the same group, so it got the signal too (allow a moment to be reaped).
+    for (let tries = 0; tries < 20 && isAlive(grandchild); tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(!isAlive(grandchild), "the background sleep was left running");
+  },
+);

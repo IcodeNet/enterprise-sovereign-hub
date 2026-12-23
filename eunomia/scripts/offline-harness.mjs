@@ -185,10 +185,21 @@ export function apiEnvironment({
 // Everything below starts or stops processes; it is exercised by running the scripts.
 // ---------------------------------------------------------------------------
 
+/** Prints a stop that failed and adds it to `failures`. */
+function cleanupFailed(entry, error, failures) {
+  const sentence = `Could not stop ${entry.name}: ${error instanceof Error ? error.message : error}`;
+  console.error(sentence);
+  failures.push(sentence);
+}
+
 /**
  * A list of things to stop on the way out, newest first. Each entry has a
  * sync stop (for the process "exit" handler, which cannot wait) and may have
  * an async one (for a polite stop on success, failure or the first Ctrl+C).
+ * A stop that fails is reported and the others still run; `sync()` and
+ * `run()` give back the failures (a list of plain sentences, empty when
+ * everything stopped), so a script can say so and exit non-zero instead of
+ * reporting a clean run.
  */
 export function createCleanups() {
   const entries = [];
@@ -198,29 +209,33 @@ export function createCleanups() {
     add(entry) {
       entries.push(entry);
     },
-    /** Stops everything at once; safe to call more than once. */
+    /** Stops everything at once; safe to call more than once (later calls return []). */
     sync() {
-      if (cleanedUp) return;
+      if (cleanedUp) return [];
       cleanedUp = true;
+      const failures = [];
       for (const entry of [...entries].reverse()) {
         try {
           entry.sync();
         } catch (error) {
-          console.error(`Could not stop ${entry.name}: ${error.message}`);
+          cleanupFailed(entry, error, failures);
         }
       }
+      return failures;
     },
-    /** Stops everything once, politely; a second call waits for the first. */
+    /** Stops everything once, politely; a second call waits for the first and gets the same list. */
     run() {
       cleanupPromise ??= (async () => {
+        const failures = [];
         for (const entry of [...entries].reverse()) {
           try {
             await (entry.async ?? entry.sync)();
           } catch (error) {
-            console.error(`Could not stop ${entry.name}: ${error.message}`);
+            cleanupFailed(entry, error, failures);
           }
         }
         cleanedUp = true;
+        return failures;
       })();
       return cleanupPromise;
     },
@@ -332,9 +347,17 @@ export async function startThrowawayDatabase(
     sync: () => {
       try {
         stop();
-      } finally {
-        rmSync(folder, { recursive: true, force: true });
+      } catch (error) {
+        // Keep the folder: it holds the data and postmaster.pid (the server's
+        // process id), which is what anyone needs to find and stop the server.
+        throw new Error(
+          `${error.message}\nThe database folder ${folder} is kept, with the server's process id ` +
+            `in ${join(dataDir, "postmaster.pid")}; stop it with ` +
+            `"${pgCtl} stop -D ${dataDir} -m fast", then remove the folder.`,
+          { cause: error },
+        );
       }
+      rmSync(folder, { recursive: true, force: true });
     },
   });
 
