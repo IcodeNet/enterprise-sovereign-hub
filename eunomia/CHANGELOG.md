@@ -211,7 +211,9 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 - The chat no longer logs "Encountered two children with the same key" when the
   assistant answers "What can you do?": that answer has one "Can" row (and one
-  "Won't" row) per item, so each row's key now includes its position.
+  "Won't" row) per item, so each row's key now includes its position. A test now
+  keeps it so, for tables with repeated labels too (issue
+  [#205](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/205)).
 - In the developer view, the "Partners and keys" and Settings panels no longer
   keep one reviewer's data on screen after the Bearer token in the page is changed
   or cleared: the data is shown only for the token that read it, and cleared with
@@ -225,6 +227,14 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   throwaway database that does not stop keeps its folder and process id file
   instead of having it deleted, in the load and fault scripts too
   ([#204](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/204)).
+- The clean-install check now sends one more SIGKILL to a command's process group
+  once the command has exited, so a program it started that ignores SIGTERM cannot
+  outlive it. After a Ctrl+C it no longer also prints "Clean-install check failed:
+  pnpm build failed (SIGTERM)" for the command it stopped on purpose. When a
+  throwaway database cannot be stopped and the script runs as root, the stop
+  command it suggests now starts with `runuser -u postgres --`, as PostgreSQL will
+  not run as root (issue
+  [#205](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/205)).
 - `LICENSE` now says exactly what the SBOM covers: the packages needed at run time
   only, with their licences where the package records one
   ([#204](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/204)).
