@@ -15,7 +15,8 @@ import {
   kindId,
   UnknownFailureKindError,
 } from "../dev/failure-kinds.js";
-import { installationId, LabelFileStore } from "../dev/labels.js";
+import { LabelFileStore } from "../dev/labels.js";
+import { installationId } from "../shared/installation-paths.js";
 
 const Person = z
   .string()

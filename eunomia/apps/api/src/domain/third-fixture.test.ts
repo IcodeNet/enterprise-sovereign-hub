@@ -150,7 +150,7 @@ test("the API reads installations from EUNOMIA_CLIENTS_DIR when it is set", asyn
     CLIENTS_DIR,
     REPO_CLIENTS_DIR: repoDefault,
     clientsDirFromEnv,
-  } = await import("../dev/labels.js");
+  } = await import("../shared/installation-paths.js");
   assert.equal(repoDefault, REPO_CLIENTS_DIR);
   assert.equal(CLIENTS_DIR, clientsDir);
   assert.equal(clientsDirFromEnv({}), REPO_CLIENTS_DIR, "unset: the repo's clients folder");

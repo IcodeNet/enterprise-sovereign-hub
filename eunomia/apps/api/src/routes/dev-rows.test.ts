@@ -11,7 +11,7 @@ import test from "node:test";
 import { checkBundle, fillPlaceholders, loadBundle } from "@eunomia/knowledge";
 import Fastify from "fastify";
 import { JsonConversationStore, type Conversation } from "../conversation/store.js";
-import { CLIENTS_DIR } from "../dev/labels.js";
+import { CLIENTS_DIR } from "../shared/installation-paths.js";
 import { loadScoredSets } from "../scoring/scored-sets.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 import { registerDevRowRoutes } from "./dev-rows.js";
