@@ -173,8 +173,8 @@ not run twice. Add `-i` to the curl command to see the headers.
 
 ## 4. The same call with the SDK
 
-`@eunomia/client` is **private**: no licence has been chosen yet, so it is not
-on npm and can only be used from inside this workspace (see
+`@eunomia/client` is **private**: it is proprietary to iCode.net Limited (see
+[`LICENSE`](../LICENSE)) and not published, so it is not on npm and can only be used from inside this workspace (see
 [`packages/client/README.md`](../packages/client/README.md)). Build it once,
 then run this script from the `eunomia/` folder, in terminal 2 (it reads
 `EUNOMIA_URL` and `EUNOMIA_PLATFORM_KEY` from step 1 and 2). It is plain

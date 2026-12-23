@@ -185,42 +185,82 @@ export function apiEnvironment({
 // Everything below starts or stops processes; it is exercised by running the scripts.
 // ---------------------------------------------------------------------------
 
+/** Prints a stop that failed and adds it to `failures`. */
+function cleanupFailed(entry, error, failures) {
+  const sentence = `Could not stop ${entry.name}: ${error instanceof Error ? error.message : error}`;
+  console.error(sentence);
+  failures.push(sentence);
+}
+
 /**
  * A list of things to stop on the way out, newest first. Each entry has a
  * sync stop (for the process "exit" handler, which cannot wait) and may have
  * an async one (for a polite stop on success, failure or the first Ctrl+C).
+ * A stop that fails is reported and the others still run; `sync()` and
+ * `run()` give back the failures (a list of plain sentences, empty when
+ * everything stopped), so a script can say so and exit non-zero instead of
+ * reporting a clean run.
  */
 export function createCleanups() {
   const entries = [];
   let cleanedUp = false;
   let cleanupPromise = null;
+  // True once sync() or run() has begun: from then on nothing new may start.
+  let stopping = false;
+  // The polite stop's list of failures, kept so a late entry's failure joins it.
+  const runFailures = [];
   return {
+    /**
+     * Registers something to stop. If the stop has already begun (a Ctrl+C or
+     * SIGTERM arrived while the script was still starting things), the new
+     * entry is stopped at once, since the pass over the list may be over, and
+     * add() throws, so the caller does not go on to start what it registered
+     * (a database server, say) after everything else was stopped.
+     */
     add(entry) {
-      entries.push(entry);
+      if (!stopping) {
+        entries.push(entry);
+        return;
+      }
+      try {
+        entry.sync();
+      } catch (error) {
+        cleanupFailed(entry, error, runFailures);
+      }
+      throw new Error(`stopping: ${entry.name} was stopped as soon as it was registered`);
     },
-    /** Stops everything at once; safe to call more than once. */
+    /** Whether the stop has begun; a script checks this before starting its next step. */
+    get stopping() {
+      return stopping;
+    },
+    /** Stops everything at once; safe to call more than once (later calls return []). */
     sync() {
-      if (cleanedUp) return;
+      stopping = true;
+      if (cleanedUp) return [];
       cleanedUp = true;
+      const failures = [];
       for (const entry of [...entries].reverse()) {
         try {
           entry.sync();
         } catch (error) {
-          console.error(`Could not stop ${entry.name}: ${error.message}`);
+          cleanupFailed(entry, error, failures);
         }
       }
+      return failures;
     },
-    /** Stops everything once, politely; a second call waits for the first. */
+    /** Stops everything once, politely; a second call waits for the first and gets the same list. */
     run() {
+      stopping = true;
       cleanupPromise ??= (async () => {
         for (const entry of [...entries].reverse()) {
           try {
             await (entry.async ?? entry.sync)();
           } catch (error) {
-            console.error(`Could not stop ${entry.name}: ${error.message}`);
+            cleanupFailed(entry, error, runFailures);
           }
         }
         cleanedUp = true;
+        return runFailures;
       })();
       return cleanupPromise;
     },
@@ -286,9 +326,23 @@ export function machineConditions() {
  * PostgreSQL refuses to run as root, so as root its commands run as the
  * `postgres` system user (which the PostgreSQL packages create).
  */
-function asDatabaseUser(command, args) {
-  if (process.getuid?.() !== 0) return [command, args];
+export function asDatabaseUser(command, args, uid = process.getuid?.()) {
+  if (uid !== 0) return [command, args];
   return ["runuser", ["-u", "postgres", "--", command, ...args]];
+}
+
+/**
+ * The message when the throwaway database could not be stopped: where it is,
+ * and the command that stops it. As root that command runs as `postgres`
+ * too (`runuser -u postgres --`), or it fails as PostgreSQL's own did.
+ */
+export function stuckDatabaseHint({ reason, folder, dataDir, pgCtl, uid = process.getuid?.() }) {
+  const [command, args] = asDatabaseUser(pgCtl, ["stop", "-D", dataDir, "-m", "fast"], uid);
+  return (
+    `${reason}\nThe database folder ${folder} is kept, with the server's process id ` +
+    `in ${join(dataDir, "postmaster.pid")}; stop it with ` +
+    `"${[command, ...args].join(" ")}", then remove the folder.`
+  );
 }
 
 /**
@@ -332,9 +386,14 @@ export async function startThrowawayDatabase(
     sync: () => {
       try {
         stop();
-      } finally {
-        rmSync(folder, { recursive: true, force: true });
+      } catch (error) {
+        // Keep the folder: it holds the data and postmaster.pid (the server's
+        // process id), which is what anyone needs to find and stop the server.
+        throw new Error(stuckDatabaseHint({ reason: error.message, folder, dataDir, pgCtl }), {
+          cause: error,
+        });
       }
+      rmSync(folder, { recursive: true, force: true });
     },
   });
 
@@ -390,15 +449,20 @@ async function waitForReady(baseUrl, child) {
   throw new Error(`the API was not ready after ${API_READY_TIMEOUT_MS / 1000} s`);
 }
 
-/** Starts the API from source the way its image does, offline, signed in with a fresh private token. */
-export async function startApi(databaseUrl, nodeOptions, cleanups) {
+/**
+ * Starts the API from source the way its image does, offline, signed in with a
+ * fresh private token. `apiDir` is the API folder to start (default this
+ * workspace's); the upgrade check (scripts/upgrade-check.mjs) passes an older
+ * release's, which starts the same way.
+ */
+export async function startApi(databaseUrl, nodeOptions, cleanups, { apiDir = API_DIR } = {}) {
   const port = await freePort();
   const token = `load-${randomBytes(18).toString("hex")}`;
   const child = spawn(
     process.execPath,
     ["--import", "../../scripts/legacy-env-guard-preload.mjs", "--import", "tsx", "src/server.ts"],
     {
-      cwd: API_DIR,
+      cwd: apiDir,
       env: apiEnvironment({ databaseUrl, port, token, nodeOptions }),
       stdio: ["ignore", "ignore", "pipe"],
     },

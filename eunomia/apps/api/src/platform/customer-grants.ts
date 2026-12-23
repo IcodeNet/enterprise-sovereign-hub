@@ -38,6 +38,11 @@ export interface CustomerGrantStore {
   list(partnerId: string): Promise<CustomerGrant[]>;
   /** Every partner allowed this customer, in the same order. */
   partnersOf(customerId: string): Promise<string[]>;
+  /**
+   * Every partner with at least one grant, by id (byte order). Read only; the
+   * reviewers' partner list uses it (admin/partners-view.ts).
+   */
+  partners(): Promise<string[]>;
 }
 
 /**
@@ -162,5 +167,9 @@ export class MemoryCustomerGrantStore implements CustomerGrantStore {
       .filter((grant) => grant.customerId === customerId)
       .map((grant) => grant.partnerId)
       .sort(byIdBytes);
+  }
+
+  public async partners(): Promise<string[]> {
+    return [...new Set([...this.grants.values()].map((grant) => grant.partnerId))].sort(byIdBytes);
   }
 }

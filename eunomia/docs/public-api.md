@@ -129,6 +129,8 @@ id, then a count:
 2 customer(s) for partner partner-a; 1 also granted to other partners.
 ```
 
+A reviewer can also read every partner, its keys (name, scope, status and times; never the secret or its hash) and its granted customers, quoted the same way, in the developer view's read-only "Partners and keys" panel (`GET /v1/dev/partners`, reviewers only, only while developer tools are on; `docs/industrialisation/23-e09-admin-portal-inventory.md`, section 3, item 4). It changes nothing: keys and grants are still made and revoked with `platform-key`.
+
 `also granted to:` names the other partners allowed the same customer. That is
 allowed (see "Write cards belong to the partner that showed them" below), but
 worth seeing when you review a partner's list.
@@ -159,7 +161,7 @@ already a `404` (another partner's conversation or write, another customer's wri
 Starting a conversation for a customer the partner _is_ allowed, under an id
 another partner already uses, still answers `409 already_exists`.
 
-**Upgrading.** The table is made the first time a server (or the key tool)
+**Upgrading.** (All upgrade steps in order: [`upgrading.md`](upgrading.md).) The table is made the first time a server (or the key tool)
 starts with this version. Only then, every partner is allowed every customer
 it already has a conversation with: `legacy`, and any partner already named
 (by `move-legacy`, or by keys made with `--partner`). So a partner that was
@@ -357,7 +359,11 @@ version running for a stated period (a contract term, owner to set).
 > support period).
 
 The specification is generated from the code's own schemas, and a test fails
-if a route is missing from it.
+if a route is missing from it. The reference page for partner developers,
+[`public-api-reference.md`](public-api-reference.md) (each route, its fields
+explained, an example and the error catalogue), is generated from the same code
+(`pnpm --filter @eunomia/api public-api-reference`); a test and "Eunomia
+checks" fail when it is out of date.
 
 **Compatibility with v1.** `pnpm api:compat` (in `eunomia/`, and a step of
 "Eunomia checks" on every pull request) compares the generated specification
@@ -371,8 +377,9 @@ Additions pass. When it fails, make the change additive or ask the owner for
 `/public/v2`; the baseline is replaced only for a deliberate new major version,
 an owner decision ([`docs/api-baselines/README.md`](api-baselines/README.md)).
 
-**Client.** `packages/client` (`@eunomia/client`, workspace-only until a
-licence is chosen) is a TypeScript client generated from the specification; a
+**Client.** `packages/client` (`@eunomia/client`, workspace-only; proprietary,
+see [`LICENSE`](../LICENSE); publishing it is a separate owner decision, doc 22
+item 13) is a TypeScript client generated from the specification; a
 test fails if a route has no client method. See `packages/client/README.md`.
 
 ## Writes: a change on the customer's account
@@ -448,4 +455,4 @@ updated as each lands.
 | 7 | Web app no longer carries a token | Waiting on the owner: how a customer of the hosted web app signs in (a platform embedding the agent calls this API from its own server and does not need it) |
 | 8 | Generated specification | Done: `docs/public-api.openapi.json`, `pnpm --filter @eunomia/api public-openapi` |
 | 9 | Writes (giving notice; a council's missed bin) | Done 2026-11-27: the card in the message reply, `POST /writes/{id}/confirm`, `GET /writes/{id}`; `src/writes/public-writes.test.ts` against the fictional savings platform. 2026-11-28: the card's `legend`; a missed bin runs the same routes (`src/writes/missed-bin.test.ts`) |
-| 10 | Client SDK (`@eunomia/client`, E12) | Done: `packages/client`; drift test against the specification, and `apps/api/src/public-client.e2e.test.ts` against the real API. Private until a licence is chosen |
+| 10 | Client SDK (`@eunomia/client`, E12) | Done: `packages/client`; drift test against the specification, and `apps/api/src/public-client.e2e.test.ts` against the real API. Private and proprietary (see `LICENSE`); publishing is a separate owner decision (doc 22 item 13) |

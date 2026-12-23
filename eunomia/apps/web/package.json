@@ -2,6 +2,7 @@
   "name": "@eunomia/web",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "scripts": {
     "predev": "pnpm --filter @eunomia/design-tokens build",
     "dev": "next dev",

@@ -7,9 +7,10 @@
  * the same rules where a person meets them: in the chat page, with developer
  * tools on, signed in once as the demo customer and once as the demo reviewer
  * (the two roles in apps/api/src/auth/identity.ts). It checks:
- *  - what each role sees in the staff panels: the Policy Studio and the
- *    Settings panel (reviewers only; a customer is told each is for
- *    reviewers and sees none of its contents), the Installation panel
+ *  - what each role sees in the staff panels: the Policy Studio, the
+ *    Settings panel and the partner and key list (reviewers only; a customer
+ *    is told each is for reviewers and sees none of its contents), the
+ *    Installation panel
  *    and the Scenario Player (anyone signed in, as developer tools);
  *  - that a customer cannot take a reviewer-only action by calling the
  *    routes from the page itself, and that nothing changes when refused;
@@ -119,7 +120,7 @@ test("every reviewer-only action in the role rules has a call in this test", () 
   expect(Object.keys(REVIEWER_ACTION_CALLS).sort()).toEqual([...REVIEWER_ACTIONS].sort());
 });
 
-test("a reviewer reads today's rules in the Policy Studio, with every reviewer-only action listed, and the Settings panel", async ({
+test("a reviewer reads today's rules in the Policy Studio, with every reviewer-only action listed, the Settings panel and the partner list", async ({
   page,
 }) => {
   await page.goto("/chat");
@@ -146,13 +147,24 @@ test("a reviewer reads today's rules in the Policy Studio, with every reviewer-o
   await expect(settings.getByTestId("setting-strict-audit")).toContainText("Strict audit outcomes");
   await expect(settings.getByTestId("setting-build")).toContainText("Build version");
 
+  // The partner and key list. The test API has no database, so no public API: the
+  // empty state says so (the lists themselves are tested in the API's and web app's
+  // unit tests, on the memory and PostgreSQL stores).
+  await openPanel(page, "partners-panel");
+  const partners = page.getByTestId("partners-panel");
+  await expect(partners.getByTestId("partners-panel-values")).toBeVisible();
+  await expect(partners.getByRole("alert")).toHaveCount(0);
+  await expect(partners.getByTestId("partners-panel-empty")).toContainText(
+    "No partners: this server has no public API",
+  );
+
   // The developer panels any signed-in person may use are there for a reviewer too.
   await openPanel(page, "installation-panel");
   await expect(page.getByTestId("installation-folders")).toBeVisible();
   await expect(page.getByTestId("scenario-player-button")).toBeVisible();
 });
 
-test("a customer is told the Policy Studio and the Settings panel are for reviewers, and sees neither", async ({
+test("a customer is told the Policy Studio, the Settings panel and the partner list are for reviewers, and sees none of them", async ({
   page,
 }) => {
   await page.goto("/chat");
@@ -167,6 +179,14 @@ test("a customer is told the Policy Studio and the Settings panel are for review
   const settings = page.getByTestId("settings-panel");
   await expect(settings.getByRole("alert")).toContainText("The Settings panel is for reviewers");
   await expect(settings.getByTestId("settings-panel-values")).toHaveCount(0);
+
+  // And the partner and key list: told it is for reviewers, and no partner is shown.
+  await openPanel(page, "partners-panel");
+  const partners = page.getByTestId("partners-panel");
+  await expect(partners.getByRole("alert")).toContainText(
+    "The partner and key list is for reviewers",
+  );
+  await expect(partners.getByTestId("partners-panel-values")).toHaveCount(0);
 
   // The panels any signed-in person may use while developer tools are on.
   await openPanel(page, "installation-panel");
@@ -206,10 +226,16 @@ test("a customer cannot take a reviewer-only action from the page; a reviewer ca
       body: { error: ACTION_ROLES[action as keyof typeof ACTION_ROLES].refusal },
     });
   }
-  // The Settings panel reuses the Policy Studio's `policy.view`, so it is not a row
-  // above. Straight to the API and through the web app's own pass-throughs, each
+  // The Settings panel and the partner and key list reuse the Policy Studio's
+  // `policy.view`, so neither is a row above. Straight to the API and through the web app's own pass-throughs, each
   // refuses with the refusal and nothing else.
-  for (const url of ["/api/dev/policy", "/api/dev/settings", `${apiUrl}/v1/dev/settings`]) {
+  for (const url of [
+    "/api/dev/policy",
+    "/api/dev/settings",
+    `${apiUrl}/v1/dev/settings`,
+    "/api/dev/partners",
+    `${apiUrl}/v1/dev/partners`,
+  ]) {
     expect(await callFromPage(page, { url, token: CUSTOMER_TOKEN }), url).toEqual({
       status: 403,
       body: { error: "reviewer role required" },
