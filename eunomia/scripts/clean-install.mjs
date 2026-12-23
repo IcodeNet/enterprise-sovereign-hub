@@ -39,7 +39,13 @@
  *    that it printed a trace id.
  * 8. Prints how long each step took (and writes the same table to the GitHub
  *    step summary in CI), then stops everything it started, on success, on
- *    failure and on Ctrl+C: the API, the database, and the fresh checkout.
+ *    failure and on Ctrl+C or SIGTERM: any command still running (install,
+ *    build, platform-key, the example, each with everything it started, and
+ *    waited for), the API, the database, and last the fresh checkout. Only
+ *    then does it say whether the check passed. If anything could not be
+ *    stopped or removed it says so, with what was left (a database that did
+ *    not stop keeps its folder, which holds its process id), and exits 1 even
+ *    if the check itself passed.
  *
  * Needs git, pnpm (through corepack) and PostgreSQL's server programs (initdb
  * and pg_ctl, found with pg_config or given with --pg-bin). No Docker and no
@@ -71,6 +77,11 @@ export const CHECK_CUSTOMER_ID = LOAD_CUSTOMER_ID;
 export const INSTALL_ARGS = ["install", "--frozen-lockfile"];
 /** The build command, the same as the README's and CI's. */
 export const BUILD_ARGS = ["build"];
+/**
+ * How long a running command (install, build, platform-key, the example) gets
+ * to stop after SIGTERM before its process group is killed.
+ */
+export const COMMAND_STOP_WAIT_MS = 10_000;
 /** The three stores /ready reports; each must say it lives in the database. */
 export const DATABASE_STORES = ["auditStore", "approvalStore", "traceStore"];
 /**
@@ -195,9 +206,66 @@ export function renderSummary({ steps, commit, conditions }) {
   return `${lines.join("\n")}\n`;
 }
 
+/**
+ * What to print once everything has been stopped: the check's own result, and
+ * whether the teardown left anything behind. A teardown failure makes the run
+ * fail (exit code 1) even when the check passed, so a database or a process
+ * left running is never hidden behind a "passed".
+ */
+export function finalReport({ checkPassed, teardownFailures }) {
+  const lines = [];
+  if (teardownFailures.length > 0) {
+    lines.push(
+      `Teardown failed: ${teardownFailures.length === 1 ? "one thing" : `${teardownFailures.length} things`} ` +
+        "could not be stopped or removed, and may still be running or on disk:",
+      ...teardownFailures.map((failure) => `- ${failure}`),
+    );
+  }
+  if (checkPassed) {
+    lines.push(
+      teardownFailures.length > 0
+        ? "Clean-install check passed, but its teardown failed (see above)."
+        : "Clean-install check passed.",
+    );
+  }
+  return {
+    message: lines.join("\n"),
+    exitCode: checkPassed && teardownFailures.length === 0 ? 0 : 1,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Everything below starts processes; it is exercised by running the script.
 // ---------------------------------------------------------------------------
+
+/**
+ * Sends `signal` to every process in the group a command was started in (the
+ * command and anything it started in turn, such as the build's own tools),
+ * not only to the command itself. A group that has already gone is not an error.
+ */
+export function signalGroup(pid, signal, kill = process.kill) {
+  try {
+    // A negative id means "the whole process group" (POSIX).
+    kill(-pid, signal);
+    return true;
+  } catch (error) {
+    if (error?.code === "ESRCH") return false;
+    throw error;
+  }
+}
+
+/**
+ * Stops a running command's whole process tree: SIGTERM to its group, then
+ * SIGKILL if it has not exited within `waitMs`. Resolves once the command has
+ * exited, so the folder it runs in can then be removed.
+ */
+export async function stopCommandTree(child, exited, waitMs = COMMAND_STOP_WAIT_MS) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  signalGroup(child.pid, "SIGTERM");
+  const timer = setTimeout(() => signalGroup(child.pid, "SIGKILL"), waitMs);
+  await exited;
+  clearTimeout(timer);
+}
 
 const cleanups = createCleanups();
 
@@ -205,13 +273,32 @@ const cleanups = createCleanups();
  * Runs a command to the end without blocking (so Ctrl+C still stops
  * everything). With `capture` its output is kept and returned, not shown;
  * otherwise it goes straight to this script's own output, for the CI log.
+ *
+ * The command gets a process group of its own (`detached`, without unref, so
+ * the script still waits for it), and is registered with the cleanups while
+ * it runs: a Ctrl+C or a SIGTERM sent to this script alone then stops the
+ * command and everything it started, and waits for it, before the fresh
+ * checkout it runs in is removed. The worktree's cleanup was registered
+ * first, so it runs last.
  */
 function runCommand(command, args, { cwd, env, capture = false }) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd,
       env,
+      detached: process.platform !== "win32",
       stdio: capture ? ["ignore", "pipe", "pipe"] : ["ignore", "inherit", "inherit"],
+    });
+    const exited = new Promise((done) => child.once("exit", done));
+    const label = `${command} ${args.join(" ")}`;
+    cleanups.add({
+      name: `the running command "${label}"`,
+      sync: () => {
+        if (child.exitCode === null && child.signalCode === null && child.pid) {
+          signalGroup(child.pid, "SIGKILL");
+        }
+      },
+      async: () => (child.pid ? stopCommandTree(child, exited) : undefined),
     });
     let stdout = "";
     let stderr = "";
@@ -221,9 +308,7 @@ function runCommand(command, args, { cwd, env, capture = false }) {
     child.once("exit", (code, signal) => {
       if (code === 0) resolve({ stdout, stderr });
       else {
-        const error = new Error(
-          `${command} ${args.join(" ")} failed (${signal ?? `exit code ${code}`})`,
-        );
+        const error = new Error(`${label} failed (${signal ?? `exit code ${code}`})`);
         error.stdout = stdout;
         error.stderr = stderr;
         reject(error);
@@ -279,7 +364,10 @@ async function main() {
         process.exit(130);
       }
       stopping = true;
-      console.error(`\n${signal}: stopping the API and the database, removing the checkout...`);
+      console.error(
+        `\n${signal}: stopping any running command, the API and the database, removing the checkout...`,
+      );
+      // Each stop that fails is printed by the cleanups themselves.
       cleanups.run().finally(() => process.exit(130));
     });
   }
@@ -380,17 +468,24 @@ async function main() {
   });
   console.log(`\n${summary}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
-  console.log("Clean-install check passed.");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // The result is printed only after everything has been stopped and removed.
+  const finish = async (checkPassed) => {
+    const { message, exitCode } = finalReport({
+      checkPassed,
+      teardownFailures: await cleanups.run(),
+    });
+    if (message) (exitCode === 0 ? console.log : console.error)(`\n${message}`);
+    process.exitCode = exitCode;
+  };
   main()
-    .then(() => cleanups.run())
+    .then(() => finish(true))
     .catch(async (error) => {
       console.error(
         `\nClean-install check failed: ${error instanceof Error ? error.message : error}`,
       );
-      await cleanups.run();
-      process.exitCode = 1;
+      await finish(false);
     });
 }
