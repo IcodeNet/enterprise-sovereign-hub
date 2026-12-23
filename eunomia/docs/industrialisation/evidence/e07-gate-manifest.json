@@ -40,13 +40,13 @@
   ],
   "inputs": {
     "count": 245,
-    "combinedSha256": "720cdaa5f3ab06501fa0eaf3895c127b53a5b52c2c92df4204c187b29331afb2",
+    "combinedSha256": "b57d8562d54700bff493506f8517de15ee06cdca54abdd0709b4263349ca3d14",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
         "path": "apps/api/package.json",
         "kind": "config",
-        "sha256": "db782d298e5979b271dcdfc18694c6f291f1483c1f97085d49d29f8ae84d21a0",
+        "sha256": "6520a1b14d6334b4a23c4e9bf6faa307832134b98b71472329720374cc6126c8",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
@@ -923,19 +923,19 @@
       {
         "path": "package.json",
         "kind": "config",
-        "sha256": "0a71927d699d0b620f7fac21507af11b08b0f33e4ff21b3acb2da0e6802db399",
+        "sha256": "af3f7659ff6dfa47ee94d33c9c9398e2cd3e4ddcc4b5254456aa03bad98250a0",
         "reason": "defines `pnpm eval:gate` and the pinned pnpm version"
       },
       {
         "path": "packages/client/package.json",
         "kind": "config",
-        "sha256": "725dd1ef6ad6d46421137f982ce3727d2169468cacee61edc1ff91383970a8a6",
+        "sha256": "9b1af04c933bd7c9a12acad2c924fd9be1f47f14b95ddaa447626624399c8d08",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
         "path": "packages/design-tokens/package.json",
         "kind": "config",
-        "sha256": "a05179759265b694e249048c4d7c4c0a4d089f9a8482fac4787e14dad0a7fefe",
+        "sha256": "df5d38c169e51cf94b977fe6107b801bbdb9f9c78fc80b09648811dada0ec13b",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
@@ -958,7 +958,7 @@
       {
         "path": "packages/evals/package.json",
         "kind": "config",
-        "sha256": "bcb47b8fc5760234e1c8ae7ee812e0e4c9430a7085cac33b022dafb12f964cba",
+        "sha256": "e65f8679276784c98a6bd40450ca67adc976715efa2c4974325eb7917cfa34f8",
         "reason": "defines the gate script and its preload; pins the evals package's dependencies"
       },
       {
@@ -1170,7 +1170,7 @@
       {
         "path": "packages/knowledge/package.json",
         "kind": "config",
-        "sha256": "ee276970a0421280eb2b61b180ced56685008450a82129efd0af710665517abf",
+        "sha256": "2bc57e209b86d744125b0dff3ac8b4c56287c418b67793b8288c0d9a4b5983c1",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
@@ -1221,7 +1221,7 @@
       {
         "path": "packages/pipeline/package.json",
         "kind": "config",
-        "sha256": "8425bd00b26e00c38438ebc495650d15644e915feda2e4ebe1373488fab1b097",
+        "sha256": "e110af51b26a90b8511942253162fcc669d5aeeed330a44380ae070984e4d37f",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
@@ -1232,7 +1232,7 @@
       {
         "path": "packages/savings-engine/package.json",
         "kind": "config",
-        "sha256": "18be75e729d5fbe1ce2aa4005c4f0330af6bd75774d339cb75f4389b20b4cdfe",
+        "sha256": "ef294875d61c7d1331104ebffe134ef28dc99fc4217fe1b8abd839c642328a71",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
@@ -1243,7 +1243,7 @@
       {
         "path": "packages/tools/package.json",
         "kind": "config",
-        "sha256": "b0a756b7630731489a9ac9b6b3c43854521dcb7db54507ce6b38d9f02d1fde8a",
+        "sha256": "519d6342b8c516f7dcc36c63665a6ac63ad7031ff6c60f553477fd80fc410c28",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
