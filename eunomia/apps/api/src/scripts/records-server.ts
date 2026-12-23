@@ -13,7 +13,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CLIENTS_DIR } from "../dev/labels.js";
+import { CLIENTS_DIR } from "../shared/installation-paths.js";
 import { installationSettings } from "../domain/domain-pack.js";
 import { createRecordsServer, readRecordsFolder } from "../dev/records-server.js";
 import { giveNoticeHandler, savingsPlatformFiles } from "../dev/savings-platform.js";

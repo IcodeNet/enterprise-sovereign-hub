@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { useExperiments } from "../hooks/useExperiments";
+import type { useExperiments } from "./useExperiments";
 import {
   changedRows,
   codeLabel,
@@ -10,8 +10,8 @@ import {
   splitCell,
   type ProgressView,
   type ScoredSetView,
-} from "../model/scenario-player";
-import { endedLine, playedLine, watchPlay, type PlayProgressView } from "../model/play-progress";
+} from "./scenario-player";
+import { endedLine, playedLine, watchPlay, type PlayProgressView } from "./play-progress";
 import styles from "../page.module.css";
 
 type Props = {

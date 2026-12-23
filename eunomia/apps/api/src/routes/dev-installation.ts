@@ -23,7 +23,7 @@ import { recordTools } from "../domain/records.js";
 import { loadToolBindings } from "../platform/tool-bindings.js";
 import { writeSpecs } from "../domain/writes.js";
 import { getToolAuthorityRegistry, toolRulesInDomain } from "../agent/tool-authority-policy.js";
-import { CLIENTS_DIR, shownPath } from "../dev/labels.js";
+import { CLIENTS_DIR, shownPath } from "../shared/installation-paths.js";
 import {
   DOMAINS_DIR,
   domainPack,

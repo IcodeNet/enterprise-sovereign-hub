@@ -7,7 +7,7 @@ import {
   VERDICT_LABEL,
   type ErrorAnalysisView,
   type FailureNoteView,
-} from "../model/scenario-player";
+} from "./scenario-player";
 import styles from "../page.module.css";
 
 type Props = {

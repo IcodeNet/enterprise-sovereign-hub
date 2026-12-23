@@ -7,7 +7,7 @@ import { DemoAccessControl } from "./components/DemoAccessControl";
 import { InstallationLogo } from "./components/InstallationLogo";
 import { EunomiaThread } from "./components/EunomiaThread";
 import { ObservabilityPane } from "./components/ObservabilityPane";
-import { ScenarioPlayer } from "./components/ScenarioPlayer";
+import { ScenarioPlayer } from "./scenario-player/ScenarioPlayer";
 import { TerminologyPanel } from "./components/TerminologyPanel";
 import { SessionEndedNotice, SignInControl } from "./components/SignInControl";
 import { ThemeSwitch } from "./components/ThemeSwitch";

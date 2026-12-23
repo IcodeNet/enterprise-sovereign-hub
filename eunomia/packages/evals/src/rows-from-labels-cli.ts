@@ -7,7 +7,8 @@
  */
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CLIENTS_DIR, type LabelledRow } from "@eunomia/api/dev/labels.js";
+import type { LabelledRow } from "@eunomia/api/dev/labels.js";
+import { CLIENTS_DIR } from "@eunomia/api/shared/installation-paths.js";
 import { datasetProblems } from "./dataset-rows.js";
 import { rowsFromLabels } from "./rows-from-labels.js";
 
