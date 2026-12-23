@@ -202,6 +202,47 @@ test("the cleanups give back every stop that failed, and still run the others", 
   }
 });
 
+test("an entry added once the stop has begun is stopped at once, and add() throws", async () => {
+  const stopped = [];
+  const cleanups = createCleanups();
+  cleanups.add({ name: "the checkout", sync: () => stopped.push("checkout") });
+  assert.equal(cleanups.stopping, false);
+  const failures = await cleanups.run();
+  assert.equal(cleanups.stopping, true);
+  // A SIGTERM arrived while the database was still being set up: its folder is
+  // removed at once, and the caller is stopped before it starts the server.
+  assert.throws(
+    () => cleanups.add({ name: "the throwaway database", sync: () => stopped.push("database") }),
+    /stopping: the throwaway database was stopped as soon as it was registered/,
+  );
+  assert.deepEqual(stopped, ["checkout", "database"]);
+  // A late stop that fails joins the list run() gave back.
+  const errors = console.error;
+  console.error = () => {};
+  try {
+    assert.throws(() =>
+      cleanups.add({
+        name: "the API",
+        sync: () => {
+          throw new Error("kill failed");
+        },
+      }),
+    );
+  } finally {
+    console.error = errors;
+  }
+  assert.deepEqual(failures, ["Could not stop the API: kill failed"]);
+  assert.deepEqual(await cleanups.run(), failures);
+});
+
+test("after sync() too, a new entry is stopped at once", () => {
+  const stopped = [];
+  const cleanups = createCleanups();
+  assert.deepEqual(cleanups.sync(), []);
+  assert.throws(() => cleanups.add({ name: "late", sync: () => stopped.push("late") }), /stopping/);
+  assert.deepEqual(stopped, ["late"]);
+});
+
 test("a signal goes to the command's whole process group; a group already gone is not an error", () => {
   const sent = [];
   assert.equal(
