@@ -19,6 +19,11 @@ import { parse as parseConnectionString } from "pg-connection-string";
 
 export const WORKSPACE = fileURLToPath(new URL("..", import.meta.url));
 export const API_DIR = join(WORKSPACE, "apps/api");
+/**
+ * Loaded first into every API startApi starts (scripts/loopback-only-preload.mjs),
+ * so that throwaway API listens on 127.0.0.1 only, never on every address.
+ */
+export const LOOPBACK_PRELOAD = new URL("./loopback-only-preload.mjs", import.meta.url).href;
 
 /** The port of the shared development database (postgres/docker-compose.yml); never used. */
 export const SHARED_DEV_DATABASE_PORT = 5433;
@@ -451,16 +456,26 @@ async function waitForReady(baseUrl, child) {
 
 /**
  * Starts the API from source the way its image does, offline, signed in with a
- * fresh private token. `apiDir` is the API folder to start (default this
- * workspace's); the upgrade check (scripts/upgrade-check.mjs) passes an older
- * release's, which starts the same way.
+ * fresh private token, listening on 127.0.0.1 only (LOOPBACK_PRELOAD; the API
+ * on its own listens on every address). `apiDir` is the API folder to start
+ * (default this workspace's); the upgrade check (scripts/upgrade-check.mjs)
+ * passes an older release's, which starts the same way.
  */
 export async function startApi(databaseUrl, nodeOptions, cleanups, { apiDir = API_DIR } = {}) {
   const port = await freePort();
   const token = `load-${randomBytes(18).toString("hex")}`;
   const child = spawn(
     process.execPath,
-    ["--import", "../../scripts/legacy-env-guard-preload.mjs", "--import", "tsx", "src/server.ts"],
+    [
+      // From this file's folder, not the API's: an older release's API has no such file.
+      "--import",
+      LOOPBACK_PRELOAD,
+      "--import",
+      "../../scripts/legacy-env-guard-preload.mjs",
+      "--import",
+      "tsx",
+      "src/server.ts",
+    ],
     {
       cwd: apiDir,
       env: apiEnvironment({ databaseUrl, port, token, nodeOptions }),

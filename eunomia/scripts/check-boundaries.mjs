@@ -218,8 +218,20 @@ function resolveSpecifier(spec, fromFile) {
   return candidates(join(dir, "src", m[2])).find((c) => existsSync(c) && statSync(c).isFile());
 }
 
-const IMPORT_RE =
-  /(?:^|\n)\s*(?:import|export)\s[^;]*?from\s*["']([^"']+)["']|(?:^|[^\w.])import\(\s*["']([^"']+)["']\s*\)|(?:^|\n)\s*import\s*["']([^"']+)["']/g;
+/**
+ * What may stand between `from` (or `import`, or `import(`) and the quoted
+ * path: spaces, line breaks and comments, so that an import with a comment
+ * before its path (a bundler's chunk-name note, say) is still seen. A block
+ * comment ends at its first star-slash and cannot run on past it, so a failed
+ * match never reads code as part of a comment.
+ */
+const GAP = String.raw`(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n]*\n)*`;
+const IMPORT_RE = new RegExp(
+  String.raw`(?:^|\n)\s*(?:import|export)\s[^;]*?from${GAP}["']([^"']+)["']` +
+    String.raw`|(?:^|[^\w.])import${GAP}\(${GAP}["']([^"']+)["']${GAP}\)` +
+    String.raw`|(?:^|\n)\s*import${GAP}["']([^"']+)["']`,
+  "g",
+);
 
 const files = SCAN.flatMap((d) => (existsSync(join(ROOT, d)) ? walk(join(ROOT, d)) : []));
 const edges = [];
@@ -414,8 +426,9 @@ if (process.argv.includes("--check")) {
       [
         "  What to do: Eunomia must not come to depend on the Scenario Player, which is leaving to",
         "  become its own product. Move what the file needs out of the player into Eunomia's own",
-        "  code (as issue #209 did with shared/installation-paths.ts), or reach the player through",
-        "  its contract (docs/scenario-player-contract.md).",
+        "  code (as issue #209 did with shared/installation-paths.ts). Importing its contract,",
+        "  @eunomia/scenario-contract, does not help yet: that package is player code too, so this",
+        "  check refuses it as well.",
         "  Do not add the pair to scripts/eunomia-into-player-baseline.json: that list only shrinks.",
       ].join("\n"),
     );

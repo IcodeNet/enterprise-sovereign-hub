@@ -16,7 +16,7 @@
     "dev:no-langfuse": "EUNOMIA_DEV_LANGFUSE=off node scripts/dev.mjs",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test && node --test scripts/dev-env.test.mjs scripts/legacy-env.test.mjs scripts/dev-stop.test.mjs scripts/test-globs.test.mjs scripts/check-boundaries.test.mjs scripts/check-audit.test.mjs scripts/check-secrets.test.mjs scripts/dockerfiles.test.mjs scripts/node-version.test.mjs scripts/workflows.test.mjs scripts/check-api-compat.test.mjs scripts/load-offline.test.mjs scripts/fault-db.test.mjs scripts/clean-install.test.mjs scripts/upgrade-check.test.mjs tests/playwright/global-setup.unit.ts",
+    "test": "pnpm -r test && node --test scripts/dev-env.test.mjs scripts/legacy-env.test.mjs scripts/dev-stop.test.mjs scripts/test-globs.test.mjs scripts/check-boundaries.test.mjs scripts/check-audit.test.mjs scripts/check-secrets.test.mjs scripts/dockerfiles.test.mjs scripts/node-version.test.mjs scripts/workflows.test.mjs scripts/check-api-compat.test.mjs scripts/load-offline.test.mjs scripts/fault-db.test.mjs scripts/clean-install.test.mjs scripts/upgrade-check.test.mjs scripts/loopback-only-preload.test.mjs tests/playwright/global-setup.unit.ts",
     "api:compat": "node scripts/check-api-compat.mjs",
     "eval:run": "pnpm --filter @eunomia/evals eval",
     "eval:preflight": "pnpm --filter @eunomia/evals preflight",

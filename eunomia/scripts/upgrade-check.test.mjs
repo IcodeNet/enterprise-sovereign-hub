@@ -1,7 +1,8 @@
 /**
  * The pure parts of scripts/upgrade-check.mjs: the command line, how it
  * compares what the older release returned with what this version returns,
- * how it compares the database's tables and columns before and after, and how
+ * how it compares the database's tables, columns and rows before and after,
+ * how it sets up an older release with or without partners and grants, and how
  * it reads `platform-key list-customers`. The check itself (an older checkout,
  * two APIs and a database) is not run here; run `pnpm upgrade:check`.
  */
@@ -9,14 +10,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   CHECK_CUSTOMER_ID,
+  CHECK_KEY_NAME,
+  CHECK_PARTNER_ID,
   DEFAULT_FROM,
   LEGACY_PARTNER_ID,
   compareRowCounts,
   compareSchemas,
   expectStatus,
+  grantProblems,
   listsCustomer,
   lostOrChanged,
+  missingRows,
   parseArgs,
+  preservationProblems,
+  ROWS_THAT_EXPIRE,
+  sourceCapabilities,
+  sourcePlan,
 } from "./upgrade-check.mjs";
 
 test("with no options it upgrades from the E00 baseline commit, named in full", () => {
@@ -135,5 +144,129 @@ test("an unexpected status names the call, the status and the body", () => {
   assert.throws(
     () => expectStatus("read A", { status: 404, body: { code: "not_found" } }, 200),
     /read A: expected HTTP 200, got 404: \{"code":"not_found"\}/,
+  );
+});
+
+// Finding 1 of the review of pull request 218: new rows written after the
+// upgrade must not hide old rows the upgrade lost.
+const snapshot = (traces, keys) => ({ counts: { traces }, keys: { traces: keys } });
+
+test("an old row lost by the upgrade fails even when the check's own new rows outnumber it", () => {
+  const before = snapshot(1, ['["trace-old"]']);
+  const afterStart = snapshot(0, []);
+  // At the end the two new messages have added two traces: the count grew, 1 -> 2.
+  const atEnd = snapshot(2, ['["trace-new-1"]', '["trace-new-2"]']);
+  assert.deepEqual(compareRowCounts(before.counts, atEnd.counts).problems, []);
+  const problems = preservationProblems(before, afterStart, atEnd);
+  assert.ok(
+    problems.includes("straight after the upgrade: table traces had 1 row(s) and now has 0"),
+    problems.join("\n"),
+  );
+  assert.ok(
+    problems.some((p) => p.startsWith("at the end of the check: table traces lost 1 row(s)")),
+    problems.join("\n"),
+  );
+});
+
+test("a replaced row is found by its primary key even when the count is unchanged", () => {
+  const before = snapshot(1, ['["trace-old"]']);
+  const swapped = snapshot(1, ['["trace-other"]']);
+  assert.deepEqual(missingRows(before, swapped), [
+    'table traces lost 1 row(s) the older release wrote (primary key ["trace-old"])',
+  ]);
+  assert.equal(preservationProblems(before, swapped, swapped).length, 2);
+});
+
+test("rate-limit rows, which expire by design, are not looked for by key", () => {
+  assert.ok(ROWS_THAT_EXPIRE.has("rate_limit_hits"));
+  const before = { counts: { rate_limit_hits: 1 }, keys: { rate_limit_hits: ['["a"]'] } };
+  const after = { counts: { rate_limit_hits: 2 }, keys: { rate_limit_hits: ['["b"]', '["c"]'] } };
+  assert.deepEqual(missingRows(before, after), []);
+});
+
+test("rows kept and rows added pass; a table without a primary key relies on its count", () => {
+  const before = { counts: { traces: 1, notes: 2 }, keys: { traces: ['["t1"]'] } };
+  const afterStart = { counts: { traces: 1, notes: 2 }, keys: { traces: ['["t1"]'] } };
+  const atEnd = {
+    counts: { traces: 3, notes: 2 },
+    keys: { traces: ['["t1"]', '["t2"]', '["t3"]'] },
+  };
+  assert.deepEqual(preservationProblems(before, afterStart, atEnd), []);
+  const fewer = { counts: { traces: 1, notes: 1 }, keys: { traces: ['["t1"]'] } };
+  assert.deepEqual(preservationProblems(before, fewer, atEnd), [
+    "straight after the upgrade: table notes had 2 row(s) and now has 1",
+  ]);
+});
+
+// Finding 2: the older release's key tool decides how the check sets it up.
+const E00_TOOL = [
+  "/**",
+  " * pnpm --filter @eunomia/api platform-key create --name=<who> [--scope=runtime|config] [--days=<n>]",
+  " */",
+].join("\n");
+const PARTNERS_TOOL = [
+  "/**",
+  " * pnpm --filter @eunomia/api platform-key create --name=<who> --partner=<partner id> [--join-legacy]",
+  " * pnpm --filter @eunomia/api platform-key move-legacy --partner=<partner id>",
+  " */",
+].join("\n");
+const GRANTS_TOOL = [
+  PARTNERS_TOOL,
+  " * pnpm --filter @eunomia/api platform-key grant-customer --partner=<partner id> --customer=<customer id>",
+].join("\n");
+
+test("the older key tool's abilities are read from its source", () => {
+  assert.deepEqual(sourceCapabilities(E00_TOOL), { partnerAware: false, grants: false });
+  assert.deepEqual(sourceCapabilities(PARTNERS_TOOL), { partnerAware: true, grants: false });
+  assert.deepEqual(sourceCapabilities(GRANTS_TOOL), { partnerAware: true, grants: true });
+});
+
+test("a release from before partners makes a key with a name only, for legacy", () => {
+  const plan = sourcePlan(sourceCapabilities(E00_TOOL));
+  assert.deepEqual(plan, {
+    partnerId: LEGACY_PARTNER_ID,
+    createArgs: ["create", `--name=${CHECK_KEY_NAME}`],
+    grantArgs: null,
+    grant: "made",
+  });
+});
+
+test("a partner-aware release gets --partner, and a grant first when it has grants", () => {
+  const partners = sourcePlan(sourceCapabilities(PARTNERS_TOOL));
+  assert.deepEqual(partners.createArgs, [
+    "create",
+    `--name=${CHECK_KEY_NAME}`,
+    `--partner=${CHECK_PARTNER_ID}`,
+  ]);
+  assert.equal(partners.grantArgs, null);
+  assert.equal(partners.grant, "made");
+  const grants = sourcePlan(sourceCapabilities(GRANTS_TOOL));
+  assert.equal(grants.partnerId, CHECK_PARTNER_ID);
+  assert.deepEqual(grants.grantArgs, [
+    "grant-customer",
+    `--partner=${CHECK_PARTNER_ID}`,
+    `--customer=${CHECK_CUSTOMER_ID}`,
+  ]);
+  assert.equal(grants.grant, "kept");
+});
+
+test("a grant the upgrade should make must be new; a grant it should keep must have existed", () => {
+  const made = sourcePlan({ partnerAware: false, grants: false });
+  assert.deepEqual(grantProblems(made, { before: null, after: true }), []);
+  assert.match(
+    grantProblems(made, { before: null, after: false })[0],
+    /did not grant partner legacy/,
+  );
+  assert.match(
+    grantProblems(made, { before: true, after: true })[0],
+    /already had the partner_customers table/,
+  );
+  const kept = sourcePlan({ partnerAware: true, grants: true });
+  assert.deepEqual(grantProblems(kept, { before: true, after: true }), []);
+  assert.match(grantProblems(kept, { before: true, after: false })[0], /lost the grant/);
+  assert.match(grantProblems(kept, { before: null, after: true })[0], /did not record the grant/);
+  assert.match(
+    grantProblems(kept, { before: false, after: true })[0],
+    new RegExp(CHECK_PARTNER_ID),
   );
 });

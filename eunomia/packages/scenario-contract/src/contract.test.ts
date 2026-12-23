@@ -39,10 +39,17 @@ test("the document names the pinned conventions version and the contract version
  * a bare `import "x"`, a dynamic `import("x")` (also with backticks), and
  * `require("x")` (also as `import x = require("x")`). A path built at run
  * time is judged by the part written before its first variable (issue #205).
+ * A comment before the path does not hide it.
  */
 function importedPaths(text: string): string[] {
-  const pattern =
-    /\bfrom\s+(["'])(.+?)\1|\bimport\s+(["'])(.+?)\3|\b(?:import|require)\s*\(\s*(["'`])(.+?)\5/g;
+  // Spaces, line breaks and comments may stand before the path. A block
+  // comment ends at its first star-slash and cannot run on past it.
+  const gap = String.raw`(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n]*\n)`;
+  const pattern = new RegExp(
+    String.raw`\bfrom${gap}+(["'])(.+?)\1|\bimport${gap}+(["'])(.+?)\3` +
+      String.raw`|\b(?:import|require)${gap}*\(${gap}*(["'\`])(.+?)\5`,
+    "g",
+  );
   return [...text.matchAll(pattern)].map((found) => found[2] ?? found[4] ?? found[6]);
 }
 
@@ -59,6 +66,9 @@ test("importedPaths finds static, bare, dynamic and require imports", () => {
     `const ticked = await import(${tick}${scope}/client${tick});`,
     `const required = require('${up}apps/web/y');`,
     `import legacy = require("${scope}/policy");`,
+    `const chunk = await import(/* chunk: "pipeline" */ "${scope}/pipeline");`,
+    `import { b } from /* shared type */ "${scope}/types";`,
+    `import // a note on its own line\n  "${scope}/side-effect";`,
   ].join("\n");
   assert.deepEqual(importedPaths(text), [
     `${scope}/api`,
@@ -68,6 +78,9 @@ test("importedPaths finds static, bare, dynamic and require imports", () => {
     `${scope}/client`,
     `${up}apps/web/y`,
     `${scope}/policy`,
+    `${scope}/pipeline`,
+    `${scope}/types`,
+    `${scope}/side-effect`,
   ]);
 });
 

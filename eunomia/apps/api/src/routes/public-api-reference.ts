@@ -65,7 +65,7 @@ export const CODE_MEANINGS: Record<string, string> = {
   resource_exhausted:
     "Too many requests: your key, or the customer, is over its limit. Wait for Retry-After seconds.",
   unavailable:
-    "The service cannot do this right now (a store cannot be reached, maintenance, a server without its lock). Nothing was done; try again, after Retry-After when it is given.",
+    'The service cannot do this right now (a store cannot be reached, maintenance, a server without its lock). Try again, after Retry-After when it is given. Usually nothing was done, but not always: when a message\'s turn could not be recorded ("The turn could not be recorded."), a handover to a person that the turn opened may already exist, and a retry runs the turn again.',
   deadline_exceeded: "The turn took too long and was stopped. Nothing was changed; try again.",
   internal:
     "Something failed on the service's side. You may try again (details.retryable says so); if it keeps failing, quote the trace id to support.",
@@ -427,8 +427,9 @@ export async function renderPublicApiReference(): Promise<string> {
     "",
     "You name conversations and messages with your own ids, so a retry is safe: starting a conversation",
     "again with the same id returns it, and sending a message again with the same id returns the stored reply",
-    "with the header `idempotent-replayed: true` (the turn does not run twice). Confirming a write twice sends",
-    "nothing more.",
+    "with the header `idempotent-replayed: true` (the turn does not run twice). That holds once a reply has been",
+    'stored: after an error that frees the message id (for example `503 unavailable`, "The turn could not be',
+    'recorded."), sending it again runs the turn again. Confirming a write twice sends nothing more.',
     "",
     "## Routes",
     "",
