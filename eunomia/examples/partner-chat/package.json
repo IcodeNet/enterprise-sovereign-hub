@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "A runnable partner example for the Eunomia public API, through @eunomia/client. Checked in CI.",
+  "license": "UNLICENSED",
   "type": "module",
   "scripts": {
     "start": "tsx src/main.ts",

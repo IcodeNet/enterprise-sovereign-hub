@@ -15,7 +15,7 @@ eunomia/
 ├── examples/
 │   └── partner-chat/    # runnable partner example using @eunomia/client, run by CI
 └── packages/
-    ├── client/           # @eunomia/client: typed client for the public API (not published: no licence chosen)
+    ├── client/           # @eunomia/client: typed client for the public API (not published; proprietary, see LICENSE)
     └── tools/            # Typed tool contracts + an in-memory mock data store
 ```
 
@@ -783,3 +783,7 @@ Rung order is `EUNOMIA_CLASSIFIER_LADDER` (model ids, weakest first, `azure:<dep
 ## Live-model telemetry
 
 Every live-model request in a turn (each classifier rung and the reply composer) is recorded as an `llmCalls` entry: purpose, provider, model, duration, attempts, token counts, confidence and an error class. It never includes prompts or replies. The entries appear in the chat response's `telemetry`, in the stored trace record (token totals are summed), and in Langfuse as child `generation` spans under the turn span. The Observability card shows them with a pipeline timing waterfall; offline turns say plainly that no live model was called.
+
+## Licence
+
+Eunomia is proprietary to iCode.net Limited: see [`LICENSE`](LICENSE). The code is public so that it can be inspected; using, copying or distributing it needs a written agreement with iCode.net Limited (byron@icode.net). The packages it depends on keep their own licences, listed in the SBOM that CI writes.
