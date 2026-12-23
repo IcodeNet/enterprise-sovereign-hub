@@ -57,9 +57,11 @@ Added by [PR #50](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/50) 
   - [`apps/api/src/routes/public-api-spec.test.ts`](../../apps/api/src/routes/public-api-spec.test.ts): the committed spec is what the code generates, and every public route is in it and nothing else is.
   - [`packages/client/src/drift.test.ts`](../../packages/client/src/drift.test.ts): every path and method in the spec has a client method, the client has no method the spec does not describe, each method sends the method and path the spec gives, and the committed generated types are what the generator makes now.
   - [`apps/api/src/public-client.e2e.test.ts`](../../apps/api/src/public-client.e2e.test.ts): starts the real API on `127.0.0.1` and runs a partner's flow through the **built** client (so `pnpm build` must run first, which CI does).
-- **Status: private.** Its `package.json` says "Not published: no licence has been chosen yet." The README tells a developer to use it from inside the workspace with `"@eunomia/client": "workspace:*"`. The [public API's status table](../public-api.md#status) lists it as item 10, "Done … Private until a licence is chosen".
+- **Status: private.** Its `package.json` says "Not published: no licence has been chosen yet." The README tells a developer to use it from inside the workspace with `"@eunomia/client": "workspace:*"`. The [public API's status table](../public-api.md#status) lists it as item 10, "Done … Private until a licence is chosen". (The 15 December record; since 20 Dec 2026 see item 12 in section 4.)
 
 ### 1.3 Licence
+
+*Since 20 Dec 2026 the owner has chosen a proprietary licence and it is in place: see item 12 in section 4. The findings below are the 15 December record.*
 
 - **No licence file anywhere** in the repository: no `LICENSE`, `LICENCE` or `COPYING` at the root, in `eunomia/` or in any package (searched with `find -iname "LICENSE*"`, outside `node_modules`). GitHub's own reading of the repository agrees: licence "none".
 - **No `license` field** in any of the ten `package.json` files of the workspace.
