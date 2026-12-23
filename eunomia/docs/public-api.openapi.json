@@ -33,13 +33,15 @@
                   "id": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 256
+                    "maxLength": 256,
+                    "description": "Your own id for the conversation, 1 to 256 characters. Starting again with the same id returns the conversation already started, so a retry is safe."
                   },
                   "customer_id": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128,
-                    "pattern": "^[^\\u0000]*$"
+                    "pattern": "^[^\\u0000]*$",
+                    "description": "Your id for the customer, 1 to 128 characters, compared exactly as sent. Your partner must have been allowed to act for this customer."
                   },
                   "channel": {
                     "type": "string",
@@ -47,14 +49,16 @@
                       "web",
                       "email",
                       "api"
-                    ]
+                    ],
+                    "description": "Where the customer is talking to you: web, email or api."
                   },
                   "metadata": {
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
                     },
-                    "additionalProperties": {}
+                    "additionalProperties": {},
+                    "description": "Any JSON object of yours, up to 4 KB, returned as sent. It may hold personal data, so it is erased with the customer."
                   }
                 },
                 "required": [
@@ -76,13 +80,16 @@
                   "type": "object",
                   "properties": {
                     "id": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Your id for the conversation, as you sent it."
                     },
                     "customer_id": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Your id for the customer, as you sent it."
                     },
                     "channel": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The channel you gave when you started it."
                     },
                     "status": {
                       "type": "string",
@@ -90,27 +97,34 @@
                         "open",
                         "with_person",
                         "finished"
-                      ]
+                      ],
+                      "description": "open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages."
                     },
                     "assignee_type": {
                       "type": "string",
                       "enum": [
                         "agent",
                         "person"
-                      ]
+                      ],
+                      "description": "Who is handling the conversation: the agent, or a person of your team."
                     },
                     "assignee_id": {
+                      "description": "Your id for the person handling it; null while the agent is.",
                       "type": [
                         "string",
                         "null"
                       ]
                     },
-                    "metadata": {},
+                    "metadata": {
+                      "description": "Your metadata, as you sent it; null if you sent none."
+                    },
                     "created": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "When it was started: an ISO 8601 date and time, in UTC."
                     },
                     "updated": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "When it last changed: an ISO 8601 date and time, in UTC."
                     }
                   },
                   "required": [
@@ -136,10 +150,12 @@
                   "type": "object",
                   "properties": {
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The kind of failure: one of the codes in the error catalogue."
                     },
                     "message": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "What went wrong, for your developer; not for the customer."
                     },
                     "details": {
                       "type": "object",
@@ -189,13 +205,16 @@
                   "type": "object",
                   "properties": {
                     "id": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Your id for the conversation, as you sent it."
                     },
                     "customer_id": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Your id for the customer, as you sent it."
                     },
                     "channel": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The channel you gave when you started it."
                     },
                     "status": {
                       "type": "string",
@@ -203,27 +222,34 @@
                         "open",
                         "with_person",
                         "finished"
-                      ]
+                      ],
+                      "description": "open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages."
                     },
                     "assignee_type": {
                       "type": "string",
                       "enum": [
                         "agent",
                         "person"
-                      ]
+                      ],
+                      "description": "Who is handling the conversation: the agent, or a person of your team."
                     },
                     "assignee_id": {
+                      "description": "Your id for the person handling it; null while the agent is.",
                       "type": [
                         "string",
                         "null"
                       ]
                     },
-                    "metadata": {},
+                    "metadata": {
+                      "description": "Your metadata, as you sent it; null if you sent none."
+                    },
                     "created": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "When it was started: an ISO 8601 date and time, in UTC."
                     },
                     "updated": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "When it last changed: an ISO 8601 date and time, in UTC."
                     },
                     "turns": {
                       "type": "array",
@@ -233,22 +259,28 @@
                           "number": {
                             "type": "integer",
                             "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
+                            "maximum": 9007199254740991,
+                            "description": "The turn's place in the conversation: 1, 2, 3 and so on."
                           },
                           "at": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "When the turn was answered: an ISO 8601 date and time, in UTC."
                           },
                           "message": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "What the customer wrote."
                           },
                           "reply": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "What the agent answered."
                           },
                           "intent": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "What the agent took the message to be about."
                           },
                           "trace_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "The turn's trace id, to quote to support."
                           }
                         },
                         "required": [
@@ -259,7 +291,8 @@
                           "intent",
                           "trace_id"
                         ]
-                      }
+                      },
+                      "description": "Every answered message (a turn), oldest first."
                     }
                   },
                   "required": [
@@ -286,10 +319,12 @@
                   "type": "object",
                   "properties": {
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The kind of failure: one of the codes in the error catalogue."
                     },
                     "message": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "What went wrong, for your developer; not for the customer."
                     },
                     "details": {
                       "type": "object",
@@ -340,12 +375,14 @@
                   "id": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 256
+                    "maxLength": 256,
+                    "description": "Your own id for this message, 1 to 256 characters. Sending the same id again returns the stored reply; the same id with a different body is refused."
                   },
                   "body": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 2000
+                    "maxLength": 2000,
+                    "description": "What the customer wrote, 1 to 2,000 characters."
                   }
                 },
                 "required": [
@@ -369,10 +406,12 @@
                       "type": "object",
                       "properties": {
                         "id": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "Your id for the conversation."
                         },
                         "customer_id": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "Your id for the customer."
                         },
                         "status": {
                           "type": "string",
@@ -380,62 +419,77 @@
                             "open",
                             "with_person",
                             "finished"
-                          ]
+                          ],
+                          "description": "open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages."
                         }
                       },
                       "required": [
                         "id",
                         "customer_id",
                         "status"
-                      ]
+                      ],
+                      "description": "The conversation after this turn."
                     },
                     "body": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The agent's reply, to show the customer as it is."
                     },
                     "intent": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "What the agent took the message to be about (write: it offers a card). New values may appear."
                     },
                     "outcome": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "What happened to the turn, for example reply_served (answered), input_blocked (the message was refused) or handed_to_person. A refusal is still a 200. New values may appear."
                     },
                     "last_customer_message_id": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Your id for the message this reply answers."
                     },
                     "trace_id": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The turn's trace id, to quote to support."
                     },
                     "handoff": {
                       "type": "object",
                       "properties": {
                         "kind": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "Why it was handed over, for example a complaint."
                         },
                         "reference": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "The reference the customer was given."
                         }
                       },
                       "required": [
                         "kind",
                         "reference"
-                      ]
+                      ],
+                      "description": "Set when the agent handed the conversation to a person of your team."
                     },
                     "write_request": {
                       "type": "object",
                       "properties": {
                         "write_id": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "The write's id: send the customer's press to POST /public/v1/writes/{write_id}/confirm."
                         },
                         "write": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "Which kind of change it is, as the installation names it (for example giving notice)."
                         },
                         "title": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "The card's heading, to show as sent."
                         },
                         "offer": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "The card's text: what will happen if the customer confirms."
                         },
                         "legend": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "The heading over the choices: \"Account\" (giving notice) or \"Collection\" (a missed bin)."
                         },
                         "options": {
                           "type": "array",
@@ -443,13 +497,16 @@
                             "type": "object",
                             "properties": {
                               "account_id": {
-                                "type": "string"
+                                "type": "string",
+                                "description": "The choice's id, sent back as account_id on confirm: an account, or a collection."
                               },
                               "account": {
-                                "type": "string"
+                                "type": "string",
+                                "description": "The choice's name, to show."
                               },
                               "line": {
-                                "type": "string"
+                                "type": "string",
+                                "description": "A line of detail under the name, to show."
                               },
                               "part": {
                                 "anyOf": [
@@ -459,17 +516,20 @@
                                       "min_minor_units": {
                                         "type": "integer",
                                         "minimum": -9007199254740991,
-                                        "maximum": 9007199254740991
+                                        "maximum": 9007199254740991,
+                                        "description": "The smallest part allowed, in pence."
                                       },
                                       "max_minor_units": {
                                         "type": "integer",
                                         "minimum": -9007199254740991,
-                                        "maximum": 9007199254740991
+                                        "maximum": 9007199254740991,
+                                        "description": "The largest part allowed, in pence."
                                       },
                                       "whole_minor_units": {
                                         "type": "integer",
                                         "minimum": -9007199254740991,
-                                        "maximum": 9007199254740991
+                                        "maximum": 9007199254740991,
+                                        "description": "The whole balance, in pence."
                                       }
                                     },
                                     "required": [
@@ -481,7 +541,8 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "Set when the bank allows the change on part of the balance, with its limits; null: the whole only."
                               }
                             },
                             "required": [
@@ -490,19 +551,23 @@
                               "line",
                               "part"
                             ]
-                          }
+                          },
+                          "description": "The choices the customer picks one of."
                         },
                         "confirm_label": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "The words on the card's button."
                         },
                         "warning": {
+                          "description": "Set when the change cannot be undone once made: show it on the card. Otherwise null.",
                           "type": [
                             "string",
                             "null"
                           ]
                         },
                         "expires": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "Until when the card can be confirmed (15 minutes): an ISO 8601 date and time, in UTC."
                         }
                       },
                       "required": [
@@ -515,7 +580,8 @@
                         "confirm_label",
                         "warning",
                         "expires"
-                      ]
+                      ],
+                      "description": "A change the customer asked for, offered as a card for your app to show. Nothing is sent until you relay the customer's press to POST /public/v1/writes/{write_id}/confirm."
                     }
                   },
                   "required": [
@@ -538,10 +604,12 @@
                   "type": "object",
                   "properties": {
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The kind of failure: one of the codes in the error catalogue."
                     },
                     "message": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "What went wrong, for your developer; not for the customer."
                     },
                     "details": {
                       "type": "object",
@@ -594,12 +662,14 @@
                     "enum": [
                       "agent",
                       "person"
-                    ]
+                    ],
+                    "description": "person: one of your team takes over and the agent stops answering; agent: hand it back."
                   },
                   "assignee_id": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 128
+                    "maxLength": 128,
+                    "description": "Your id for the person who takes over, 1 to 128 characters."
                   }
                 },
                 "required": [
@@ -619,13 +689,16 @@
                   "type": "object",
                   "properties": {
                     "id": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Your id for the conversation, as you sent it."
                     },
                     "customer_id": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Your id for the customer, as you sent it."
                     },
                     "channel": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The channel you gave when you started it."
                     },
                     "status": {
                       "type": "string",
@@ -633,27 +706,34 @@
                         "open",
                         "with_person",
                         "finished"
-                      ]
+                      ],
+                      "description": "open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages."
                     },
                     "assignee_type": {
                       "type": "string",
                       "enum": [
                         "agent",
                         "person"
-                      ]
+                      ],
+                      "description": "Who is handling the conversation: the agent, or a person of your team."
                     },
                     "assignee_id": {
+                      "description": "Your id for the person handling it; null while the agent is.",
                       "type": [
                         "string",
                         "null"
                       ]
                     },
-                    "metadata": {},
+                    "metadata": {
+                      "description": "Your metadata, as you sent it; null if you sent none."
+                    },
                     "created": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "When it was started: an ISO 8601 date and time, in UTC."
                     },
                     "updated": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "When it last changed: an ISO 8601 date and time, in UTC."
                     }
                   },
                   "required": [
@@ -679,10 +759,12 @@
                   "type": "object",
                   "properties": {
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The kind of failure: one of the codes in the error catalogue."
                     },
                     "message": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "What went wrong, for your developer; not for the customer."
                     },
                     "details": {
                       "type": "object",
@@ -732,13 +814,16 @@
                   "type": "object",
                   "properties": {
                     "id": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Your id for the conversation, as you sent it."
                     },
                     "customer_id": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Your id for the customer, as you sent it."
                     },
                     "channel": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The channel you gave when you started it."
                     },
                     "status": {
                       "type": "string",
@@ -746,27 +831,34 @@
                         "open",
                         "with_person",
                         "finished"
-                      ]
+                      ],
+                      "description": "open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages."
                     },
                     "assignee_type": {
                       "type": "string",
                       "enum": [
                         "agent",
                         "person"
-                      ]
+                      ],
+                      "description": "Who is handling the conversation: the agent, or a person of your team."
                     },
                     "assignee_id": {
+                      "description": "Your id for the person handling it; null while the agent is.",
                       "type": [
                         "string",
                         "null"
                       ]
                     },
-                    "metadata": {},
+                    "metadata": {
+                      "description": "Your metadata, as you sent it; null if you sent none."
+                    },
                     "created": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "When it was started: an ISO 8601 date and time, in UTC."
                     },
                     "updated": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "When it last changed: an ISO 8601 date and time, in UTC."
                     }
                   },
                   "required": [
@@ -792,10 +884,12 @@
                   "type": "object",
                   "properties": {
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The kind of failure: one of the codes in the error catalogue."
                     },
                     "message": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "What went wrong, for your developer; not for the customer."
                     },
                     "details": {
                       "type": "object",
@@ -847,17 +941,20 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128,
-                    "pattern": "^[^\\u0000]*$"
+                    "pattern": "^[^\\u0000]*$",
+                    "description": "The customer the card was offered to. You vouch that this customer pressed the button."
                   },
                   "account_id": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 64
+                    "maxLength": 64,
+                    "description": "The option the customer chose: its account_id from the card."
                   },
                   "amount_minor_units": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 9007199254740991,
+                    "description": "The part of the balance the customer chose, in pence. Leave it out for the whole."
                   }
                 },
                 "required": [
@@ -878,10 +975,12 @@
                   "type": "object",
                   "properties": {
                     "write_id": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The write's id."
                     },
                     "write": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Which kind of change it is, as the installation names it."
                     },
                     "status": {
                       "type": "string",
@@ -892,9 +991,11 @@
                         "refused",
                         "unconfirmed",
                         "expired"
-                      ]
+                      ],
+                      "description": "offered: shown, not yet confirmed; sending: a confirmation is waiting for your system's answer; done and refused: final; unconfirmed: no answer could be trusted, so confirming again is safe; expired: too late, the customer asks again."
                     },
                     "account_id": {
+                      "description": "The option that was confirmed; null while none has been.",
                       "type": [
                         "string",
                         "null"
@@ -910,16 +1011,19 @@
                         {
                           "type": "null"
                         }
-                      ]
+                      ],
+                      "description": "The part that was confirmed, in pence; null for the whole or while none has been."
                     },
                     "message": {
+                      "description": "What to tell the customer, in the installation's words; null while nothing has happened.",
                       "type": [
                         "string",
                         "null"
                       ]
                     },
                     "can_confirm": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "description": "Whether confirming (again) would send: true for an offered card in time, or an unconfirmed one within 24 hours."
                     }
                   },
                   "required": [
@@ -943,10 +1047,12 @@
                   "type": "object",
                   "properties": {
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The kind of failure: one of the codes in the error catalogue."
                     },
                     "message": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "What went wrong, for your developer; not for the customer."
                     },
                     "details": {
                       "type": "object",
@@ -994,7 +1100,8 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 128,
-              "pattern": "^[^\\u0000]*$"
+              "pattern": "^[^\\u0000]*$",
+              "description": "The customer the card was offered to."
             }
           }
         ],
@@ -1007,10 +1114,12 @@
                   "type": "object",
                   "properties": {
                     "write_id": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The write's id."
                     },
                     "write": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Which kind of change it is, as the installation names it."
                     },
                     "status": {
                       "type": "string",
@@ -1021,9 +1130,11 @@
                         "refused",
                         "unconfirmed",
                         "expired"
-                      ]
+                      ],
+                      "description": "offered: shown, not yet confirmed; sending: a confirmation is waiting for your system's answer; done and refused: final; unconfirmed: no answer could be trusted, so confirming again is safe; expired: too late, the customer asks again."
                     },
                     "account_id": {
+                      "description": "The option that was confirmed; null while none has been.",
                       "type": [
                         "string",
                         "null"
@@ -1039,16 +1150,19 @@
                         {
                           "type": "null"
                         }
-                      ]
+                      ],
+                      "description": "The part that was confirmed, in pence; null for the whole or while none has been."
                     },
                     "message": {
+                      "description": "What to tell the customer, in the installation's words; null while nothing has happened.",
                       "type": [
                         "string",
                         "null"
                       ]
                     },
                     "can_confirm": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "description": "Whether confirming (again) would send: true for an offered card in time, or an unconfirmed one within 24 hours."
                     }
                   },
                   "required": [
@@ -1072,10 +1186,12 @@
                   "type": "object",
                   "properties": {
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The kind of failure: one of the codes in the error catalogue."
                     },
                     "message": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "What went wrong, for your developer; not for the customer."
                     },
                     "details": {
                       "type": "object",
