@@ -52,9 +52,11 @@ Eunomia records one of eight outcomes for every turn (`PolicyAuditOutcome` in `a
 | `approval_asked` | The action needs a person's approval before it goes ahead. | `approval_checkpoint` |
 | `passed_to_person` | The conversation was handed to a person (a complaint, or a customer who needs care). | `handed_to_person` |
 | `refused` | The message or the reply was blocked, or policy did not allow the action. | `input_blocked`, `output_blocked`, `policy_denied` |
-| `failed` | The turn could not complete, and failed closed. | `turn_failed`, `policy_misconfiguration` |
+| `failed` | The turn could not complete, and failed closed (it stopped without answering rather than guess). | `turn_failed`, `policy_misconfiguration` |
 
-A change card (a write the customer must confirm, such as giving notice) is served with the reply, so it counts as `answered`; the card itself is not part of this version of the contract.
+A change card (a write the customer must confirm, such as giving notice; `writeRequest` on the chat route, `write_request` on the partner API) is served with the reply, so it counts as `answered`, not `consent_asked`: the assistant has done its part, and the customer's Confirm is a separate action that the next turn records. The card itself is not part of this version of the contract.
+
+The player's own seven turn kinds (`turnKind` in `apps/web/app/chat/model/scenario-player.ts`, read from `SentTurn` in `hooks/useChatTurns.ts`) are finer than the six contract outcomes. Two differ: `not_understood` (an answer whose `intent` is `unknown`), and the split of `refused` into `blocked` (input or output blocked) and `declined` (`policy_denied`). For Eunomia the player rebuilds all seven from `outcome`, `assistantOutcome` and `intent`; for another assistant it has only the six `outcome` values.
 
 ### Eunomia's `whatRan` keys
 
@@ -73,6 +75,7 @@ What the partner API does not give today, so the adapter cannot meet the whole c
 - **Consent asked.** The partner API reply has no consent card, so `consent_asked` cannot be told from `answered` through it.
 - **`whatRan`.** The reply carries none of `TurnContext`. The trace export has the model; the rest is kept with the stored conversation, which only the developer routes read.
 - **`experimentTag`.** The partner API has no experiment field; the developer chat route tags traces today (`experimentId`).
+- **Failed turns.** A failed turn (`turn_failed` and the other kinds in the error catalogue) comes back as an HTTP error (`publicErrorFromCatalogue` in `apps/api/src/routes/public-api.ts`), which `@eunomia/client` throws as `EunomiaApiError`, not as a reply with `outcome: "turn_failed"`. The adapter must catch an error that carries a trace id and return it as `failed`; `playTurn` throws only when the turn could not be asked at all.
 
 ## 2. The telemetry contract
 
@@ -109,4 +112,4 @@ So step 3 of the plan (the widget) starts by sending these names beside the Lang
 
 Eunomia serves no spans of its own. The widget reads them from **Langfuse's API**, which keeps the spans Eunomia sends it, or from an **OpenTelemetry collector** (a service that receives spans and passes them on) or a store behind one (`SpanSource` in the package). Beside the spans it reads the trace export, `GET /v1/traces/:traceId`. Eunomia's live event stream (`apps/api/src/realtime/event-bus.ts`) stays Eunomia's own and is not part of this contract.
 
-As a dashboard of its own, the widget will also need its own sign-in and roles, a view across customers (today's event stream is one per customer, and trace reads follow the record-access check), and a stated rule on what is masked before it is shown.
+As a dashboard of its own, the widget will also need its own sign-in and roles, a view across customers (today's event stream is one per customer, and trace reads follow the record-access check, which lets a user read only the records they are allowed to see), and a stated rule on what is masked before it is shown.

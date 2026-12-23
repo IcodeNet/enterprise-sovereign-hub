@@ -41,8 +41,8 @@
  * its files are listed below as one more group, SCENARIO_PLAYER. Every import
  * from one of those files into the rest of Eunomia is a tie the move must cut.
  * Today's ties are recorded in scripts/scenario-player-baseline.json; --check
- * fails only when a NEW one appears, and prints a reminder for an entry that
- * is no longer needed, so each move pull request can shrink the list.
+ * fails when a NEW one appears and when a recorded one has gone (delete its
+ * entry in the same pull request), so the list only shrinks.
  * The Scenario Player files still count as core for the check above.
  *   node scripts/check-boundaries.mjs --write-player-baseline
  *                                                write today's Scenario Player
@@ -366,14 +366,23 @@ if (process.argv.includes("--check")) {
         "  Do not add the pair to scripts/scenario-player-baseline.json: that list only shrinks.",
       ].join("\n"),
     );
-  if (added.length || stale.length || domainToOther.length || playerAdded.length) process.exit(1);
-  console.log(`boundaries ok: ${keys.length} known core->domain pairs, none new`);
   for (const k of playerGone)
-    console.log(`Scenario Player baseline entry no longer needed, please delete it: ${k}`);
-  console.log(
-    `scenario player ok: ${playerKeys.length} known imports into Eunomia, none new` +
-      (playerGone.length ? ` (${playerGone.length} baseline entries to delete)` : ""),
-  );
+    console.error(`Scenario Player baseline entry whose import is gone (delete it): ${k}`);
+  if (playerGone.length)
+    console.error(
+      "  What to do: delete these entries from scripts/scenario-player-baseline.json in the same\n" +
+        "  pull request that cut the import, so the list only shrinks and the tie cannot come back unseen.",
+    );
+  if (
+    added.length ||
+    stale.length ||
+    domainToOther.length ||
+    playerAdded.length ||
+    playerGone.length
+  )
+    process.exit(1);
+  console.log(`boundaries ok: ${keys.length} known core->domain pairs, none new`);
+  console.log(`scenario player ok: ${playerKeys.length} known imports into Eunomia, none new`);
   process.exit(0);
 }
 

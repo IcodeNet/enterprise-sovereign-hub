@@ -337,7 +337,7 @@ test("a Scenario Player import already in the baseline passes", () => {
   assert.match(run.stdout, /scenario player ok: 1 known imports into Eunomia, none new/);
 });
 
-test("a baseline entry whose import is gone passes, with a reminder to delete it", () => {
+test("a baseline entry whose import is gone fails, so the list only shrinks", () => {
   const run = check(
     fakeTree(
       { ...playerBase, [PLAYER_WEB]: "export const p = 1;\n" },
@@ -345,12 +345,11 @@ test("a baseline entry whose import is gone passes, with a reminder to delete it
       [`${PLAYER_WEB} -> ${WEB_API}`],
     ),
   );
-  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.status, 1, run.stdout);
   assert.match(
-    run.stdout,
-    /Scenario Player baseline entry no longer needed, please delete it: apps\/web\/app\/chat\/components\/ScenarioPlayer\.tsx -> apps\/web\/app\/chat\/model\/api\.ts/,
+    run.stderr,
+    /Scenario Player baseline entry whose import is gone \(delete it\): apps\/web\/app\/chat\/components\/ScenarioPlayer\.tsx -> apps\/web\/app\/chat\/model\/api\.ts/,
   );
-  assert.match(run.stdout, /\(1 baseline entries to delete\)/);
 });
 
 test("imports inside the Scenario Player, and from Eunomia into it, are not counted", () => {
