@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 248,
-    "combinedSha256": "fea5932641263dec9ece2838758a0c196a855a6a4a5bb5f1f3d57478959f3a1b",
+    "combinedSha256": "2731cdc538c1ab236535ff1cd8e1f9c64c0b37f42f1bd82a5731e97e3eaa6625",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -1284,7 +1284,7 @@
       {
         "path": "pnpm-lock.yaml",
         "kind": "config",
-        "sha256": "993a7b025904449c6bab1e00729575eac065b4c73b0171c3c5d648ce78b5db30",
+        "sha256": "50a9e317f0d4ad59bb1d3d0352601dd1f148e28a76afe41b9ac168bffc8a999d",
         "reason": "the lockfile: the exact version of every third-party package (installed with --frozen-lockfile, which fails rather than change a version)"
       },
       {

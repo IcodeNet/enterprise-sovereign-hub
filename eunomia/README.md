@@ -16,6 +16,7 @@ eunomia/
 │   └── partner-chat/    # runnable partner example using @eunomia/client, run by CI
 └── packages/
     ├── client/           # @eunomia/client: typed client for the public API (not published; proprietary, see LICENSE)
+    ├── scenario-contract/ # @eunomia/scenario-contract: the Scenario Player's turn and telemetry contracts, as types only
     └── tools/            # Typed tool contracts + an in-memory mock data store
 ```
 
@@ -24,6 +25,14 @@ eunomia/
   methods, and a typed `EunomiaApiError`. See `packages/client/README.md`.
   A runnable example that CI checks is in
   [`examples/partner-chat`](examples/partner-chat/README.md).
+
+- `packages/scenario-contract` — `@eunomia/scenario-contract`, the two
+  contracts the Scenario Player will use once it moves out of Eunomia: the
+  turn it plays through an assistant (`TurnRequest`, `TurnResult`,
+  `TurnPlayer`) and the pinned OpenTelemetry GenAI span names a telemetry
+  view reads. Types only, with no dependency on any other Eunomia package;
+  nothing uses them yet. See
+  [`docs/scenario-player-contract.md`](docs/scenario-player-contract.md).
 
 - `packages/tools` — the same five tools described in the book's capstone
   (`getAccountDetails`, `getFscsCoverage`, `getAvailableProducts`,
