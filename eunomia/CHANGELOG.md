@@ -117,7 +117,7 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   sends it through two new web pass-throughs to the API's existing decision
   routes, which keep their own reviewer-only checks (`approval.decide`,
   `challenge.setStatus`). No new permission or rule
-  ([#PRNUM](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/PRNUM)).
+  ([#213](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/213)).
 - Traces and evaluation results record which version of the answer checks ran
   ([#68](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/68)).
 - For operators: a graceful stop on `SIGTERM` (the signal a platform sends before
