@@ -2,7 +2,8 @@
   "name": "@eunomia/client",
   "version": "0.1.0",
   "private": true,
-  "description": "Client for the Eunomia public API (/public/v1). Not published: no licence has been chosen yet.",
+  "description": "Client for the Eunomia public API (/public/v1). Not published; proprietary to iCode.net Limited (see the LICENSE file in eunomia/).",
+  "license": "UNLICENSED",
   "files": [
     "dist"
   ],

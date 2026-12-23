@@ -85,7 +85,8 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   [#45](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/45)).
 - `@eunomia/client`, a typed TypeScript client for the partner API, generated from
   its specification. It is used inside this workspace only and is not published
-  until a licence is chosen
+  (proprietary since 23 Dec 2026, see `LICENSE`; publishing is a separate owner
+  decision)
   ([#50](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/50)).
 - Customer grants for partners: `platform-key grant-customer`, `revoke-customer` and
   `list-customers`, and `platform-key --help` that works without a database
@@ -132,6 +133,11 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Changed
 
+- Eunomia is now proprietary to iCode.net Limited (owner decision, 20 Dec 2026):
+  a `LICENSE` file in `eunomia/` (all rights reserved; use needs a written
+  agreement) and `"license": "UNLICENSED"`, npm's value for a package offered
+  under no licence, in every `package.json`. Every package stays private
+  ([#199](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/199)).
 - The web app now runs on Next.js 16 (was 15), the framework that serves the chat
   page and its `/api/*` routes. Nothing changes for people using it. For people who
   run or build it: Next.js 16 needs Node.js 20.9 or later (the images and CI use

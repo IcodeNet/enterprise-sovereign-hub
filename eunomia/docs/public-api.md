@@ -371,8 +371,9 @@ Additions pass. When it fails, make the change additive or ask the owner for
 `/public/v2`; the baseline is replaced only for a deliberate new major version,
 an owner decision ([`docs/api-baselines/README.md`](api-baselines/README.md)).
 
-**Client.** `packages/client` (`@eunomia/client`, workspace-only until a
-licence is chosen) is a TypeScript client generated from the specification; a
+**Client.** `packages/client` (`@eunomia/client`, workspace-only; proprietary,
+see [`LICENSE`](../LICENSE); publishing it is a separate owner decision, doc 22
+item 13) is a TypeScript client generated from the specification; a
 test fails if a route has no client method. See `packages/client/README.md`.
 
 ## Writes: a change on the customer's account
@@ -448,4 +449,4 @@ updated as each lands.
 | 7 | Web app no longer carries a token | Waiting on the owner: how a customer of the hosted web app signs in (a platform embedding the agent calls this API from its own server and does not need it) |
 | 8 | Generated specification | Done: `docs/public-api.openapi.json`, `pnpm --filter @eunomia/api public-openapi` |
 | 9 | Writes (giving notice; a council's missed bin) | Done 2026-11-27: the card in the message reply, `POST /writes/{id}/confirm`, `GET /writes/{id}`; `src/writes/public-writes.test.ts` against the fictional savings platform. 2026-11-28: the card's `legend`; a missed bin runs the same routes (`src/writes/missed-bin.test.ts`) |
-| 10 | Client SDK (`@eunomia/client`, E12) | Done: `packages/client`; drift test against the specification, and `apps/api/src/public-client.e2e.test.ts` against the real API. Private until a licence is chosen |
+| 10 | Client SDK (`@eunomia/client`, E12) | Done: `packages/client`; drift test against the specification, and `apps/api/src/public-client.e2e.test.ts` against the real API. Private and proprietary (see `LICENSE`); publishing is a separate owner decision (doc 22 item 13) |
