@@ -140,6 +140,14 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   request: from a fresh checkout it installs with `--frozen-lockfile`, builds, starts
   the API on a throwaway database, makes a platform key and a customer grant, and runs
   the partner example against it ([#201](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/201)).
+- For contributors: the Scenario Player's two contracts, written down before it moves
+  out of Eunomia: `@eunomia/scenario-contract` (types only, used by nothing yet) and
+  [`docs/scenario-player-contract.md`](docs/scenario-player-contract.md), which explains
+  the turn contract, how Eunomia's partner API will meet it, and the pinned
+  OpenTelemetry GenAI conventions (v1.41.0) a telemetry view reads. The layer boundary
+  check now also records every import from the Scenario Player's files into the rest
+  of Eunomia (`scripts/scenario-player-baseline.json`, 27 file pairs today) and fails
+  only on a new one.
 
 ### Changed
 
