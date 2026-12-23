@@ -96,6 +96,7 @@ import { registerInstallationRoutes } from "./routes/installation.js";
 import { registerDevInstallationRoutes } from "./routes/dev-installation.js";
 import { collectPlatformKeyRoutes, registerDevPolicyRoutes } from "./routes/dev-policy.js";
 import { registerDevSettingsRoutes } from "./routes/dev-settings.js";
+import { registerDevPartnersRoutes } from "./routes/dev-partners.js";
 import { releaseFromEnv } from "./admin/settings-view.js";
 import { publicKeyLimitPerMinute } from "./platform/authenticate.js";
 import {
@@ -1289,6 +1290,13 @@ export function buildApp(options: BuildAppOptions = {}) {
     onBreakerReadError: (error) =>
       app.log.warn({ err: error }, "settings panel: could not list open model quota breakers"),
   });
+  // The partner and key list: the public API's own stores, read only, never a key's secret
+  // or hash (E09, doc 23 item 4). No public API (no database) means no partners to list.
+  registerDevPartnersRoutes(
+    app,
+    options.devTools ?? devToolsEnabled(),
+    publicStores ? { keys: publicStores.keys, customerGrants: publicStores.customerGrants } : null,
+  );
   registerAlertRoutes(app, {
     guard: alertGuard,
     secret: options.alertWebhookSecret ?? process.env.EUNOMIA_LANGFUSE_WEBHOOK_SECRET,

@@ -15,7 +15,8 @@ eunomia/
 ├── examples/
 │   └── partner-chat/    # runnable partner example using @eunomia/client, run by CI
 └── packages/
-    ├── client/           # @eunomia/client: typed client for the public API (not published: no licence chosen)
+    ├── client/           # @eunomia/client: typed client for the public API (not published; proprietary, see LICENSE)
+    ├── scenario-contract/ # @eunomia/scenario-contract: the Scenario Player's turn and telemetry contracts, as types only
     └── tools/            # Typed tool contracts + an in-memory mock data store
 ```
 
@@ -23,7 +24,20 @@ eunomia/
   (`/public/v1`): `createEunomiaClient({ baseUrl, platformKey })`, typed
   methods, and a typed `EunomiaApiError`. See `packages/client/README.md`.
   A runnable example that CI checks is in
-  [`examples/partner-chat`](examples/partner-chat/README.md).
+  [`examples/partner-chat`](examples/partner-chat/README.md). The partner API's
+  reference page, [`docs/public-api-reference.md`](docs/public-api-reference.md)
+  (every route, its key scope, request and response fields, errors and an
+  example), is generated from the API's own code by
+  `pnpm --filter @eunomia/api public-api-reference`; `--check` (run by CI) fails
+  when it is out of date.
+
+- `packages/scenario-contract` — `@eunomia/scenario-contract`, the two
+  contracts the Scenario Player will use once it moves out of Eunomia: the
+  turn it plays through an assistant (`TurnRequest`, `TurnResult`,
+  `TurnPlayer`) and the pinned OpenTelemetry GenAI span names a telemetry
+  view reads. Types only, with no dependency on any other Eunomia package;
+  nothing uses them yet. See
+  [`docs/scenario-player-contract.md`](docs/scenario-player-contract.md).
 
 - `packages/tools` — the same five tools described in the book's capstone
   (`getAccountDetails`, `getFscsCoverage`, `getAvailableProducts`,
@@ -305,6 +319,56 @@ stopping anything, so no paused process is left behind. CI runs only its unit
 tests (`scripts/fault-db.test.mjs`). Linux only (it reads `/proc` to find the
 database's processes). Results and what they show:
 `docs/industrialisation/19-e11-resilience-inventory.md`, section 4, item 3.
+
+### Clean-install check
+
+```sh
+pnpm clean-install:check                  # check the current commit from a fresh checkout
+pnpm clean-install:check --ref <commit>   # another commit, branch or tag
+pnpm clean-install:check --help
+```
+
+`scripts/clean-install.mjs` repeats the getting-started trial of
+[doc 22](docs/industrialisation/22-e12-packaging-inventory.md), section 2 (E12,
+section 4, item 9). It makes a fresh checkout of the commit (a git worktree, a
+second copy of the repository holding only what git tracks, under the temporary
+folder; your uncommitted changes are not in it), runs
+`pnpm install --frozen-lockfile` and `pnpm build` there, starts that copy's API
+offline on a throwaway PostgreSQL of its own (the load test's setup,
+`scripts/offline-harness.mjs`), waits for `/ready` to say ready with its stores in
+the database, makes a platform key and grants it `customer-001` with
+`platform-key`, and runs the partner example (`examples/partner-chat`) with that
+key, which must get a served reply and a trace id. It prints each step's time,
+never prints the key's secret, refuses to run with a model key set, passes none of
+your shell's database settings on, and at the end stops any command still
+running (with everything it started), the API and the database, and removes the
+checkout, before it says whether the check passed; if any of that fails it says
+what was left and exits 1. It needs git, pnpm and PostgreSQL's server programs (`initdb`
+and `pg_ctl`, found with `pg_config` or given with `--pg-bin`), but not Docker.
+It is not called `pnpm clean-install`: that is pnpm's own name for `pnpm ci`,
+which deletes `node_modules` and installs again. About 35 seconds on a two-core machine and 16 seconds in CI, most of it the build. "Eunomia checks" runs
+it on every pull request as "Clean-install check"; its unit tests
+(`scripts/clean-install.test.mjs`) run in `pnpm test`.
+
+### Upgrade check
+
+```sh
+pnpm upgrade:check                      # upgrade from the E00 baseline (9 Dec 2026) to this workspace
+pnpm upgrade:check --from <commit>      # from another commit, branch or tag
+pnpm upgrade:check --help
+```
+
+`scripts/upgrade-check.mjs` (E12, doc 22, section 4, item 10) installs the older
+version in a fresh checkout, starts it offline on a throwaway PostgreSQL, makes a
+platform key with its own `platform-key` and writes two conversations through the
+partner API, then starts this workspace's API on the same database and checks that
+both read back unchanged, that the same message again returns its stored reply,
+that new messages are served, that `platform-key list-customers --partner=legacy`
+lists the customer the upgrade granted, that no table or column was dropped
+or changed type, and that no table holds fewer rows. About 10 seconds; needs git, pnpm, PostgreSQL's server programs
+and the network for the older install, not Docker. Not in CI; its unit tests
+(`scripts/upgrade-check.test.mjs`) run in `pnpm test`. How to upgrade a real
+installation, step by step: [`docs/upgrading.md`](docs/upgrading.md).
 
 ## Auth model (clear mental model)
 
@@ -595,7 +659,7 @@ Current status:
 - Baseline escalation-policy eval coverage is implemented (prompt-injection block + unknown-intent bounded fallback cases).
 - Browser E2E is also enforced in CI (`pnpm e2e:playwright`).
   - The tests run against `next dev`, which compiles each route the first time it is asked for. Before the first test, `tests/playwright/global-setup.ts` asks every route under `apps/web/app/api` once with OPTIONS, which Next answers itself, so no route code runs. It does this on each web app the projects open (the developer-tools-on one and the developer-tools-off one, each address once), so no test spends its own 5 s time limit waiting for a compile (issue #130). It finds routes by Next's App Router rules: `route.ts`, `.js`, `.tsx` or `.jsx`; private `_folders` skipped; `(group)` and `@slot` folders left out of the URL; a `[param]` folder given the value `warm-up`; its unit test is `tests/playwright/global-setup.unit.ts`. If the web app stops answering, the error names the route and the address it tried (issue #133). Pages are not warmed: every test opens `/chat`, which Playwright's start-up check has already loaded. This adds about half a minute to a run from a fresh dev server.
-  - Two Playwright projects run. `chromium` runs against the usual web app and API, with developer tools on. `chromium-dev-tools-off` runs only `tests/playwright/dev-tools-off/` against a second web app and API started with developer tools off (`NEXT_PUBLIC_EUNOMIA_DEV_TOOLS=off`, `EUNOMIA_DEV_TOOLS=off`), as production runs by default. The web app fixes its switch when it is built, so "off" needs its own web server; this pair adds about half a minute. Their ports are 3002 and 8788 unless `EUNOMIA_E2E_DEV_TOOLS_OFF_WEB_PORT` or `EUNOMIA_E2E_DEV_TOOLS_OFF_API_PORT` say otherwise (`tests/playwright/e2e-servers.ts`). `tests/playwright/staff-role-matrix.spec.ts` is the browser role matrix for the staff panels (E09, doc 23 item 1): it signs in as the demo customer and the demo reviewer and checks what each sees in the Policy Studio, the Settings panel and the other developer panels, and that a customer calling a reviewer-only route from the page is refused with 403 (forbidden).
+  - Two Playwright projects run. `chromium` runs against the usual web app and API, with developer tools on. `chromium-dev-tools-off` runs only `tests/playwright/dev-tools-off/` against a second web app and API started with developer tools off (`NEXT_PUBLIC_EUNOMIA_DEV_TOOLS=off`, `EUNOMIA_DEV_TOOLS=off`), as production runs by default. The web app fixes its switch when it is built, so "off" needs its own web server; this pair adds about half a minute. Their ports are 3002 and 8788 unless `EUNOMIA_E2E_DEV_TOOLS_OFF_WEB_PORT` or `EUNOMIA_E2E_DEV_TOOLS_OFF_API_PORT` say otherwise (`tests/playwright/e2e-servers.ts`). `tests/playwright/staff-role-matrix.spec.ts` is the browser role matrix for the staff panels (E09, doc 23 item 1): it signs in as the demo customer and the demo reviewer and checks what each sees in the Policy Studio, the Settings panel, the partner and key list and the other developer panels, and that a customer calling a reviewer-only route from the page is refused with 403 (forbidden).
   - Accessibility: `tests/playwright/accessibility.spec.ts` runs axe (a free, open-source accessibility checker, through `@axe-core/playwright`) against WCAG 2.1 level AA (the Web Content Accessibility Guidelines, the usual standard), on the chat page signed out, as the demo customer (developer view and Customer view) and as the demo reviewer with the staff panels open. Any fault fails the test unless its `KNOWN_ISSUES` list names it with a reason; see `docs/industrialisation/23-e09-admin-portal-inventory.md`, section 3, item 2. It also checks directly that the message box is named "Message", because axe accepts the placeholder text as its name.
   - Waiting for the page to respond: `page.goto` returns when the browser's "load" event fires, which can be a little before React has taken over the page the server sent ("hydration"). Text typed, a token entered or a panel opened before then is lost, so a test that acts at once can fail now and then (issue #166). `waitForLivePage` in `tests/playwright/page-ready.ts` waits until the Observability pane says "Connected", which only the page's own code can show; use it in a developer-view test before its first typing or click.
   - Waiting for a reply: on a busy machine the `next dev` web server sometimes stalls for several seconds before it passes a chat turn to the API, which itself answers in milliseconds (issue #171). Give a reply check `TURN_REPLY_TIMEOUT_MS` from the same file (20 s: the worst stall seen, about 16 s, plus a margin) rather than the usual 5 s. A test that waits longer than 30 s in one step (for example a whole scenario set) must also raise its own time limit with `test.setTimeout`, or the longer wait is never reached.
@@ -732,6 +796,16 @@ calibration workflow depth, and direct deploy rollback actuation are not present
   pull-request checks run it as "Answer-check baseline is up to date"; its
   message says how to regenerate and review the report. See
   `docs/industrialisation/15-e05-verifier-baseline.md`.
+- `pnpm clean-install:check` — the clean-install check (E12): a fresh checkout,
+  `pnpm install --frozen-lockfile`, `pnpm build`, the API on a throwaway
+  database until `/ready`, a platform key and grant, and the partner example.
+  The pull-request checks run it as "Clean-install check". See "Clean-install
+  check" above and `docs/industrialisation/22-e12-packaging-inventory.md`,
+  section 4, item 9.
+- `pnpm upgrade:check` — the upgrade check (E12): an older version (default the
+  E00 baseline) writes through the partner API on a throwaway database, then this
+  version starts on it and must still read the data and serve new messages. Not
+  in CI. See "Upgrade check" above and `docs/upgrading.md`.
 - Real server + real browser round trip tested for all 5 intents (balance,
   coverage, products, FAQ, and a blocked prompt-injection attempt), plus
   observability-panel trace JSON export (`Load trace JSON` -> `Download JSON`) —
@@ -783,3 +857,7 @@ Rung order is `EUNOMIA_CLASSIFIER_LADDER` (model ids, weakest first, `azure:<dep
 ## Live-model telemetry
 
 Every live-model request in a turn (each classifier rung and the reply composer) is recorded as an `llmCalls` entry: purpose, provider, model, duration, attempts, token counts, confidence and an error class. It never includes prompts or replies. The entries appear in the chat response's `telemetry`, in the stored trace record (token totals are summed), and in Langfuse as child `generation` spans under the turn span. The Observability card shows them with a pipeline timing waterfall; offline turns say plainly that no live model was called.
+
+## Licence
+
+Eunomia is proprietary to iCode.net Limited: see [`LICENSE`](LICENSE). The code is public so that it can be inspected; using, copying or distributing it needs a written agreement with iCode.net Limited (byron@icode.net). The packages it depends on keep their own licences, listed in the SBOM that CI writes.

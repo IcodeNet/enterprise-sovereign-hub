@@ -124,7 +124,7 @@ export type FinishConversationResponse = {
   "updated": string;
 };
 
-/** The customer pressed Confirm on a write's card; one request goes to the platform's system, and its answer comes back (POST /public/v1/writes/{id}/confirm) */
+/** The customer pressed Confirm on a write's card; one request goes to your system, and its answer comes back (POST /public/v1/writes/{id}/confirm) */
 export type ConfirmWriteBody = {
   "customer_id": string;
   "account_id": string;

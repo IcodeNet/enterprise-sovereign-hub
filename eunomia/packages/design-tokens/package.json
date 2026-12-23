@@ -2,6 +2,7 @@
   "name": "@eunomia/design-tokens",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "files": [
     "dist/theme.css",
     "controls.css",

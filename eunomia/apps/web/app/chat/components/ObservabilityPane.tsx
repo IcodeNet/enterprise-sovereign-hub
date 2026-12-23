@@ -9,6 +9,7 @@ import type { RealtimeEvent, StreamStatus } from "../model/types";
 import { CustomerRecordView } from "./CustomerRecordView";
 import { InstallationPanel } from "./InstallationPanel";
 import { PolicyStudio } from "./PolicyStudio";
+import { PartnersPanel } from "./PartnersPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { TurnProgressCardView } from "./TurnProgressCardView";
 
@@ -163,6 +164,7 @@ export function ObservabilityPane({
           <InstallationPanel token={token} />
           <PolicyStudio token={token} />
           <SettingsPanel token={token} />
+          <PartnersPanel token={token} />
           <CustomerRecordView
             token={token}
             refreshKey={recordRefreshKey}

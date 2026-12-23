@@ -40,7 +40,10 @@ const pascal = (name) => name[0].toUpperCase() + name.slice(1);
 
 /** A JSON Schema (the subset zod produces) as a TypeScript type. */
 function typeOf(schema, indent = "") {
-  if (schema === true || Object.keys(schema).length === 0) return "unknown";
+  // A description is words for the reader (docs/public-api-reference.md); it adds no type.
+  if (schema === true || Object.keys(schema).every((key) => key === "description")) {
+    return "unknown";
+  }
   if (schema.enum) return schema.enum.map((value) => JSON.stringify(value)).join(" | ");
   if (schema.anyOf) return schema.anyOf.map((part) => typeOf(part, indent)).join(" | ");
   if (Array.isArray(schema.type)) {
