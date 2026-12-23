@@ -52,9 +52,9 @@ Eunomia records one of eight outcomes for every turn (`PolicyAuditOutcome` in `a
 | `approval_asked` | The action needs a person's approval before it goes ahead. | `approval_checkpoint` |
 | `passed_to_person` | The conversation was handed to a person (a complaint, or a customer who needs care). | `handed_to_person` |
 | `refused` | The message or the reply was blocked, or policy did not allow the action. | `input_blocked`, `output_blocked`, `policy_denied` |
-| `failed` | The turn could not complete, and failed closed (it stopped without answering rather than guess). | `turn_failed`, `policy_misconfiguration` |
+| `failed` | The turn could not complete, and failed closed (it stopped safely instead of guessing). | `turn_failed`, `policy_misconfiguration` |
 
-A change card (a write the customer must confirm, such as giving notice; `writeRequest` on the chat route, `write_request` on the partner API) is served with the reply, so it counts as `answered`, not `consent_asked`: the assistant has done its part, and the customer's Confirm is a separate action that the next turn records. The card itself is not part of this version of the contract.
+A change card (a write the customer must confirm, such as giving notice; `writeRequest` on the chat route, `write_request` on the partner API) is served with the reply, so it counts as `answered`, not `consent_asked`: the assistant has done its part, and the customer's Confirm is a separate request (`POST /v1/writes/:writeId/confirm`, or `POST /public/v1/writes/{id}/confirm` for a partner), never a turn. The card itself is not part of this version of the contract.
 
 The player's own seven turn kinds (`turnKind` in `apps/web/app/chat/model/scenario-player.ts`, read from `SentTurn` in `hooks/useChatTurns.ts`) are finer than the six contract outcomes. Two differ: `not_understood` (an answer whose `intent` is `unknown`), and the split of `refused` into `blocked` (input or output blocked) and `declined` (`policy_denied`). For Eunomia the player rebuilds all seven from `outcome`, `assistantOutcome` and `intent`; for another assistant it has only the six `outcome` values.
 
