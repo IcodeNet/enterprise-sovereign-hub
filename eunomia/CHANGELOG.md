@@ -108,7 +108,7 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   or a customer grant, each key's name, scope, status, created, expiry, revoked
   and last-used times, and the customers each partner may act for. Never a key's
   secret or its hash
-  ([#PRNUM](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/PRNUM)).
+  ([#202](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/202)).
 - Traces and evaluation results record which version of the answer checks ran
   ([#68](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/68)).
 - For operators: a graceful stop on `SIGTERM` (the signal a platform sends before
