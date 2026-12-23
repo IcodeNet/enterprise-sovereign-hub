@@ -23,9 +23,7 @@ import {
 } from "../model/types";
 import type { DemoProfile } from "../model/demo-profiles";
 import { buildRailTurns, messageDomId } from "../model/turn-rail";
-import { BarChart } from "./BarChart";
-import { evidenceLabel } from "../model/evidence-label";
-import { rowKey } from "../model/row-keys";
+import { ToolResultCard } from "./ToolResultCard";
 import { InstallationLogo } from "./InstallationLogo";
 import { TurnRail } from "./TurnRail";
 import { ConsentCard } from "./ConsentCard";
@@ -133,60 +131,11 @@ function EunomiaMessage({
       </div>
 
       {message.toolResult ? (
-        <section className={styles.toolResultCard} aria-label={message.toolResult.title}>
-          <h3 className={styles.toolResultTitle}>{message.toolResult.title}</h3>
-          {message.toolResult.chart ? <BarChart chart={message.toolResult.chart} /> : null}
-          {message.toolResult.table ? (
-            // Side by side in place of the list: the same facts, every figure also in the evidence rows.
-            <table className={styles.toolResultTable}>
-              <thead>
-                <tr>
-                  <th scope="col">Type</th>
-                  {message.toolResult.table.columns.map((column) => (
-                    <th key={column} scope="col">
-                      {column}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {message.toolResult.table.rows.map((row, rowIndex) => (
-                  // Labels can repeat, so the position makes each key unique.
-                  <tr key={rowKey(rowIndex, row.label)}>
-                    <th scope="row">{row.label}</th>
-                    {row.cells.map((cell, index) => (
-                      <td key={index}>{cell}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <dl className={styles.toolResultRows}>
-              {message.toolResult.rows.map((row, rowIndex) => (
-                // Labels repeat on purpose (one "Can" row per thing the assistant can do),
-                // so the position makes each key unique.
-                <div key={rowKey(rowIndex, row.label)} className={styles.toolResultRow}>
-                  <dt>{row.label}</dt>
-                  <dd>{row.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {message.toolResult.evidence ? (
-            // Roadmap item 3: the source comes only from the tool that produced these figures.
-            <footer className={styles.toolResultSource} data-testid="evidence-source">
-              <p
-                title={devTools ? `Data version ${message.toolResult.evidence.version}` : undefined}
-              >
-                {evidenceLabel(message.toolResult.evidence, installation.locale)}
-              </p>
-              {message.toolResult.evidence.notes.map((note) => (
-                <p key={note}>{note}</p>
-              ))}
-            </footer>
-          ) : null}
-        </section>
+        <ToolResultCard
+          toolResult={message.toolResult}
+          locale={installation.locale}
+          devTools={devTools}
+        />
       ) : null}
 
       {message.consentRequest ? (
