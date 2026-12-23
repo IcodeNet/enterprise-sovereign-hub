@@ -364,7 +364,9 @@ async function main() {
         process.exit(130);
       }
       stopping = true;
-      console.error(`\n${signal}: stopping the API and the database, removing the checkout...`);
+      console.error(
+        `\n${signal}: stopping any running command, the API and the database, removing the checkout...`,
+      );
       // Each stop that fails is printed by the cleanups themselves.
       cleanups.run().finally(() => process.exit(130));
     });
