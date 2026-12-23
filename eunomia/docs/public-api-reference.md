@@ -29,8 +29,9 @@ every route below names the scope it needs, and a key of another scope is refuse
 
 You name conversations and messages with your own ids, so a retry is safe: starting a conversation
 again with the same id returns it, and sending a message again with the same id returns the stored reply
-with the header `idempotent-replayed: true` (the turn does not run twice). Confirming a write twice sends
-nothing more.
+with the header `idempotent-replayed: true` (the turn does not run twice). That holds once a reply has been
+stored: after an error that frees the message id (for example `503 unavailable`, "The turn could not be
+recorded."), sending it again runs the turn again. Confirming a write twice sends nothing more.
 
 ## Routes
 
@@ -72,7 +73,7 @@ Start a conversation; the same id again returns it.
 | `channel` | string | Yes | The channel you gave when you started it. |
 | `status` | one of `open`, `with_person`, `finished` | Yes | open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages. |
 | `assignee_type` | one of `agent`, `person` | Yes | Who is handling the conversation: the agent, or a person of your team. |
-| `assignee_id` | string or null | Yes | Your id for the person handling it; null while the agent handles it, when the agent handed it over itself, or when you gave no id. |
+| `assignee_id` | string or null | Yes | The assignee id you sent with the last assignment, as you sent it; null when none is stored: you gave no id, or the agent handed the conversation to a person itself. |
 | `metadata` | any JSON value | Yes | Your metadata, as you sent it; null if you sent none. |
 | `created` | string | Yes | When it was started: an ISO 8601 date and time, in UTC. |
 | `updated` | string | Yes | When it last changed: an ISO 8601 date and time, in UTC. |
@@ -136,11 +137,11 @@ A conversation and its turns.
 | `channel` | string | Yes | The channel you gave when you started it. |
 | `status` | one of `open`, `with_person`, `finished` | Yes | open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages. |
 | `assignee_type` | one of `agent`, `person` | Yes | Who is handling the conversation: the agent, or a person of your team. |
-| `assignee_id` | string or null | Yes | Your id for the person handling it; null while the agent handles it, when the agent handed it over itself, or when you gave no id. |
+| `assignee_id` | string or null | Yes | The assignee id you sent with the last assignment, as you sent it; null when none is stored: you gave no id, or the agent handed the conversation to a person itself. |
 | `metadata` | any JSON value | Yes | Your metadata, as you sent it; null if you sent none. |
 | `created` | string | Yes | When it was started: an ISO 8601 date and time, in UTC. |
 | `updated` | string | Yes | When it last changed: an ISO 8601 date and time, in UTC. |
-| `turns` | list | Yes | Every answered message (a turn), oldest first. |
+| `turns` | list | Yes | The turns kept, oldest first (a turn is one answered message). A turn whose record could not be saved is not listed, even though its reply was served. |
 | `turns[].number` | whole number | Yes | The turn's place in the conversation: 1, 2, 3 and so on. |
 | `turns[].at` | string | Yes | When the turn was answered: an ISO 8601 date and time, in UTC. |
 | `turns[].message` | string | Yes | What the customer wrote. |
@@ -324,7 +325,7 @@ Pass the conversation to a person, or back to the agent.
 | `channel` | string | Yes | The channel you gave when you started it. |
 | `status` | one of `open`, `with_person`, `finished` | Yes | open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages. |
 | `assignee_type` | one of `agent`, `person` | Yes | Who is handling the conversation: the agent, or a person of your team. |
-| `assignee_id` | string or null | Yes | Your id for the person handling it; null while the agent handles it, when the agent handed it over itself, or when you gave no id. |
+| `assignee_id` | string or null | Yes | The assignee id you sent with the last assignment, as you sent it; null when none is stored: you gave no id, or the agent handed the conversation to a person itself. |
 | `metadata` | any JSON value | Yes | Your metadata, as you sent it; null if you sent none. |
 | `created` | string | Yes | When it was started: an ISO 8601 date and time, in UTC. |
 | `updated` | string | Yes | When it last changed: an ISO 8601 date and time, in UTC. |
@@ -384,7 +385,7 @@ End the conversation; finishing it twice is safe.
 | `channel` | string | Yes | The channel you gave when you started it. |
 | `status` | one of `open`, `with_person`, `finished` | Yes | open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages. |
 | `assignee_type` | one of `agent`, `person` | Yes | Who is handling the conversation: the agent, or a person of your team. |
-| `assignee_id` | string or null | Yes | Your id for the person handling it; null while the agent handles it, when the agent handed it over itself, or when you gave no id. |
+| `assignee_id` | string or null | Yes | The assignee id you sent with the last assignment, as you sent it; null when none is stored: you gave no id, or the agent handed the conversation to a person itself. |
 | `metadata` | any JSON value | Yes | Your metadata, as you sent it; null if you sent none. |
 | `created` | string | Yes | When it was started: an ISO 8601 date and time, in UTC. |
 | `updated` | string | Yes | When it last changed: an ISO 8601 date and time, in UTC. |
@@ -557,7 +558,7 @@ retrying on errors never resends a refused message.
 | `permission_denied` | 403 | The key is live but its scope is wrong for this route. Use a key with the scope the route names. |
 | `resource_exhausted` | 429 | Too many requests: your key, or the customer, is over its limit. Wait for Retry-After seconds. |
 | `unauthenticated` | 401 | No platform key was sent, or the key is unknown, expired or revoked. Send a live key in the Authorization header. |
-| `unavailable` | 503 | The service cannot do this right now (a store cannot be reached, maintenance, a server without its lock). Nothing was done; try again, after Retry-After when it is given. |
+| `unavailable` | 503 | The service cannot do this right now (a store cannot be reached, maintenance, a server without its lock). Try again, after Retry-After when it is given. Usually nothing was done, but not always: when a message's turn could not be recorded ("The turn could not be recorded."), a handover to a person that the turn opened may already exist, and a retry runs the turn again. |
 
 ### Replies the routes and the key check send
 

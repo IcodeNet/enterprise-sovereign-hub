@@ -49,8 +49,10 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 - **The API answers 503 when the database is down.** A message to the web chat, the
   inbound channel or the partner API that cannot reach the database now gets
   `503 Service Unavailable` with a `Retry-After` header (how many seconds to wait
-  before trying again), instead of a `500` error. Nothing was done, so the same
-  request can be sent again. A client should honour the wait and retry
+  before trying again), instead of a `500` error. Usually nothing was done, so the same
+  request can be sent again; the exception is a partner API message whose turn opened a
+  handover to a person before its record failed to save, where a retry can open a second
+  one ([issue #220](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/220)). A client should honour the wait and retry
   ([#134](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/134)). A lost
   database connection no longer stops the API, and `/ready` (the address a container
   platform asks "can this copy serve?") answers "not ready" while it is gone
@@ -83,12 +85,20 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 ### Added
 
 - An upgrade check and an upgrade guide: `pnpm upgrade:check` starts an older version
-  (default the E00 baseline of 9 December 2026, or `--from <commit>`) on a throwaway
+  (default the E00 baseline of 9 December 2026: the commit recorded by E00, the audit
+  and baseline workstream, in
+  [doc 12](docs/industrialisation/12-e00-baseline-gates.md), the starting point of the
+  industrialisation work; or `--from <commit>`) on a throwaway
   database, writes conversations through the partner API, then starts this version on
   the same database and checks the data still reads, retried messages get their stored
-  reply, new messages are served and no table or column was dropped.
+  reply, new messages are served and no table or column was dropped. It compares rows
+  (by count and by primary key) straight after the upgrade, before its own new writes,
+  as well as at the end; it chooses the key and the customer grant to suit the older
+  version (with or without partners and grants); and the throwaway API listens on
+  127.0.0.1 only (follow-up to the review of
+  [#218](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/218)).
   [`docs/upgrading.md`](docs/upgrading.md) gathers the upgrade notes in the order to
-  follow them (doc 22, item 10)
+  follow them ([doc 22](docs/industrialisation/22-e12-packaging-inventory.md), section 4, item 10)
   ([#212](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/212)).
 - Organisation sign-in (OIDC) for the API, and for the web app through its own
   server: sign in and out, automatic token renewal and a "sign in again" prompt
@@ -159,8 +169,10 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   the turn contract, how Eunomia's partner API will meet it, and the pinned
   OpenTelemetry GenAI conventions (v1.41.0) a telemetry view reads. The layer boundary
   check now also records every import from the Scenario Player's files into the rest
-  of Eunomia (`scripts/scenario-player-baseline.json`, 27 file pairs today) and fails
-  only on a new one.
+  of Eunomia (`scripts/scenario-player-baseline.json`, 27 file pairs today). It fails on
+  a new import, and also on a recorded one that has gone: whoever removes such an
+  import deletes its entry from the baseline in the same pull request, so the list
+  only shrinks.
 - A partner API reference page, [`docs/public-api-reference.md`](docs/public-api-reference.md):
   every `/public/v1` route with its key scope, its request and response fields
   explained in plain words, an example call and reply, and the error catalogue

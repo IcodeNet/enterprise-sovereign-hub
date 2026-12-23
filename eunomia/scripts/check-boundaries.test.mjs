@@ -90,6 +90,28 @@ test("a new core->domain import fails and says not to grow the allow-list", () =
   assert.match(run.stderr, /13-e01-extraction-plan\.md/);
 });
 
+test("a comment before the path does not hide an import, static or dynamic", () => {
+  const run = check(
+    fakeTree({
+      ...base,
+      [CORE_FILE]:
+        'const later = await import(/* chunk: "tools" */ "../../../packages/tools/src/index.js");\n',
+      [CORE_HELPER]:
+        'import { councilsRouter } from /* shared type */ "./domain/routers/councils.js";\n' +
+        "export const helper = 3;\n",
+    }),
+  );
+  assert.equal(run.status, 1);
+  assert.match(
+    run.stderr,
+    /NEW core->domain import \(not allowed\): apps\/api\/src\/server\.ts -> packages\/tools\/src\/index\.ts/,
+  );
+  assert.match(
+    run.stderr,
+    /NEW core->domain import \(not allowed\): apps\/api\/src\/core-helper\.ts -> apps\/api\/src\/domain\/routers\/councils\.ts/,
+  );
+});
+
 test("a core->domain import already on the allow-list passes", () => {
   const run = check(
     fakeTree(

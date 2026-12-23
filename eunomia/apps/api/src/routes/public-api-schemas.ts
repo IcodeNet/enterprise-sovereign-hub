@@ -79,7 +79,7 @@ export const ConversationView = z.object({
     .string()
     .nullable()
     .describe(
-      "Your id for the person handling it; null while the agent handles it, when the agent handed it over itself, or when you gave no id.",
+      "The assignee id you sent with the last assignment, as you sent it; null when none is stored: you gave no id, or the agent handed the conversation to a person itself.",
     ),
   metadata: z.unknown().describe("Your metadata, as you sent it; null if you sent none."),
   created: z.string().describe("When it was started: an ISO 8601 date and time, in UTC."),
@@ -101,7 +101,9 @@ export const ConversationWithTurns = ConversationView.extend({
         trace_id: z.string().describe("The turn's trace id, to quote to support."),
       }),
     )
-    .describe("Every answered message (a turn), oldest first."),
+    .describe(
+      "The turns kept, oldest first (a turn is one answered message). A turn whose record could not be saved is not listed, even though its reply was served.",
+    ),
 });
 
 /**

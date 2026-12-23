@@ -360,11 +360,13 @@ pnpm upgrade:check --help
 
 `scripts/upgrade-check.mjs` (E12, doc 22, section 4, item 10) installs the older
 version in a fresh checkout, starts it offline on a throwaway PostgreSQL, makes a
-platform key with its own `platform-key` and writes two conversations through the
-partner API, then starts this workspace's API on the same database and checks that
-both read back unchanged, that the same message again returns its stored reply,
-that new messages are served, that `platform-key list-customers --partner=legacy`
-lists the customer the upgrade granted, that no table or column was dropped
+platform key with its own `platform-key` (with a partner, and a customer grant,
+when that version has them) and writes two conversations through the partner API,
+then starts this workspace's API on the same database and checks that no older row
+is missing straight after the start, that both conversations read back unchanged,
+that the same message again returns its stored reply, that new messages are served,
+that `platform-key list-customers` lists the customer for the key's partner (made by
+the upgrade, or kept from the older version), that no table or column was dropped
 or changed type, and that no table holds fewer rows. About 10 seconds; needs git, pnpm, PostgreSQL's server programs
 and the network for the older install, not Docker. Not in CI; its unit tests
 (`scripts/upgrade-check.test.mjs`) run in `pnpm test`. How to upgrade a real
