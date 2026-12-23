@@ -20,9 +20,10 @@ import { concrete, routesFromTree, withRouteTableApp } from "./test-route-table.
  * above), then update the number. A route that disappears shows up here too.
  */
 // 50 since the Policy Studio's GET /v1/dev/policy (E04, issue #5); 51 since the Settings
-// panel's GET /v1/dev/settings (E09, doc 23, item 3). Both reviewer only, behind a role
+// panel's GET /v1/dev/settings (E09, doc 23, item 3); 52 since the partner and key list's
+// GET /v1/dev/partners (E09, doc 23, item 4). All three reviewer only, behind a role
 // check and served only while developer tools are on (these options switch them on).
-const EXPECTED_ROUTE_COUNT = 51;
+const EXPECTED_ROUTE_COUNT = 52;
 
 test("every route refuses a request with no credentials, except the listed open routes", async () => {
   await withRouteTableApp(async (app, routes) => {

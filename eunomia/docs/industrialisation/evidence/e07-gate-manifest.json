@@ -39,15 +39,20 @@
     }
   ],
   "inputs": {
-    "count": 245,
-    "combinedSha256": "720cdaa5f3ab06501fa0eaf3895c127b53a5b52c2c92df4204c187b29331afb2",
+    "count": 248,
+    "combinedSha256": "ca0f64b3d6232411780865278b5055e1e983fac84b7eaf82a6ad06842dedbc9f",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
         "path": "apps/api/package.json",
         "kind": "config",
-        "sha256": "db782d298e5979b271dcdfc18694c6f291f1483c1f97085d49d29f8ae84d21a0",
+        "sha256": "6520a1b14d6334b4a23c4e9bf6faa307832134b98b71472329720374cc6126c8",
         "reason": "how a workspace package is resolved (its main file or exports)"
+      },
+      {
+        "path": "apps/api/src/admin/partners-view.ts",
+        "kind": "code",
+        "sha256": "1771e6c4ba34c8dc34b6b48252dacaaa44b247449110457196c5331d19b88d30"
       },
       {
         "path": "apps/api/src/admin/settings-view.ts",
@@ -360,6 +365,11 @@
         "sha256": "13d2c8c5da571acaf7a0cfb2a4a13d26162b1ce6f53d6c43034a31c1c8d319b9"
       },
       {
+        "path": "apps/api/src/platform/customer-grants.ts",
+        "kind": "code",
+        "sha256": "082a43c04c0cbcd05455fdc3837f27e4b6a54c6971ecd8134f99e544c438bc29"
+      },
+      {
         "path": "apps/api/src/platform/errors.ts",
         "kind": "code",
         "sha256": "16756bc8719a7fbbc4e749e9199ac067aff8974384e0f48b2ac4715ac938d9fb"
@@ -382,7 +392,7 @@
       {
         "path": "apps/api/src/platform/postgres-customer-grants.ts",
         "kind": "code",
-        "sha256": "d6b4a18a522f30e6fc4228c1e693c10ee6a62be51a5bf51df4b1d3783b94ec4a"
+        "sha256": "c1722e73806634d629ac066afebbe23d96d60777bd39991c3356659096c4602c"
       },
       {
         "path": "apps/api/src/platform/postgres-keys.ts",
@@ -442,7 +452,7 @@
       {
         "path": "apps/api/src/policy/policy-studio-view.ts",
         "kind": "code",
-        "sha256": "3f13e43bf1247fb05bd9ff1cb6261fdd29241265315a174cfb2d59b452edeb12"
+        "sha256": "fb40f08927655422f6495532d8ba2132a3a8384b08f34920a0b8cf42c4640b68"
       },
       {
         "path": "apps/api/src/policy/rule-set-versions.ts",
@@ -543,6 +553,11 @@
         "path": "apps/api/src/routes/dev-labels.ts",
         "kind": "code",
         "sha256": "f47863ae5b963df0b081b0ee723e8dd35ae85580840f1e00b132afb8c85d9d59"
+      },
+      {
+        "path": "apps/api/src/routes/dev-partners.ts",
+        "kind": "code",
+        "sha256": "62e9b4d0e9dfa7c020c37d9c84947a25237d23edba3e2fc05807a61b491cd678"
       },
       {
         "path": "apps/api/src/routes/dev-policy.ts",
@@ -657,7 +672,7 @@
       {
         "path": "apps/api/src/server.ts",
         "kind": "code",
-        "sha256": "d350944e00289a02b9024dc1b26d6030bf83132c60784a35edd2559f71b2b5b8"
+        "sha256": "48e26bfc04a666ba29ae78853c99bd7da061553ce885ccfbd6441481f2af8611"
       },
       {
         "path": "apps/api/src/shared/circuit-breaker.ts",
@@ -923,19 +938,19 @@
       {
         "path": "package.json",
         "kind": "config",
-        "sha256": "0a71927d699d0b620f7fac21507af11b08b0f33e4ff21b3acb2da0e6802db399",
+        "sha256": "2107815abbf2f876c42ce05ae5651a72cb984ba6f934b55b4c0cfc39a868c9b7",
         "reason": "defines `pnpm eval:gate` and the pinned pnpm version"
       },
       {
         "path": "packages/client/package.json",
         "kind": "config",
-        "sha256": "725dd1ef6ad6d46421137f982ce3727d2169468cacee61edc1ff91383970a8a6",
+        "sha256": "9b1af04c933bd7c9a12acad2c924fd9be1f47f14b95ddaa447626624399c8d08",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
         "path": "packages/design-tokens/package.json",
         "kind": "config",
-        "sha256": "a05179759265b694e249048c4d7c4c0a4d089f9a8482fac4787e14dad0a7fefe",
+        "sha256": "df5d38c169e51cf94b977fe6107b801bbdb9f9c78fc80b09648811dada0ec13b",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
@@ -958,7 +973,7 @@
       {
         "path": "packages/evals/package.json",
         "kind": "config",
-        "sha256": "bcb47b8fc5760234e1c8ae7ee812e0e4c9430a7085cac33b022dafb12f964cba",
+        "sha256": "e65f8679276784c98a6bd40450ca67adc976715efa2c4974325eb7917cfa34f8",
         "reason": "defines the gate script and its preload; pins the evals package's dependencies"
       },
       {
@@ -1170,7 +1185,7 @@
       {
         "path": "packages/knowledge/package.json",
         "kind": "config",
-        "sha256": "ee276970a0421280eb2b61b180ced56685008450a82129efd0af710665517abf",
+        "sha256": "2bc57e209b86d744125b0dff3ac8b4c56287c418b67793b8288c0d9a4b5983c1",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
@@ -1221,7 +1236,7 @@
       {
         "path": "packages/pipeline/package.json",
         "kind": "config",
-        "sha256": "8425bd00b26e00c38438ebc495650d15644e915feda2e4ebe1373488fab1b097",
+        "sha256": "e110af51b26a90b8511942253162fcc669d5aeeed330a44380ae070984e4d37f",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
@@ -1232,7 +1247,7 @@
       {
         "path": "packages/savings-engine/package.json",
         "kind": "config",
-        "sha256": "18be75e729d5fbe1ce2aa4005c4f0330af6bd75774d339cb75f4389b20b4cdfe",
+        "sha256": "ef294875d61c7d1331104ebffe134ef28dc99fc4217fe1b8abd839c642328a71",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {
@@ -1243,7 +1258,7 @@
       {
         "path": "packages/tools/package.json",
         "kind": "config",
-        "sha256": "b0a756b7630731489a9ac9b6b3c43854521dcb7db54507ce6b38d9f02d1fde8a",
+        "sha256": "519d6342b8c516f7dcc36c63665a6ac63ad7031ff6c60f553477fd80fc410c28",
         "reason": "how a workspace package is resolved (its main file or exports)"
       },
       {

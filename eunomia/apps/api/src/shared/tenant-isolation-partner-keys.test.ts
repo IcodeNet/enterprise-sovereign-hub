@@ -41,6 +41,7 @@ import { promisify } from "node:util";
 import pg from "pg";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
 import {
+  byIdBytes,
   customerListLines,
   MemoryCustomerGrantStore,
   quoteCustomerId,
@@ -371,6 +372,12 @@ async function checkGrantStore(grants: CustomerGrantStore) {
     ["B", "Z", "a-2", "a10", "b", "\u00e9"],
   );
   assert.deepEqual(await grants.partnersOf(CUSTOMER_B), [PARTNER_A]);
+  // Every partner with a grant, each once, in byte order (the reviewers' partner list,
+  // doc 23 item 4). The shared test database may hold other tests' partners too.
+  const partners = await grants.partners();
+  assert.ok(partners.includes(PARTNER_A) && partners.includes(PARTNER_B), "both partners listed");
+  assert.equal(new Set(partners).size, partners.length, "each partner once");
+  assert.deepEqual(partners, [...partners].sort(byIdBytes), "in byte order");
   assert.equal(await grants.revoke(PARTNER_A, CUSTOMER_A), true);
   assert.equal(await grants.revoke(PARTNER_A, CUSTOMER_A), false);
   assert.equal(await grants.allows(PARTNER_A, CUSTOMER_A), false);

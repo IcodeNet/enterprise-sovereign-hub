@@ -99,6 +99,10 @@ const ROLE_MATRIX: Readonly<Record<string, Category>> = {
   // only. Like the Policy Studio, a developer view behind a role check: it reuses
   // `policy.view`, as a permission of its own would be an owner decision.
   "GET /v1/dev/settings": "reviewer only",
+  // The partner and key list (E09, doc 23, section 3, item 4): partners, their keys
+  // (never a secret or its hash) and granted customers, read only. Reuses `policy.view`
+  // for the same reason.
+  "GET /v1/dev/partners": "reviewer only",
 
   // Customers only: the card asks the customer to confirm their own request,
   // so a reviewer may not confirm it for them (routes/writes.ts).
@@ -296,7 +300,7 @@ test("with developer tools off, the traces and realtime-stream routes answer 404
   });
 });
 
-test("with developer tools off, the Policy Studio and Settings routes answer 404 to a customer and a reviewer alike", async () => {
+test("with developer tools off, the Policy Studio, Settings and partner list routes answer 404 to a customer and a reviewer alike", async () => {
   /**
    * It is a reviewer-only route, so it is not among the "developer tool" rows
    * above; it is registered only while developer tools are on
@@ -304,7 +308,7 @@ test("with developer tools off, the Policy Studio and Settings routes answer 404
    */
   await withRouteTableApp(
     async (app, routes) => {
-      for (const route of ["GET /v1/dev/policy", "GET /v1/dev/settings"]) {
+      for (const route of ["GET /v1/dev/policy", "GET /v1/dev/settings", "GET /v1/dev/partners"]) {
         assert.equal(routes.includes(route), false, `${route} served with developer tools off`);
         for (const token of [CUSTOMER_TOKEN, REVIEWER_TOKEN]) {
           assert.equal(await statusOf(app, route, token), 404, `${route} ${token}`);

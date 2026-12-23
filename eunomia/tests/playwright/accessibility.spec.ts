@@ -20,8 +20,9 @@
  *  - the same page in the "Customer view" (what a customer sees, with the
  *    developer tools hidden);
  *  - the page as the demo reviewer, with the staff panels open: the
- *    Observability pane, the Installation panel, the Policy Studio and the
- *    Settings panel.
+ *    Observability pane, the Installation panel, the Policy Studio, the
+ *    Settings panel and the partner and key list (its empty state: the test
+ *    API has no database).
  *
  * One name is checked directly as well: the message box must be called
  * "Message" (see expectMessageBoxNamed).
@@ -215,5 +216,7 @@ test("the chat page as a reviewer, with the staff panels open, has no new access
   await expect(page.getByTestId("policy-studio-rules")).toBeVisible();
   await openDisclosure(page, "settings-panel");
   await expect(page.getByTestId("settings-panel-values")).toBeVisible();
+  await openDisclosure(page, "partners-panel");
+  await expect(page.getByTestId("partners-panel-values")).toBeVisible();
   await expectNoNewFaults(page, "reviewer-staff-panels");
 });

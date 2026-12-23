@@ -36,6 +36,7 @@ export const ROUTES = {
   devInstallation: "/api/dev/installation",
   devPolicy: "/api/dev/policy",
   devSettings: "/api/dev/settings",
+  devPartners: "/api/dev/partners",
   devLabels: "/api/dev/labels",
   devExperiments: "/api/dev/experiments",
   devReadiness: "/api/dev/readiness",

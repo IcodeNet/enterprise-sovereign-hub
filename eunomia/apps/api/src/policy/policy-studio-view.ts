@@ -31,6 +31,7 @@ import { publicKeyLimitPerMinute } from "../platform/authenticate.js";
 import { KEY_SCOPES, type KeyScope } from "../platform/keys.js";
 import { devToolsEnabled } from "../shared/dev-tools.js";
 import { SETTINGS_PANEL_ROUTE } from "../admin/settings-view.js";
+import { PARTNERS_PANEL_ROUTE } from "../admin/partners-view.js";
 import { OFFER_TTL_MS, RETRY_WINDOW_MS, STALE_SENDING_MS } from "../writes/service.js";
 import { ruleSetFingerprints, type RuleSetFingerprints } from "./rule-set-versions.js";
 
@@ -225,6 +226,7 @@ export function policyStudioView(
           .map(([route]) => route),
         POLICY_STUDIO_ROUTE,
         SETTINGS_PANEL_ROUTE,
+        PARTNERS_PANEL_ROUTE,
       ],
     },
   };
