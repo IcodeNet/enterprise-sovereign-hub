@@ -10,6 +10,7 @@ import { CustomerRecordView } from "./CustomerRecordView";
 import { InstallationPanel } from "./InstallationPanel";
 import { PolicyStudio } from "./PolicyStudio";
 import { PartnersPanel } from "./PartnersPanel";
+import { ReviewQueuePanel } from "./ReviewQueuePanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { TurnProgressCardView } from "./TurnProgressCardView";
 
@@ -165,6 +166,7 @@ export function ObservabilityPane({
           <PolicyStudio token={token} />
           <SettingsPanel token={token} />
           <PartnersPanel token={token} />
+          <ReviewQueuePanel token={token} />
           <CustomerRecordView
             token={token}
             refreshKey={recordRefreshKey}

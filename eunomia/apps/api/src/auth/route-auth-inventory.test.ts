@@ -21,9 +21,10 @@ import { concrete, routesFromTree, withRouteTableApp } from "./test-route-table.
  */
 // 50 since the Policy Studio's GET /v1/dev/policy (E04, issue #5); 51 since the Settings
 // panel's GET /v1/dev/settings (E09, doc 23, item 3); 52 since the partner and key list's
-// GET /v1/dev/partners (E09, doc 23, item 4). All three reviewer only, behind a role
+// GET /v1/dev/partners (E09, doc 23, item 4); 53 since the reviewer queue's
+// GET /v1/dev/review-queue (E09, doc 23, item 5). All four reviewer only, behind a role
 // check and served only while developer tools are on (these options switch them on).
-const EXPECTED_ROUTE_COUNT = 52;
+const EXPECTED_ROUTE_COUNT = 53;
 
 test("every route refuses a request with no credentials, except the listed open routes", async () => {
   await withRouteTableApp(async (app, routes) => {

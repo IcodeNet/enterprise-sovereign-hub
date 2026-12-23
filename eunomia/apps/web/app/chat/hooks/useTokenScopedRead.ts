@@ -16,7 +16,8 @@ import {
  * The data is kept with the token that read it and shown only for that token
  * (model/token-scoped-read.ts); a read still running when the token changes
  * or the panel closes is cancelled, so its answer is never shown, and the
- * panel stops saying "reading…".
+ * panel stops saying "reading…". Changing `refresh` (any number) reads again
+ * while the panel stays open, for example after a decision.
  */
 export function useTokenScopedRead<T>(
   route: string,
@@ -24,6 +25,7 @@ export function useTokenScopedRead<T>(
   enabled: boolean,
   errorMessage: (status: number) => string,
   fallbackError: string,
+  refresh = 0,
 ): ReadView<T> {
   const [state, setState] = useState<ReadState<T>>(EMPTY_READ);
 
@@ -50,7 +52,7 @@ export function useTokenScopedRead<T>(
       cancelled = true;
     };
     // errorMessage and fallbackError are fixed for each caller (a module function and a literal).
-  }, [route, token, enabled, errorMessage, fallbackError]);
+  }, [route, token, enabled, errorMessage, fallbackError, refresh]);
 
   return visibleRead(state, token, enabled);
 }

@@ -175,9 +175,10 @@ test("today's values (doc 14, section 1), pinned so a changed table shows up her
   assert.equal(view.r8PlatformKeys.limitFrom, "default");
   // 20 "developer tool" routes, the 2 signed-in routes served only while the
   // switch is on (traces, realtime stream), this one (doc 14, R9), the
-  // Settings panel (doc 23, section 3, item 3) and the partner and key list
-  // (item 4), all three reviewers only.
-  assert.equal(view.r9DevTools.developerRoutes.length, 25);
+  // Settings panel (doc 23, section 3, item 3), the partner and key list
+  // (item 4) and the reviewer queue (item 5), all four reviewers only.
+  assert.equal(view.r9DevTools.developerRoutes.length, 26);
+  assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/dev/review-queue"));
   assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/dev/settings"));
   assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/dev/partners"));
   assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/traces/:traceId"));

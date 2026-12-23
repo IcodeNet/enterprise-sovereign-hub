@@ -109,6 +109,15 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   and last-used times, and the customers each partner may act for. Never a key's
   secret or its hash
   ([#202](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/202)).
+- A reviewer queue for reviewers, under the partner and key list in the developer
+  view (`GET /v1/dev/review-queue`): the approvals waiting for a decision (still
+  pending and not expired) and the challenges not yet closed, oldest first, each
+  field with its meaning. A reviewer approves or rejects a request, or moves a
+  challenge to "in review" or "closed", from the panel, after confirming; the page
+  sends it through two new web pass-throughs to the API's existing decision
+  routes, which keep their own reviewer-only checks (`approval.decide`,
+  `challenge.setStatus`). No new permission or rule
+  ([#PRNUM](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/PRNUM)).
 - Traces and evaluation results record which version of the answer checks ran
   ([#68](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/68)).
 - For operators: a graceful stop on `SIGTERM` (the signal a platform sends before

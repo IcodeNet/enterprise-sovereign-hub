@@ -63,7 +63,7 @@ import {
   defaultApprovalExecutors,
   type ApprovalExecutors,
 } from "./approval/executors.js";
-import { FileApprovalStore } from "./approval/store.js";
+import { FileApprovalStore, JsonApprovalRepository } from "./approval/store.js";
 import { ChallengeService } from "./challenge/service.js";
 import { FileChallengeStore } from "./challenge/store.js";
 import { registerChallengeRoutes } from "./routes/challenge.js";
@@ -97,6 +97,7 @@ import { registerDevInstallationRoutes } from "./routes/dev-installation.js";
 import { collectPlatformKeyRoutes, registerDevPolicyRoutes } from "./routes/dev-policy.js";
 import { registerDevSettingsRoutes } from "./routes/dev-settings.js";
 import { registerDevPartnersRoutes } from "./routes/dev-partners.js";
+import { registerDevReviewQueueRoutes } from "./routes/dev-review-queue.js";
 import { releaseFromEnv } from "./admin/settings-view.js";
 import { publicKeyLimitPerMinute } from "./platform/authenticate.js";
 import {
@@ -1297,6 +1298,17 @@ export function buildApp(options: BuildAppOptions = {}) {
     options.devTools ?? devToolsEnabled(),
     publicStores ? { keys: publicStores.keys, customerGrants: publicStores.customerGrants } : null,
   );
+  // The reviewer queue: approvals waiting for a decision and open challenges, read only,
+  // reviewers only, developer view only (E09, doc 23 item 5). It reads the same stores as
+  // the approval and challenge services (Postgres with a database, else the record files).
+  registerDevReviewQueueRoutes(app, options.devTools ?? devToolsEnabled(), {
+    approvals:
+      approvalRepository ?? new JsonApprovalRepository(new FileApprovalStore(approvalStorePath)),
+    challenges: {
+      // A reviewer's list is everyone's challenges (listScope); the customer id is not used.
+      listAll: () => services.challengeService.listForUser({ customerId: "", role: "reviewer" }),
+    },
+  });
   registerAlertRoutes(app, {
     guard: alertGuard,
     secret: options.alertWebhookSecret ?? process.env.EUNOMIA_LANGFUSE_WEBHOOK_SECRET,

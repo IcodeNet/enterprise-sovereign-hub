@@ -48,8 +48,18 @@ export interface ApprovalRepository {
   update(updated: ApprovalRecord, expected: ApprovalStatus): Promise<ApprovalRecord>;
 }
 
+/**
+ * The reviewer queue's read of approvals (E09, doc 23, section 3, item 5):
+ * every request still waiting for a reviewer (status "pending" and not past
+ * its expiry time), oldest first, at most `limit`. Read only; kept apart from
+ * ApprovalRepository so the approval service and its rules are unchanged.
+ */
+export interface PendingApprovalList {
+  listPending(nowIso: string, limit: number): Promise<ApprovalRecord[]>;
+}
+
 /** Approvals in a record file (before 11a; still used without a database). */
-export class JsonApprovalRepository implements ApprovalRepository {
+export class JsonApprovalRepository implements ApprovalRepository, PendingApprovalList {
   public constructor(private readonly store: ApprovalStore) {}
 
   public async findPending(customerId: string, idempotencyKey: string, nowIso: string) {
@@ -62,6 +72,13 @@ export class JsonApprovalRepository implements ApprovalRepository {
           r.expiresAt > nowIso,
       ) ?? null
     );
+  }
+
+  public async listPending(nowIso: string, limit: number) {
+    return (await this.store.list())
+      .filter((r) => r.status === "pending" && r.expiresAt > nowIso)
+      .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))
+      .slice(0, limit);
   }
 
   public async insert(record: ApprovalRecord) {

@@ -49,6 +49,7 @@ test("no staff panel is drawn with developer tools off", async ({ page }) => {
     "policy-studio",
     "settings-panel",
     "partners-panel",
+    "review-queue-panel",
     "installation-panel",
     "scenario-player-button",
     "demo-access-control",
@@ -66,11 +67,13 @@ test("the staff panels' routes answer 404 to a customer and a reviewer alike", a
       "/api/dev/policy",
       "/api/dev/settings",
       "/api/dev/partners",
+      "/api/dev/review-queue",
       "/api/dev/installation",
       // Straight to the API.
       `${devToolsOffApiUrl}/v1/dev/policy`,
       `${devToolsOffApiUrl}/v1/dev/settings`,
       `${devToolsOffApiUrl}/v1/dev/partners`,
+      `${devToolsOffApiUrl}/v1/dev/review-queue`,
       `${devToolsOffApiUrl}/v1/dev/installation`,
     ]) {
       expect(await statusFromPage(page, { url, token }), `${url} for ${token}`).toBe(404);

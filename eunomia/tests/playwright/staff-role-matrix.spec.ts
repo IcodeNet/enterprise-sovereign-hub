@@ -235,6 +235,9 @@ test("a customer cannot take a reviewer-only action from the page; a reviewer ca
     `${apiUrl}/v1/dev/settings`,
     "/api/dev/partners",
     `${apiUrl}/v1/dev/partners`,
+    // The reviewer queue (doc 23, item 5) reuses `approval.decide`; its refusal is the same.
+    "/api/dev/review-queue",
+    `${apiUrl}/v1/dev/review-queue`,
   ]) {
     expect(await callFromPage(page, { url, token: CUSTOMER_TOKEN }), url).toEqual({
       status: 403,

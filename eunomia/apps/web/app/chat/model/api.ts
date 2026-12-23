@@ -25,6 +25,11 @@ export const ROUTES = {
   chat: "/api/chat",
   challenges: "/api/challenges",
   approval: (approvalId: string) => `/api/approvals/${approvalId}`,
+  /** A reviewer's decision on one approval, and a challenge's new status (the reviewer queue). */
+  approvalDecision: (approvalId: string) =>
+    `/api/approvals/${encodeURIComponent(approvalId)}/decision`,
+  challengeStatus: (challengeId: string) =>
+    `/api/challenges/${encodeURIComponent(challengeId)}/status`,
   trace: (traceId: string) => `/api/traces/${traceId}`,
   realtimeStream: "/api/realtime/stream",
   models: "/api/models",
@@ -37,6 +42,7 @@ export const ROUTES = {
   devPolicy: "/api/dev/policy",
   devSettings: "/api/dev/settings",
   devPartners: "/api/dev/partners",
+  devReviewQueue: "/api/dev/review-queue",
   devLabels: "/api/dev/labels",
   devExperiments: "/api/dev/experiments",
   devReadiness: "/api/dev/readiness",
