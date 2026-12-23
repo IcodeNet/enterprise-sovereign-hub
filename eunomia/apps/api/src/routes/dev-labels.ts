@@ -11,14 +11,8 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authenticateRequest } from "../auth/auth.js";
 import type { ConversationStore } from "../conversation/store.js";
-import {
-  findTurnSeen,
-  installationId,
-  LabelFileStore,
-  labelledRow,
-  readiness,
-  VERDICTS,
-} from "../dev/labels.js";
+import { findTurnSeen, LabelFileStore, labelledRow, readiness, VERDICTS } from "../dev/labels.js";
+import { installationId } from "../shared/installation-paths.js";
 import { loadQuestionLibrary, questionDirs } from "../dev/question-library.js";
 
 const LabelBody = z

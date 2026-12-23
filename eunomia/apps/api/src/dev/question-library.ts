@@ -21,7 +21,7 @@ import {
   installationPlaceholders,
   installationSettings,
 } from "../domain/domain-pack.js";
-import { CLIENTS_DIR } from "./labels.js";
+import { CLIENTS_DIR } from "../shared/installation-paths.js";
 
 export interface QuestionScenario {
   /** The row's own id, or its line number when it has none. */

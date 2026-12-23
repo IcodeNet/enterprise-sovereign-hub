@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { authHeaders, ROUTES } from "../model/api";
-import type { PlayProgressView } from "../model/play-progress";
+import type { PlayProgressView } from "./play-progress";
 import type {
   ComparisonView,
   ExperimentView,
@@ -9,7 +9,7 @@ import type {
   RunExpectedView,
   RunView,
   ScoredSetView,
-} from "../model/scenario-player";
+} from "./scenario-player";
 
 const json = (token: string) => authHeaders(token, { "Content-Type": "application/json" });
 

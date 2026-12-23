@@ -39,8 +39,8 @@
     }
   ],
   "inputs": {
-    "count": 248,
-    "combinedSha256": "2130e2fea8a23f74ff99dd4f79af08fd43e6e8d2bef9e2b55bbec75bf2a5c009",
+    "count": 249,
+    "combinedSha256": "6bc808293e47afb303cf06032b24029cb7e6fdefb462b78a7fddad6a65f6a88a",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -232,22 +232,22 @@
       {
         "path": "apps/api/src/dev/experiments.ts",
         "kind": "code",
-        "sha256": "1cde4ae185ca0bde905b613c195057967913493a3c317a34d3096b6f631a8ef6"
+        "sha256": "6dac0f4d896f3a76beac1465299b90f15525112a9dc971d468548adc96fc6621"
       },
       {
         "path": "apps/api/src/dev/failure-kinds.ts",
         "kind": "code",
-        "sha256": "31ed6410ef721e013788c9f7a4104cf269b14f6fd12895a5e3bf0c02816633a2"
+        "sha256": "0a649e3ebb7217264a899f3e7630fcf59b14326e82e7e37bc2c7d84fbcee9605"
       },
       {
         "path": "apps/api/src/dev/labels.ts",
         "kind": "code",
-        "sha256": "c82d9dc6f2c3242d89d2873af3fcbd7d1ea2972d700c6fd4fe29e93c8ec5823b"
+        "sha256": "f7ede2c9d09ac8e0535e528752adade0479499c1b90f603274fa3ddd83ee8f30"
       },
       {
         "path": "apps/api/src/dev/question-library.ts",
         "kind": "code",
-        "sha256": "4a0b50a83a7bcdabf1e4938a8be9da48e59845f4e54c863b547d6d0a607c468f"
+        "sha256": "67b653477d8e15889394dd35a86b960675de7ca4742bdda281cad73ddbe3edb4"
       },
       {
         "path": "apps/api/src/dev/records-server.ts",
@@ -282,17 +282,17 @@
       {
         "path": "apps/api/src/domain/platform-logo.ts",
         "kind": "code",
-        "sha256": "22f0d0c8ba7a24183372fedda5d739980e6d7212ba80be163667db9a19524d89"
+        "sha256": "65c38b45e808a36aa05c5a1c6c5f87b6e4af0cc5085835526614093a9f77de19"
       },
       {
         "path": "apps/api/src/domain/platform-theme.ts",
         "kind": "code",
-        "sha256": "34e1f7936ab11a52da27ffb1a6063930f03da9187a793c2e2c84baf46f1afe61"
+        "sha256": "16b13adfce1ae91ba5da8755a0bc0d2db484d24562b86404a2fd4b6f3e459520"
       },
       {
         "path": "apps/api/src/domain/profiles.ts",
         "kind": "code",
-        "sha256": "8ae79ce7338d88bda0a87870bff8f8b6297146ba6f2caed72487040b5c63d912"
+        "sha256": "97e660246526a3008461de1a3622e54fc53e4e61f6e53637a7d916c61572b07d"
       },
       {
         "path": "apps/api/src/domain/records.ts",
@@ -357,7 +357,7 @@
       {
         "path": "apps/api/src/knowledge/corpus-faq.ts",
         "kind": "code",
-        "sha256": "cb9ef9f1a2a459d7575cdeb64a6f194780eed24885c39ab9a4196b28438678fc"
+        "sha256": "a937680ce70e4e7c873257a875900119580a592ecc3959a29248ff7cfb955792"
       },
       {
         "path": "apps/api/src/platform/authenticate.ts",
@@ -452,7 +452,7 @@
       {
         "path": "apps/api/src/policy/policy-studio-view.ts",
         "kind": "code",
-        "sha256": "fb40f08927655422f6495532d8ba2132a3a8384b08f34920a0b8cf42c4640b68"
+        "sha256": "0949a3c916b4eaa2b5d6f4e73385ff61ce99539e3b3bb13a12ce36102e7c36c0"
       },
       {
         "path": "apps/api/src/policy/rule-set-versions.ts",
@@ -527,7 +527,7 @@
       {
         "path": "apps/api/src/routes/chat.ts",
         "kind": "code",
-        "sha256": "b69034ddfdbcf407cf0652e674f8572d5cfd12a47358cfd3f75e6ef9b18e7d28"
+        "sha256": "14cd28d028b28aa74a8747a9f6e84487266b85348433c4d8a3304ee834d6cb06"
       },
       {
         "path": "apps/api/src/routes/dev-customer-record.ts",
@@ -537,22 +537,22 @@
       {
         "path": "apps/api/src/routes/dev-error-analysis.ts",
         "kind": "code",
-        "sha256": "88048bf1a8471cc129061c7c831bfe27faed21b11a8028ac4ce3c54bb9a13c27"
+        "sha256": "ce924dd602c10ef9bcb32a4416130dba20db7e0702fa00f0b46416c4718e9fc8"
       },
       {
         "path": "apps/api/src/routes/dev-experiments.ts",
         "kind": "code",
-        "sha256": "6d8787f09448e3fecaa1b43b008baaeeea453e4a3acb3b3630232ccc5068bcfd"
+        "sha256": "413956cc93ea1c53d7fcebd0f64e0d88174d911b985b27fdda687a4f46a1bc42"
       },
       {
         "path": "apps/api/src/routes/dev-installation.ts",
         "kind": "code",
-        "sha256": "2630485687b5de98dd73906f7a366de55b2fa87e673def07c3ade966affb0f59"
+        "sha256": "d627d63ec07bfe3a2ceb41b49a20a99f603705768e662ff4aa153786acbb1d0d"
       },
       {
         "path": "apps/api/src/routes/dev-labels.ts",
         "kind": "code",
-        "sha256": "f47863ae5b963df0b081b0ee723e8dd35ae85580840f1e00b132afb8c85d9d59"
+        "sha256": "a90c70e9e721eb3333108d81b5725a6fd0b6b94ad9675442c37db0488488f025"
       },
       {
         "path": "apps/api/src/routes/dev-partners.ts",
@@ -572,7 +572,7 @@
       {
         "path": "apps/api/src/routes/dev-rows.ts",
         "kind": "code",
-        "sha256": "60c037c577aba58c813f2dd59d77bf56f28ed90abb550d1c83528eabcdbdefb1"
+        "sha256": "07c8afae28a2a08f4aee57c79e41fdd62fa8ce9227e3645442e3c32719ef2b25"
       },
       {
         "path": "apps/api/src/routes/dev-settings.ts",
@@ -713,6 +713,11 @@
         "path": "apps/api/src/shared/idempotent-replies.ts",
         "kind": "code",
         "sha256": "ecce58f4e453b02c448bfbb5835578dcbc03076b609f6f9e3a20a7edd7ca9ee5"
+      },
+      {
+        "path": "apps/api/src/shared/installation-paths.ts",
+        "kind": "code",
+        "sha256": "42c6e56d1abb14e188ff9e5157d9520199028a7190f7cee6e14a673b6fd043d8"
       },
       {
         "path": "apps/api/src/shared/json-records-file.ts",
