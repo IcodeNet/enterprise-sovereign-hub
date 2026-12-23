@@ -24,7 +24,8 @@ import { SerialQueue } from "../shared/serial-queue.js";
 import { TURN_VERSIONS_ADDED_LATER, type RecordedVersions } from "../trace/versions.js";
 import type { Split } from "../scoring/registry.js";
 import type { TurnScore } from "../scoring/scored-sets.js";
-import { CLIENTS_DIR, type TurnSeen } from "./labels.js";
+import type { TurnSeen } from "./labels.js";
+import { CLIENTS_DIR } from "../shared/installation-paths.js";
 
 export interface Experiment {
   id: string;

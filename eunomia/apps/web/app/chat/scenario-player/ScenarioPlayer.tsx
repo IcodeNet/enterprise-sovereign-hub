@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { SentTurn } from "../hooks/useChatTurns";
-import { useExperiments } from "../hooks/useExperiments";
+import { useExperiments } from "./useExperiments";
 import { authHeaders, ROUTES } from "../model/api";
-import { useQuestionLibrary } from "../hooks/useQuestionLibrary";
+import { useQuestionLibrary } from "./useQuestionLibrary";
 import {
   asCustomer,
   comparisonSummary,
@@ -24,7 +24,7 @@ import {
   type Scenario,
   type TeamFilter,
   type TurnKind,
-} from "../model/scenario-player";
+} from "./scenario-player";
 import styles from "../page.module.css";
 import { ScenarioLabel } from "./ScenarioLabel";
 import { ErrorAnalysis } from "./ErrorAnalysis";

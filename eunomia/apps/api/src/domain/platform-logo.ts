@@ -12,7 +12,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { CLIENTS_DIR, installationId, shownPath } from "../dev/labels.js";
+import { CLIENTS_DIR, installationId, shownPath } from "../shared/installation-paths.js";
 
 export type LogoPaint = "ink" | "accent";
 
