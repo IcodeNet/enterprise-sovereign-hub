@@ -16,6 +16,7 @@ eunomia/
 │   └── partner-chat/    # runnable partner example using @eunomia/client, run by CI
 └── packages/
     ├── client/           # @eunomia/client: typed client for the public API (not published; proprietary, see LICENSE)
+    ├── scenario-contract/ # @eunomia/scenario-contract: the Scenario Player's turn and telemetry contracts, as types only
     └── tools/            # Typed tool contracts + an in-memory mock data store
 ```
 
@@ -23,7 +24,20 @@ eunomia/
   (`/public/v1`): `createEunomiaClient({ baseUrl, platformKey })`, typed
   methods, and a typed `EunomiaApiError`. See `packages/client/README.md`.
   A runnable example that CI checks is in
-  [`examples/partner-chat`](examples/partner-chat/README.md).
+  [`examples/partner-chat`](examples/partner-chat/README.md). The partner API's
+  reference page, [`docs/public-api-reference.md`](docs/public-api-reference.md)
+  (every route, its key scope, request and response fields, errors and an
+  example), is generated from the API's own code by
+  `pnpm --filter @eunomia/api public-api-reference`; `--check` (run by CI) fails
+  when it is out of date.
+
+- `packages/scenario-contract` — `@eunomia/scenario-contract`, the two
+  contracts the Scenario Player will use once it moves out of Eunomia: the
+  turn it plays through an assistant (`TurnRequest`, `TurnResult`,
+  `TurnPlayer`) and the pinned OpenTelemetry GenAI span names a telemetry
+  view reads. Types only, with no dependency on any other Eunomia package;
+  nothing uses them yet. See
+  [`docs/scenario-player-contract.md`](docs/scenario-player-contract.md).
 
 - `packages/tools` — the same five tools described in the book's capstone
   (`getAccountDetails`, `getFscsCoverage`, `getAvailableProducts`,
@@ -335,6 +349,28 @@ It is not called `pnpm clean-install`: that is pnpm's own name for `pnpm ci`,
 which deletes `node_modules` and installs again. About 35 seconds on a two-core machine and 16 seconds in CI, most of it the build. "Eunomia checks" runs
 it on every pull request as "Clean-install check"; its unit tests
 (`scripts/clean-install.test.mjs`) run in `pnpm test`.
+
+### Upgrade check
+
+```sh
+pnpm upgrade:check                      # upgrade from the E00 baseline (9 Dec 2026) to this workspace
+pnpm upgrade:check --from <commit>      # from another commit, branch or tag
+pnpm upgrade:check --help
+```
+
+`scripts/upgrade-check.mjs` (E12, doc 22, section 4, item 10) installs the older
+version in a fresh checkout, starts it offline on a throwaway PostgreSQL, makes a
+platform key with its own `platform-key` (with a partner, and a customer grant,
+when that version has them) and writes two conversations through the partner API,
+then starts this workspace's API on the same database and checks that no older row
+is missing straight after the start, that both conversations read back unchanged,
+that the same message again returns its stored reply, that new messages are served,
+that `platform-key list-customers` lists the customer for the key's partner (made by
+the upgrade, or kept from the older version), that no table or column was dropped
+or changed type, and that no table holds fewer rows. About 10 seconds; needs git, pnpm, PostgreSQL's server programs
+and the network for the older install, not Docker. Not in CI; its unit tests
+(`scripts/upgrade-check.test.mjs`) run in `pnpm test`. How to upgrade a real
+installation, step by step: [`docs/upgrading.md`](docs/upgrading.md).
 
 ## Auth model (clear mental model)
 
@@ -768,6 +804,10 @@ calibration workflow depth, and direct deploy rollback actuation are not present
   The pull-request checks run it as "Clean-install check". See "Clean-install
   check" above and `docs/industrialisation/22-e12-packaging-inventory.md`,
   section 4, item 9.
+- `pnpm upgrade:check` — the upgrade check (E12): an older version (default the
+  E00 baseline) writes through the partner API on a throwaway database, then this
+  version starts on it and must still read the data and serve new messages. Not
+  in CI. See "Upgrade check" above and `docs/upgrading.md`.
 - Real server + real browser round trip tested for all 5 intents (balance,
   coverage, products, FAQ, and a blocked prompt-injection attempt), plus
   observability-panel trace JSON export (`Load trace JSON` -> `Download JSON`) —

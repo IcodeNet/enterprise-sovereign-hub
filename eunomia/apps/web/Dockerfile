@@ -1,7 +1,7 @@
 # Node.js 22 on Alpine Linux, pinned by digest (the content fingerprint of one
 # exact published image), the same base as apps/api/Dockerfile: see the note
 # there for where the digest comes from and how to update both together.
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
 
 WORKDIR /app
 RUN corepack enable

@@ -18,7 +18,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { SerialQueue } from "../shared/serial-queue.js";
-import { CLIENTS_DIR, type LabelledRow, type Verdict } from "./labels.js";
+import type { LabelledRow, Verdict } from "./labels.js";
+import { CLIENTS_DIR } from "../shared/installation-paths.js";
 
 export interface FailureKind {
   id: string;

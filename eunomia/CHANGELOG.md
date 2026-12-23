@@ -23,6 +23,11 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Read before upgrading
 
+- **Follow [`docs/upgrading.md`](docs/upgrading.md)**, which puts the notes below in
+  order, and try the upgrade first with `pnpm upgrade:check --from <the commit you run>`.
+  An installation that ran without `EUNOMIA_DATABASE_URL` kept approvals, traces and the
+  policy audit log in files under `apps/api/data/`; the new version does not import
+  those files into the database.
 - **Production needs a database.** With `NODE_ENV=production` the API refuses to
   start unless `EUNOMIA_DATABASE_URL` (the PostgreSQL address) is set, so approvals,
   traces and the policy audit log are never kept only in files on one server's disk.
@@ -44,8 +49,10 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 - **The API answers 503 when the database is down.** A message to the web chat, the
   inbound channel or the partner API that cannot reach the database now gets
   `503 Service Unavailable` with a `Retry-After` header (how many seconds to wait
-  before trying again), instead of a `500` error. Nothing was done, so the same
-  request can be sent again. A client should honour the wait and retry
+  before trying again), instead of a `500` error. Usually nothing was done, so the same
+  request can be sent again; the exception is a partner API message whose turn opened a
+  handover to a person before its record failed to save, where a retry can open a second
+  one ([issue #220](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/220)). A client should honour the wait and retry
   ([#134](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/134)). A lost
   database connection no longer stops the API, and `/ready` (the address a container
   platform asks "can this copy serve?") answers "not ready" while it is gone
@@ -77,6 +84,22 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Added
 
+- An upgrade check and an upgrade guide: `pnpm upgrade:check` starts an older version
+  (default the E00 baseline of 9 December 2026: the commit recorded by E00, the audit
+  and baseline workstream, in
+  [doc 12](docs/industrialisation/12-e00-baseline-gates.md), the starting point of the
+  industrialisation work; or `--from <commit>`) on a throwaway
+  database, writes conversations through the partner API, then starts this version on
+  the same database and checks the data still reads, retried messages get their stored
+  reply, new messages are served and no table or column was dropped. It compares rows
+  (by count and by primary key) straight after the upgrade, before its own new writes,
+  as well as at the end; it chooses the key and the customer grant to suit the older
+  version (with or without partners and grants); and the throwaway API listens on
+  127.0.0.1 only (follow-up to the review of
+  [#218](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/218)).
+  [`docs/upgrading.md`](docs/upgrading.md) gathers the upgrade notes in the order to
+  follow them ([doc 22](docs/industrialisation/22-e12-packaging-inventory.md), section 4, item 10)
+  ([#212](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/212)).
 - Organisation sign-in (OIDC) for the API, and for the web app through its own
   server: sign in and out, automatic token renewal and a "sign in again" prompt
   ([#30](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/30),
@@ -140,6 +163,25 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   request: from a fresh checkout it installs with `--frozen-lockfile`, builds, starts
   the API on a throwaway database, makes a platform key and a customer grant, and runs
   the partner example against it ([#201](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/201)).
+- For contributors: the Scenario Player's two contracts, written down before it moves
+  out of Eunomia: `@eunomia/scenario-contract` (types only, used by nothing yet) and
+  [`docs/scenario-player-contract.md`](docs/scenario-player-contract.md), which explains
+  the turn contract, how Eunomia's partner API will meet it, and the pinned
+  OpenTelemetry GenAI conventions (v1.41.0) a telemetry view reads. The layer boundary
+  check now also records every import from the Scenario Player's files into the rest
+  of Eunomia (`scripts/scenario-player-baseline.json`, 27 file pairs today). It fails on
+  a new import, and also on a recorded one that has gone: whoever removes such an
+  import deletes its entry from the baseline in the same pull request, so the list
+  only shrinks.
+- A partner API reference page, [`docs/public-api-reference.md`](docs/public-api-reference.md):
+  every `/public/v1` route with its key scope, its request and response fields
+  explained in plain words, an example call and reply, and the error catalogue
+  (every error code, every error reply the routes send, and the catalogue's
+  turn failures). It is generated from the API's code by
+  `pnpm --filter @eunomia/api public-api-reference`, and a test and a step of
+  "Eunomia checks" fail when it is out of date. The specification
+  (`docs/public-api.openapi.json`) now carries those field explanations too, as
+  `description`; no field, type or route changed.
 
 ### Changed
 
@@ -192,6 +234,12 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Fixed
 
+- The chat no longer logs "Encountered two children with the same key" when the
+  assistant answers "What can you do?": that answer has one "Can" row (and one
+  "Won't" row) per item, so each row's key now includes its position. A test now
+  keeps it so, for tables with repeated labels too, and it draws the answer card
+  itself with repeated "Can", "Won't", holdings and account labels (issue
+  [#205](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/205)).
 - In the developer view, the "Partners and keys" and Settings panels no longer
   keep one reviewer's data on screen after the Bearer token in the page is changed
   or cleared: the data is shown only for the token that read it, and cleared with
@@ -205,6 +253,18 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   throwaway database that does not stop keeps its folder and process id file
   instead of having it deleted, in the load and fault scripts too
   ([#204](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/204)).
+- The clean-install check (and the upgrade check, which runs commands the same
+  way) now sends SIGKILL, the signal a program cannot ignore, to a command's
+  process group (the command and everything it started) as soon as the command
+  exits, whether it finished or was stopped, so a program it started cannot
+  outlive it, even one that ignores SIGTERM (the polite "please stop" signal). At
+  the end-of-run teardown that extra SIGKILL now goes only to the commands the
+  teardown itself stopped. After a Ctrl+C it no longer also prints "Clean-install check failed:
+  pnpm build failed (SIGTERM)" for the command it stopped on purpose. When a
+  throwaway database cannot be stopped and the script runs as root, the stop
+  command it suggests now starts with `runuser -u postgres --`, as PostgreSQL will
+  not run as root (issue
+  [#205](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/205)).
 - `LICENSE` now says exactly what the SBOM covers: the packages needed at run time
   only, with their licences where the package records one
   ([#204](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/204)).

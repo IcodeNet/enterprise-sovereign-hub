@@ -1,0 +1,19 @@
+{
+  "name": "@eunomia/scenario-contract",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Scenario Player's two contracts as types: the turn it plays through an assistant, and the OpenTelemetry GenAI span names a telemetry view reads. Depends on no Eunomia package. See docs/scenario-player-contract.md.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.6.0"
+  }
+}

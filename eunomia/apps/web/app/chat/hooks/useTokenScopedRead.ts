@@ -1,22 +1,14 @@
 import { useEffect, useState } from "react";
-import { authHeaders } from "../model/api";
-import {
-  EMPTY_READ,
-  failRead,
-  finishRead,
-  type ReadState,
-  type ReadView,
-  startRead,
-  stopRead,
-  visibleRead,
-} from "../model/token-scoped-read";
+import { runTokenScopedRead } from "../model/run-token-scoped-read";
+import { EMPTY_READ, type ReadState, type ReadView, visibleRead } from "../model/token-scoped-read";
 
 /**
  * Reads `route` with the token each time `enabled` turns on (a panel opened).
  * The data is kept with the token that read it and shown only for that token
  * (model/token-scoped-read.ts); a read still running when the token changes
  * or the panel closes is cancelled, so its answer is never shown, and the
- * panel stops saying "reading…".
+ * panel stops saying "reading…". The effect's body is
+ * model/run-token-scoped-read.ts, a plain function tested with a fake `fetch`.
  */
 export function useTokenScopedRead<T>(
   route: string,
@@ -27,30 +19,11 @@ export function useTokenScopedRead<T>(
 ): ReadView<T> {
   const [state, setState] = useState<ReadState<T>>(EMPTY_READ);
 
-  useEffect(() => {
-    if (!enabled || !token) {
-      setState((current) => stopRead(current, token));
-      return;
-    }
-    let cancelled = false;
-    setState((current) => startRead(current, token));
-    fetch(route, { headers: authHeaders(token) })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(errorMessage(response.status));
-        return (await response.json()) as T;
-      })
-      .then((view) => {
-        if (!cancelled) setState(finishRead(token, view));
-      })
-      .catch((error: unknown) => {
-        if (!cancelled)
-          setState(failRead<T>(token, error instanceof Error ? error.message : fallbackError));
-      });
-    return () => {
-      cancelled = true;
-    };
+  useEffect(
+    () => runTokenScopedRead<T>({ route, token, enabled, errorMessage, fallbackError, setState }),
     // errorMessage and fallbackError are fixed for each caller (a module function and a literal).
-  }, [route, token, enabled, errorMessage, fallbackError]);
+    [route, token, enabled, errorMessage, fallbackError],
+  );
 
   return visibleRead(state, token, enabled);
 }
