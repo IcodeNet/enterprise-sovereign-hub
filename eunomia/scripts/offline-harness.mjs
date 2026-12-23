@@ -301,9 +301,23 @@ export function machineConditions() {
  * PostgreSQL refuses to run as root, so as root its commands run as the
  * `postgres` system user (which the PostgreSQL packages create).
  */
-function asDatabaseUser(command, args) {
-  if (process.getuid?.() !== 0) return [command, args];
+export function asDatabaseUser(command, args, uid = process.getuid?.()) {
+  if (uid !== 0) return [command, args];
   return ["runuser", ["-u", "postgres", "--", command, ...args]];
+}
+
+/**
+ * The message when the throwaway database could not be stopped: where it is,
+ * and the command that stops it. As root that command runs as `postgres`
+ * too (`runuser -u postgres --`), or it fails as PostgreSQL's own did.
+ */
+export function stuckDatabaseHint({ reason, folder, dataDir, pgCtl, uid = process.getuid?.() }) {
+  const [command, args] = asDatabaseUser(pgCtl, ["stop", "-D", dataDir, "-m", "fast"], uid);
+  return (
+    `${reason}\nThe database folder ${folder} is kept, with the server's process id ` +
+    `in ${join(dataDir, "postmaster.pid")}; stop it with ` +
+    `"${[command, ...args].join(" ")}", then remove the folder.`
+  );
 }
 
 /**
@@ -350,12 +364,9 @@ export async function startThrowawayDatabase(
       } catch (error) {
         // Keep the folder: it holds the data and postmaster.pid (the server's
         // process id), which is what anyone needs to find and stop the server.
-        throw new Error(
-          `${error.message}\nThe database folder ${folder} is kept, with the server's process id ` +
-            `in ${join(dataDir, "postmaster.pid")}; stop it with ` +
-            `"${pgCtl} stop -D ${dataDir} -m fast", then remove the folder.`,
-          { cause: error },
-        );
+        throw new Error(stuckDatabaseHint({ reason: error.message, folder, dataDir, pgCtl }), {
+          cause: error,
+        });
       }
       rmSync(folder, { recursive: true, force: true });
     },

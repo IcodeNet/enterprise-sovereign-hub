@@ -11,13 +11,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { createCleanups } from "./offline-harness.mjs";
+import { asDatabaseUser, createCleanups, stuckDatabaseHint } from "./offline-harness.mjs";
 import {
   BUILD_ARGS,
   CHECK_CUSTOMER_ID,
   INSTALL_ARGS,
   checkExampleOutput,
   childEnvironment,
+  failureLine,
   finalReport,
   parseArgs,
   parseCreatedKey,
@@ -266,3 +267,90 @@ test(
     assert.ok(!isAlive(grandchild), "the background sleep was left running");
   },
 );
+
+test("after the command exits, its group gets one more SIGKILL; a group already gone is fine", async () => {
+  const sent = [];
+  const kill = (pid, signal) => {
+    sent.push([pid, signal]);
+    if (signal === "SIGKILL") throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+  };
+  // Still running: SIGTERM, then (once it has exited) SIGKILL to the group.
+  const running = { pid: 4321, exitCode: null, signalCode: null };
+  await stopCommandTree(running, Promise.resolve(), 5_000, kill);
+  assert.deepEqual(sent, [
+    [-4321, "SIGTERM"],
+    [-4321, "SIGKILL"],
+  ]);
+  // Already exited on its own: only the SIGKILL, for anything it left behind.
+  sent.length = 0;
+  await stopCommandTree(
+    { pid: 4321, exitCode: 0, signalCode: null },
+    Promise.resolve(),
+    5_000,
+    kill,
+  );
+  assert.deepEqual(sent, [[-4321, "SIGKILL"]]);
+});
+
+test(
+  "a program in the group that ignores SIGTERM does not outlive the command",
+  { skip: process.platform === "win32" ? "process groups are POSIX only" : false },
+  async () => {
+    // The background shell ignores SIGTERM; the command itself exits on it.
+    const child = spawn("sh", ["-c", "(trap '' TERM; sleep 30) & echo $!; wait"], {
+      detached: true,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const exited = new Promise((done) => child.once("exit", done));
+    const stubborn = await new Promise((resolve) =>
+      child.stdout.once("data", (chunk) => resolve(Number(String(chunk).trim()))),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(isAlive(stubborn), "the background shell should be running");
+    await stopCommandTree(child, exited, 5_000);
+    for (let tries = 0; tries < 20 && isAlive(stubborn); tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(!isAlive(stubborn), "the program that ignores SIGTERM was left running");
+  },
+);
+
+test("once the teardown has started, a command's failure on its way out is not printed", () => {
+  const error = new Error("pnpm build failed (SIGTERM)");
+  assert.equal(failureLine(error, true), null);
+  assert.equal(
+    failureLine(error, false),
+    "\nClean-install check failed: pnpm build failed (SIGTERM)",
+  );
+});
+
+test("PostgreSQL commands run as postgres only when the script runs as root", () => {
+  assert.deepEqual(asDatabaseUser("pg_ctl", ["stop"], 1000), ["pg_ctl", ["stop"]]);
+  assert.deepEqual(asDatabaseUser("pg_ctl", ["stop"], 0), [
+    "runuser",
+    ["-u", "postgres", "--", "pg_ctl", "stop"],
+  ]);
+});
+
+test("the stuck-database hint gives a stop command that works as root too", () => {
+  const where = {
+    reason: "pg_ctl: server does not shut down",
+    folder: "/tmp/eunomia-db-x",
+    dataDir: "/tmp/eunomia-db-x/data",
+    pgCtl: "/usr/lib/postgresql/16/bin/pg_ctl",
+  };
+  const asRoot = stuckDatabaseHint({ ...where, uid: 0 });
+  assert.match(asRoot, /^pg_ctl: server does not shut down\n/);
+  assert.ok(
+    asRoot.includes(
+      '"runuser -u postgres -- /usr/lib/postgresql/16/bin/pg_ctl stop -D /tmp/eunomia-db-x/data -m fast"',
+    ),
+    asRoot,
+  );
+  assert.ok(asRoot.includes("/tmp/eunomia-db-x/data/postmaster.pid"));
+  const asUser = stuckDatabaseHint({ ...where, uid: 1000 });
+  assert.ok(
+    asUser.includes('"/usr/lib/postgresql/16/bin/pg_ctl stop -D /tmp/eunomia-db-x/data -m fast"'),
+  );
+  assert.ok(!asUser.includes("runuser"));
+});

@@ -258,16 +258,40 @@ export function signalGroup(pid, signal, kill = process.kill) {
  * Stops a running command's whole process tree: SIGTERM to its group, then
  * SIGKILL if it has not exited within `waitMs`. Resolves once the command has
  * exited, so the folder it runs in can then be removed.
+ *
+ * Once the command itself has exited, its group gets one more SIGKILL: a
+ * program it started that ignores SIGTERM could otherwise outlive it. A group
+ * already gone ("no such process", ESRCH) is not an error (issue #205).
  */
-export async function stopCommandTree(child, exited, waitMs = COMMAND_STOP_WAIT_MS) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  signalGroup(child.pid, "SIGTERM");
-  const timer = setTimeout(() => signalGroup(child.pid, "SIGKILL"), waitMs);
-  await exited;
-  clearTimeout(timer);
+export async function stopCommandTree(
+  child,
+  exited,
+  waitMs = COMMAND_STOP_WAIT_MS,
+  kill = process.kill,
+) {
+  if (child.exitCode === null && child.signalCode === null) {
+    signalGroup(child.pid, "SIGTERM", kill);
+    const timer = setTimeout(() => signalGroup(child.pid, "SIGKILL", kill), waitMs);
+    await exited;
+    clearTimeout(timer);
+  }
+  signalGroup(child.pid, "SIGKILL", kill);
 }
 
 const cleanups = createCleanups();
+
+/**
+ * Set once a Ctrl+C or a SIGTERM has started the teardown. The commands it
+ * stops then fail on their way out ("pnpm build failed (SIGTERM)"), which is
+ * expected, not the check failing, so that line is not printed (issue #205).
+ */
+const teardown = { started: false };
+
+/** The line printed when the check fails, or null once the teardown has started. */
+export function failureLine(error, teardownStarted) {
+  if (teardownStarted) return null;
+  return `\nClean-install check failed: ${error instanceof Error ? error.message : error}`;
+}
 
 /**
  * Runs a command to the end without blocking (so Ctrl+C still stops
@@ -361,14 +385,13 @@ async function main() {
     return;
   }
 
-  let stopping = false;
   for (const signal of ["SIGINT", "SIGTERM"]) {
     process.on(signal, () => {
-      if (stopping) {
+      if (teardown.started) {
         cleanups.sync();
         process.exit(130);
       }
-      stopping = true;
+      teardown.started = true;
       console.error(
         `\n${signal}: stopping any running command, the API and the database, removing the checkout...`,
       );
@@ -488,9 +511,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   main()
     .then(() => finish(true))
     .catch(async (error) => {
-      console.error(
-        `\nClean-install check failed: ${error instanceof Error ? error.message : error}`,
-      );
+      const line = failureLine(error, teardown.started);
+      if (line) console.error(line);
       await finish(false);
     });
 }
