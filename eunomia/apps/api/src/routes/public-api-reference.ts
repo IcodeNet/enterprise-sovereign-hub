@@ -23,6 +23,7 @@ import type { z } from "zod";
 import { ERROR_CATALOGUE } from "../errors/catalogue.js";
 import { platformKeyScopeOf } from "../platform/authenticate.js";
 import { CODE_FOR_CLASS } from "../platform/errors.js";
+import { KEY_SCOPES } from "../platform/keys.js";
 import { ROUTE_EXAMPLES } from "./public-api-examples.js";
 import { registerPublicApiRoutes, type PublicApiDeps } from "./public-api.js";
 import { PUBLIC_ROUTES } from "./public-api-schemas.js";
@@ -30,11 +31,22 @@ import { publicOpenApi } from "./public-api-spec.js";
 
 const EUNOMIA = resolve(import.meta.dirname, "../../../..");
 
-/** Where the public API's error replies are made; each call is read from its source. */
+/**
+ * Where the public API's error replies are made; each sendPublicError call is
+ * read from its source. An error sent any other way (reply.status().send()
+ * directly) is not seen here: keep public error replies on sendPublicError.
+ * A test fails if a file outside this list calls sendPublicError.
+ */
 export const ERROR_SOURCES = [
   "apps/api/src/platform/authenticate.ts",
   "apps/api/src/routes/public-api.ts",
 ];
+
+/** What each platform-key scope is for (platform/keys.ts, KEY_SCOPES). */
+export const SCOPE_MEANINGS: Record<string, string> = {
+  runtime: "for a partner's server running conversations; every route on this page needs it.",
+  config: "for setting up; no route on this page accepts it.",
+};
 
 /** What each error code means to a partner and what to do about it. */
 export const CODE_MEANINGS: Record<string, string> = {
@@ -47,7 +59,7 @@ export const CODE_MEANINGS: Record<string, string> = {
   not_found:
     "No such conversation, write, customer or route for your partner. Another partner's conversation, a customer you are not allowed to act for and an id never used all answer the same.",
   already_exists:
-    "The id is in use for something else (another customer's conversation, a message with another body), or the same message is still being answered.",
+    "The id is in use for something else (another customer's conversation, a message with another body), or the same message is still being answered: then wait for Retry-After and send it again with the same id.",
   failed_precondition:
     "The request is valid but the thing is in the wrong state: the conversation has finished or is with a person, the card has expired, or the write was sent for another choice.",
   resource_exhausted:
@@ -55,7 +67,8 @@ export const CODE_MEANINGS: Record<string, string> = {
   unavailable:
     "The service cannot do this right now (a store cannot be reached, maintenance, a server without its lock). Nothing was done; try again, after Retry-After when it is given.",
   deadline_exceeded: "The turn took too long and was stopped. Nothing was changed; try again.",
-  internal: "Something failed on the service's side. Quote the trace id to support.",
+  internal:
+    "Something failed on the service's side. You may try again (details.retryable says so); if it keeps failing, quote the trace id to support.",
 };
 
 /** The catalogue's retry words, in plain English. */
@@ -154,8 +167,56 @@ function literals(argument: string): string[] {
   return found;
 }
 
+/**
+ * The source with its comments blanked out (newlines kept, so line numbers
+ * stay right), so a commented-out call is not read as a reply and an
+ * apostrophe in a comment does not look like the start of a string.
+ */
+export function withoutComments(source: string): string {
+  let out = "";
+  let quote: string | null = null;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index]!;
+    if (quote) {
+      out += char;
+      if (char === "\\") out += source[++index] ?? "";
+      else if (char === quote) quote = null;
+    } else if (char === "/" && source[index + 1] === "/") {
+      while (index < source.length && source[index] !== "\n") index += 1;
+      out += "\n";
+    } else if (char === "/" && source[index + 1] === "*") {
+      const end = source.indexOf("*/", index + 2);
+      const stop = end < 0 ? source.length : end + 2;
+      out += source.slice(index, stop).replace(/[^\n]/g, " ");
+      index = stop - 1;
+    } else {
+      if (char === '"' || char === "'" || char === "`") quote = char;
+      out += char;
+    }
+  }
+  return out;
+}
+
+/** Whether an argument joins strings with `+` outside them (words the reader would split). */
+function concatenates(argument: string): boolean {
+  let quote: string | null = null;
+  for (let index = 0; index < argument.length; index += 1) {
+    const char = argument[index]!;
+    if (quote) {
+      if (char === "\\") index += 1;
+      else if (char === quote) quote = null;
+    } else if (char === '"' || char === "'" || char === "`") {
+      quote = char;
+    } else if (char === "+") {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Every sendPublicError call in a source file, with its status, code and words. */
-export function errorSitesIn(source: string, file: string): ErrorSite[] {
+export function errorSitesIn(text: string, file: string): ErrorSite[] {
+  const source = withoutComments(text);
   const sites: ErrorSite[] = [];
   for (const match of source.matchAll(/sendPublicError\(/g)) {
     const at = match.index;
@@ -165,14 +226,49 @@ export function errorSitesIn(source: string, file: string): ErrorSite[] {
     const [, status, code, message] = callArguments(source, at + "sendPublicError".length);
     const codes = code ? literals(code) : [];
     const messages = message ? literals(message) : [];
-    if (!status || !/^\d{3}$/.test(status) || codes.length !== 1 || messages.length === 0) {
+    if (
+      !status ||
+      !/^\d{3}$/.test(status) ||
+      codes.length !== 1 ||
+      messages.length === 0 ||
+      concatenates(message!)
+    ) {
       throw new Error(
-        `${where}: a sendPublicError call the reference cannot read; give it a number status, a quoted code and quoted words.`,
+        `${where}: a sendPublicError call the reference cannot read; give it a number status, a quoted code and quoted words (no + between strings).`,
       );
     }
     sites.push({ status: Number(status), code: codes[0]!, messages, where });
   }
   return sites;
+}
+
+/**
+ * The write routes' id rule, read from routes/public-api.ts (`const UUID = /.../`),
+ * so the examples are checked against the rule the routes apply.
+ */
+export function writeIdRule(source: string): RegExp {
+  const found = /const UUID = \/(.+)\/([a-z]*);/.exec(source);
+  if (!found)
+    throw new Error("routes/public-api.ts: no `const UUID = /.../` to check write ids with.");
+  return new RegExp(found[1]!, found[2]);
+}
+
+/** Every write id in an example (write_id fields and /public/v1/writes/{id} paths). */
+export function exampleWriteIds(call: string, ...values: unknown[]): string[] {
+  const ids: string[] = [];
+  const path = /^\/public\/v1\/writes\/([^/?]+)/.exec(call);
+  if (path) ids.push(decodeURIComponent(path[1]!));
+  const walk = (value: unknown) => {
+    if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === "object") {
+      for (const [key, inner] of Object.entries(value)) {
+        if (key === "write_id" && typeof inner === "string") ids.push(inner);
+        walk(inner);
+      }
+    }
+  };
+  values.forEach(walk);
+  return ids;
 }
 
 /** The key scope and body limit each public route is registered with. */
@@ -290,6 +386,9 @@ const anchor = (method: string, path: string) =>
 export async function renderPublicApiReference(): Promise<string> {
   const spec = publicOpenApi();
   const registered = await registeredRoutes();
+  const uuid = writeIdRule(
+    readFileSync(resolve(EUNOMIA, "apps/api/src/routes/public-api.ts"), "utf8"),
+  );
   const sites = ERROR_SOURCES.flatMap((file) =>
     errorSitesIn(readFileSync(resolve(EUNOMIA, file), "utf8"), file),
   );
@@ -312,10 +411,17 @@ export async function renderPublicApiReference(): Promise<string> {
     "",
     "## Signing in",
     "",
-    "Every call sends a **platform key** (a secret made for your partner by `platform-key create`, shown once)",
-    "as a bearer token: `Authorization: Bearer <platform key>`. A key has a **scope**, the kind of call it may",
-    "make; every route below names the scope it needs. A key belongs to one partner and reaches only that",
-    "partner's conversations and the customers it has been allowed to act for (`platform-key grant-customer`).",
+    "Every call sends a **platform key** (a secret made for you by the operator with the `platform-key create`",
+    "command, shown once) as a bearer token: `Authorization: Bearer <platform key>`. A key belongs to one partner",
+    "and reaches only that partner's conversations and the customers it has been allowed to act for (the",
+    "operator's `platform-key grant-customer` command). A key has a **scope**, the kind of call it may make;",
+    "every route below names the scope it needs, and a key of another scope is refused with 403:",
+    "",
+    ...KEY_SCOPES.map((scope) => {
+      const meaning = SCOPE_MEANINGS[scope];
+      if (!meaning) throw new Error(`Key scope ${scope} has no explanation in SCOPE_MEANINGS.`);
+      return `- ${code(scope)}: ${meaning}`;
+    }),
     "",
     "## Retries",
     "",
@@ -347,6 +453,13 @@ export async function renderPublicApiReference(): Promise<string> {
     if (body) checkExample(body, example.body, `${key} request`);
     else if (example.body !== undefined) throw new Error(`${key}: an example body for no body.`);
     checkExample(route.response, example.response, `${key} response`);
+    for (const id of exampleWriteIds(example.call, example.body, example.response)) {
+      if (!uuid.test(id)) {
+        throw new Error(
+          `${key}: the example's write id ${id} is not a UUID; the API refuses it with 400.`,
+        );
+      }
+    }
 
     sections.push(`### ${code(key)}`, "", `${route.summary}.`, "");
     sections.push(
@@ -354,7 +467,9 @@ export async function renderPublicApiReference(): Promise<string> {
       `- **Success:** HTTP ${route.success}${route.success === "201" ? " (200 when the same id returns a conversation already started)" : ""}.`,
     );
     if (body && found.bodyLimit) {
-      sections.push(`- **Largest request:** ${found.bodyLimit / 1024} KB.`);
+      sections.push(
+        `- **Largest request:** ${found.bodyLimit / 1024} KB; a larger body is refused with 400 \`invalid_argument\`.`,
+      );
     }
     sections.push("");
     const parameters = operation["parameters"] as Array<{
@@ -373,7 +488,9 @@ export async function renderPublicApiReference(): Promise<string> {
       for (const parameter of parameters) {
         const words =
           parameter.in === "path"
-            ? `The id in the path: ${route.path.startsWith("/public/v1/writes") ? "the write's id" : "your id for the conversation"}.`
+            ? route.path.startsWith("/public/v1/writes")
+              ? "The id in the path: the write's id, a UUID, as given in write_request.write_id. Any other form is refused with 400."
+              : "The id in the path: your id for the conversation."
             : (parameter.schema.description ?? "");
         if (!words) throw new Error(`${key}: parameter ${parameter.name} has no explanation.`);
         sections.push(
@@ -503,7 +620,8 @@ export async function renderPublicApiReference(): Promise<string> {
     'catalogue (`apps/api/src/errors/catalogue.ts`), with `message` "The request could not be completed.",',
     "`details.retryable` and, where there is one, `details.customer_message`, words safe to show the",
     "customer (`{assistantName}` and `{askAbout}` are the installation's own words). The catalogue's classes",
-    "that answer with an error status, some used only by the web chat:",
+    "that answer with an error status, some used only by the web chat. A **class** is the catalogue's name for",
+    "the kind of failure; the reply carries its code, not the class:",
     "",
     "| Class | HTTP status | Code | Try again? | `details.customer_message` |",
     "| --- | --- | --- | --- | --- |",

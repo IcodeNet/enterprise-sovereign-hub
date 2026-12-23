@@ -38,7 +38,7 @@ export const StartConversation = z.strictObject({
       message: `metadata is over ${MAX_METADATA_BYTES} bytes`,
     })
     .describe(
-      "Any JSON object of yours, up to 4 KB, returned as sent. It may hold personal data, so it is erased with the customer.",
+      "Any JSON object of yours, up to 4,096 characters when written as JSON, returned as sent. It may hold personal data, so it is erased with the customer.",
     )
     .optional(),
 });
@@ -78,7 +78,9 @@ export const ConversationView = z.object({
   assignee_id: z
     .string()
     .nullable()
-    .describe("Your id for the person handling it; null while the agent is."),
+    .describe(
+      "Your id for the person handling it; null while the agent handles it, when the agent handed it over itself, or when you gave no id.",
+    ),
   metadata: z.unknown().describe("Your metadata, as you sent it; null if you sent none."),
   created: z.string().describe("When it was started: an ISO 8601 date and time, in UTC."),
   updated: z.string().describe("When it last changed: an ISO 8601 date and time, in UTC."),
@@ -240,12 +242,12 @@ export const AgentMessage = z.object({
   intent: z
     .string()
     .describe(
-      "What the agent took the message to be about (write: it offers a card). New values may appear.",
+      "What the agent took the message to be about, for example balance, products, faq or write (the customer asked for a change; a card comes in write_request when one can be offered). New values may appear.",
     ),
   outcome: z
     .string()
     .describe(
-      "What happened to the turn, for example reply_served (answered), input_blocked (the message was refused) or handed_to_person. A refusal is still a 200. New values may appear.",
+      "What happened to the turn: reply_served (answered), input_blocked (the customer's message was refused), output_blocked (the agent's draft reply was held back), policy_denied (the request is not allowed), approval_checkpoint (it waits for a person's approval) or handed_to_person. Every one of these is a 200. New values may appear.",
     ),
   last_customer_message_id: z.string().describe("Your id for the message this reply answers."),
   trace_id: z.string().describe("The turn's trace id, to quote to support."),
@@ -265,7 +267,7 @@ export const PublicErrorBody = z.object({
   details: z
     .record(z.string(), z.unknown())
     .describe(
-      "More about the failure; new keys may appear. trace_id is the id to quote to support: a failed turn's own trace id, or else a random id made for that one request and kept only in the server's log. retryable is true when the same call may work if tried again. customer_message, when present, is safe to show the customer.",
+      "More about the failure; new keys may appear. trace_id is the id to quote to support: a failed turn's own trace id, or else a random id made for that one request and kept only in the server's log. retryable is true when the same call may work if tried again. customer_message, when present, is safe to show the customer. The write routes also send write (the write's current state, shaped like the write response) with their two 409 failed_precondition replies, and part (min_minor_units and max_minor_units in pence, or null when only the whole is allowed) with the 400 reply about the amount.",
     ),
 });
 
@@ -312,7 +314,7 @@ export const PUBLIC_ROUTES = [
     method: "post",
     path: "/public/v1/writes/{id}/confirm",
     summary:
-      "The customer pressed Confirm on a write's card; one request goes to the platform's system, and its answer comes back",
+      "The customer pressed Confirm on a write's card; one request goes to your system, and its answer comes back",
     body: ConfirmWrite,
     response: WriteView,
     success: "200",

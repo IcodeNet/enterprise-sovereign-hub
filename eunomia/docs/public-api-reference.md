@@ -16,10 +16,14 @@ a change on the customer's account, such as giving notice).
 
 ## Signing in
 
-Every call sends a **platform key** (a secret made for your partner by `platform-key create`, shown once)
-as a bearer token: `Authorization: Bearer <platform key>`. A key has a **scope**, the kind of call it may
-make; every route below names the scope it needs. A key belongs to one partner and reaches only that
-partner's conversations and the customers it has been allowed to act for (`platform-key grant-customer`).
+Every call sends a **platform key** (a secret made for you by the operator with the `platform-key create`
+command, shown once) as a bearer token: `Authorization: Bearer <platform key>`. A key belongs to one partner
+and reaches only that partner's conversations and the customers it has been allowed to act for (the
+operator's `platform-key grant-customer` command). A key has a **scope**, the kind of call it may make;
+every route below names the scope it needs, and a key of another scope is refused with 403:
+
+- `runtime`: for a partner's server running conversations; every route on this page needs it.
+- `config`: for setting up; no route on this page accepts it.
 
 ## Retries
 
@@ -37,7 +41,7 @@ nothing more.
 | [`POST /public/v1/conversations/{id}/messages`](#post-publicv1conversationsidmessages) | `runtime` | 200 | A customer's message; the agent's reply comes back in the response |
 | [`PUT /public/v1/conversations/{id}/assignee`](#put-publicv1conversationsidassignee) | `runtime` | 200 | Pass the conversation to a person, or back to the agent |
 | [`PUT /public/v1/conversations/{id}/finish`](#put-publicv1conversationsidfinish) | `runtime` | 200 | End the conversation; finishing it twice is safe |
-| [`POST /public/v1/writes/{id}/confirm`](#post-publicv1writesidconfirm) | `runtime` | 200 | The customer pressed Confirm on a write's card; one request goes to the platform's system, and its answer comes back |
+| [`POST /public/v1/writes/{id}/confirm`](#post-publicv1writesidconfirm) | `runtime` | 200 | The customer pressed Confirm on a write's card; one request goes to your system, and its answer comes back |
 | [`GET /public/v1/writes/{id}`](#get-publicv1writesid) | `runtime` | 200 | A write's state, for the customer named in the query (customer_id) |
 
 ## Each route
@@ -48,7 +52,7 @@ Start a conversation; the same id again returns it.
 
 - **Signing in:** a platform key with the `runtime` scope.
 - **Success:** HTTP 201 (200 when the same id returns a conversation already started).
-- **Largest request:** 32 KB.
+- **Largest request:** 32 KB; a larger body is refused with 400 `invalid_argument`.
 
 **Request body** (JSON; a field not listed here is refused)
 
@@ -57,7 +61,7 @@ Start a conversation; the same id again returns it.
 | `id` | string, 1 to 256 characters | Yes | Your own id for the conversation, 1 to 256 characters. Starting again with the same id returns the conversation already started, so a retry is safe. |
 | `customer_id` | string, 1 to 128 characters | Yes | Your id for the customer, 1 to 128 characters, compared exactly as sent. Your partner must have been allowed to act for this customer. |
 | `channel` | one of `web`, `email`, `api` | Yes | Where the customer is talking to you: web, email or api. |
-| `metadata` | object | No | Any JSON object of yours, up to 4 KB, returned as sent. It may hold personal data, so it is erased with the customer. |
+| `metadata` | object | No | Any JSON object of yours, up to 4,096 characters when written as JSON, returned as sent. It may hold personal data, so it is erased with the customer. |
 
 **Response 201** (JSON; new fields may appear, ignore what you do not know)
 
@@ -68,7 +72,7 @@ Start a conversation; the same id again returns it.
 | `channel` | string | Yes | The channel you gave when you started it. |
 | `status` | one of `open`, `with_person`, `finished` | Yes | open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages. |
 | `assignee_type` | one of `agent`, `person` | Yes | Who is handling the conversation: the agent, or a person of your team. |
-| `assignee_id` | string or null | Yes | Your id for the person handling it; null while the agent is. |
+| `assignee_id` | string or null | Yes | Your id for the person handling it; null while the agent handles it, when the agent handed it over itself, or when you gave no id. |
 | `metadata` | any JSON value | Yes | Your metadata, as you sent it; null if you sent none. |
 | `created` | string | Yes | When it was started: an ISO 8601 date and time, in UTC. |
 | `updated` | string | Yes | When it last changed: an ISO 8601 date and time, in UTC. |
@@ -132,7 +136,7 @@ A conversation and its turns.
 | `channel` | string | Yes | The channel you gave when you started it. |
 | `status` | one of `open`, `with_person`, `finished` | Yes | open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages. |
 | `assignee_type` | one of `agent`, `person` | Yes | Who is handling the conversation: the agent, or a person of your team. |
-| `assignee_id` | string or null | Yes | Your id for the person handling it; null while the agent is. |
+| `assignee_id` | string or null | Yes | Your id for the person handling it; null while the agent handles it, when the agent handed it over itself, or when you gave no id. |
 | `metadata` | any JSON value | Yes | Your metadata, as you sent it; null if you sent none. |
 | `created` | string | Yes | When it was started: an ISO 8601 date and time, in UTC. |
 | `updated` | string | Yes | When it last changed: an ISO 8601 date and time, in UTC. |
@@ -172,7 +176,7 @@ Response 200:
       "at": "2026-12-01T09:31:05.000Z",
       "message": "When does my fixed-rate bond mature?",
       "reply": "Your 2-year fixed-rate bond matures on 14 March 2027.",
-      "intent": "account_question",
+      "intent": "portfolio",
       "trace_id": "3f9d2c1e-8b47-4a6e-9c0f-5d1e2a7b8c90"
     }
   ]
@@ -187,7 +191,7 @@ A customer's message; the agent's reply comes back in the response.
 
 - **Signing in:** a platform key with the `runtime` scope.
 - **Success:** HTTP 200.
-- **Largest request:** 32 KB.
+- **Largest request:** 32 KB; a larger body is refused with 400 `invalid_argument`.
 
 **Parameters**
 
@@ -211,8 +215,8 @@ A customer's message; the agent's reply comes back in the response.
 | `conversation.customer_id` | string | Yes | Your id for the customer. |
 | `conversation.status` | one of `open`, `with_person`, `finished` | Yes | open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages. |
 | `body` | string | Yes | The agent's reply, to show the customer as it is. |
-| `intent` | string | Yes | What the agent took the message to be about (write: it offers a card). New values may appear. |
-| `outcome` | string | Yes | What happened to the turn, for example reply_served (answered), input_blocked (the message was refused) or handed_to_person. A refusal is still a 200. New values may appear. |
+| `intent` | string | Yes | What the agent took the message to be about, for example balance, products, faq or write (the customer asked for a change; a card comes in write_request when one can be offered). New values may appear. |
+| `outcome` | string | Yes | What happened to the turn: reply_served (answered), input_blocked (the customer's message was refused), output_blocked (the agent's draft reply was held back), policy_denied (the request is not allowed), approval_checkpoint (it waits for a person's approval) or handed_to_person. Every one of these is a 200. New values may appear. |
 | `last_customer_message_id` | string | Yes | Your id for the message this reply answers. |
 | `trace_id` | string | Yes | The turn's trace id, to quote to support. |
 | `handoff` | object | No | Set when the agent handed the conversation to a person of your team. |
@@ -264,16 +268,16 @@ Response 200:
   "last_customer_message_id": "msg-0002",
   "trace_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
   "write_request": {
-    "write_id": "w-51c2",
-    "write": "notice",
+    "write_id": "5b0c1e9a-3f2d-4c7e-9a14-2d6f8b3e7c51",
+    "write": "giveNotice",
     "title": "Give notice",
-    "offer": "Give notice to withdraw from a notice account.",
+    "offer": "Choose the account and press Give notice. Nothing is sent to your account until you do.",
     "legend": "Account",
     "options": [
       {
         "account_id": "acc-2",
         "account": "95-day notice account",
-        "line": "Balance £1,200.00",
+        "line": "Withdraw the whole £1,200.00, or part of it: from £1.00 up to £1,200.00. It will be available from 6 March 2027.",
         "part": {
           "min_minor_units": 100,
           "max_minor_units": 120000,
@@ -282,7 +286,7 @@ Response 200:
       }
     ],
     "confirm_label": "Give notice",
-    "warning": "Notice cannot be cancelled once given.",
+    "warning": "Once notice is given, it can't be cancelled here.",
     "expires": "2026-12-01T09:47:10.000Z"
   }
 }
@@ -296,7 +300,7 @@ Pass the conversation to a person, or back to the agent.
 
 - **Signing in:** a platform key with the `runtime` scope.
 - **Success:** HTTP 200.
-- **Largest request:** 32 KB.
+- **Largest request:** 32 KB; a larger body is refused with 400 `invalid_argument`.
 
 **Parameters**
 
@@ -320,7 +324,7 @@ Pass the conversation to a person, or back to the agent.
 | `channel` | string | Yes | The channel you gave when you started it. |
 | `status` | one of `open`, `with_person`, `finished` | Yes | open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages. |
 | `assignee_type` | one of `agent`, `person` | Yes | Who is handling the conversation: the agent, or a person of your team. |
-| `assignee_id` | string or null | Yes | Your id for the person handling it; null while the agent is. |
+| `assignee_id` | string or null | Yes | Your id for the person handling it; null while the agent handles it, when the agent handed it over itself, or when you gave no id. |
 | `metadata` | any JSON value | Yes | Your metadata, as you sent it; null if you sent none. |
 | `created` | string | Yes | When it was started: an ISO 8601 date and time, in UTC. |
 | `updated` | string | Yes | When it last changed: an ISO 8601 date and time, in UTC. |
@@ -380,7 +384,7 @@ End the conversation; finishing it twice is safe.
 | `channel` | string | Yes | The channel you gave when you started it. |
 | `status` | one of `open`, `with_person`, `finished` | Yes | open: the agent answers; with_person: handed to one of your team, so the agent does not answer; finished: ended, no more messages. |
 | `assignee_type` | one of `agent`, `person` | Yes | Who is handling the conversation: the agent, or a person of your team. |
-| `assignee_id` | string or null | Yes | Your id for the person handling it; null while the agent is. |
+| `assignee_id` | string or null | Yes | Your id for the person handling it; null while the agent handles it, when the agent handed it over itself, or when you gave no id. |
 | `metadata` | any JSON value | Yes | Your metadata, as you sent it; null if you sent none. |
 | `created` | string | Yes | When it was started: an ISO 8601 date and time, in UTC. |
 | `updated` | string | Yes | When it last changed: an ISO 8601 date and time, in UTC. |
@@ -414,17 +418,17 @@ Failures: see [Errors](#errors).
 
 ### `POST /public/v1/writes/{id}/confirm`
 
-The customer pressed Confirm on a write's card; one request goes to the platform's system, and its answer comes back.
+The customer pressed Confirm on a write's card; one request goes to your system, and its answer comes back.
 
 - **Signing in:** a platform key with the `runtime` scope.
 - **Success:** HTTP 200.
-- **Largest request:** 32 KB.
+- **Largest request:** 32 KB; a larger body is refused with 400 `invalid_argument`.
 
 **Parameters**
 
 | Name | In | Required | Explanation |
 | --- | --- | --- | --- |
-| `id` | path | Yes | The id in the path: the write's id. |
+| `id` | path | Yes | The id in the path: the write's id, a UUID, as given in write_request.write_id. Any other form is refused with 400. |
 
 **Request body** (JSON; a field not listed here is refused)
 
@@ -449,7 +453,7 @@ The customer pressed Confirm on a write's card; one request goes to the platform
 **Example**
 
 ```http
-POST /public/v1/writes/w-51c2/confirm
+POST /public/v1/writes/5b0c1e9a-3f2d-4c7e-9a14-2d6f8b3e7c51/confirm
 Authorization: Bearer <platform key>
 Content-Type: application/json
 
@@ -464,12 +468,12 @@ Response 200:
 
 ```json
 {
-  "write_id": "w-51c2",
-  "write": "notice",
+  "write_id": "5b0c1e9a-3f2d-4c7e-9a14-2d6f8b3e7c51",
+  "write": "giveNotice",
   "status": "done",
   "account_id": "acc-2",
   "amount_minor_units": 50000,
-  "message": "Done: notice is given on £500.00 from your 95-day notice account.",
+  "message": "Notice given on 95-day notice account to withdraw £500.00. Your money will be available from 6 March 2027. Reference NTC-4821.",
   "can_confirm": false
 }
 ```
@@ -487,7 +491,7 @@ A write's state, for the customer named in the query (customer_id).
 
 | Name | In | Required | Explanation |
 | --- | --- | --- | --- |
-| `id` | path | Yes | The id in the path: the write's id. |
+| `id` | path | Yes | The id in the path: the write's id, a UUID, as given in write_request.write_id. Any other form is refused with 400. |
 | `customer_id` | query | Yes | The customer the card was offered to. |
 
 **Response 200** (JSON; new fields may appear, ignore what you do not know)
@@ -505,7 +509,7 @@ A write's state, for the customer named in the query (customer_id).
 **Example**
 
 ```http
-GET /public/v1/writes/w-51c2?customer_id=customer-001
+GET /public/v1/writes/5b0c1e9a-3f2d-4c7e-9a14-2d6f8b3e7c51?customer_id=customer-001
 Authorization: Bearer <platform key>
 ```
 
@@ -513,12 +517,12 @@ Response 200:
 
 ```json
 {
-  "write_id": "w-51c2",
-  "write": "notice",
+  "write_id": "5b0c1e9a-3f2d-4c7e-9a14-2d6f8b3e7c51",
+  "write": "giveNotice",
   "status": "done",
   "account_id": "acc-2",
   "amount_minor_units": 50000,
-  "message": "Done: notice is given on £500.00 from your 95-day notice account.",
+  "message": "Notice given on 95-day notice account to withdraw £500.00. Your money will be available from 6 March 2027. Reference NTC-4821.",
   "can_confirm": false
 }
 ```
@@ -533,7 +537,7 @@ Every reply that is not a success (any status other than 2xx) has one shape:
 | --- | --- | --- | --- |
 | `code` | string | Yes | The kind of failure: one of the codes in the error catalogue. |
 | `message` | string | Yes | What went wrong, for your developer; not for the customer. |
-| `details` | object | Yes | More about the failure; new keys may appear. trace_id is the id to quote to support: a failed turn's own trace id, or else a random id made for that one request and kept only in the server's log. retryable is true when the same call may work if tried again. customer_message, when present, is safe to show the customer. |
+| `details` | object | Yes | More about the failure; new keys may appear. trace_id is the id to quote to support: a failed turn's own trace id, or else a random id made for that one request and kept only in the server's log. retryable is true when the same call may work if tried again. customer_message, when present, is safe to show the customer. The write routes also send write (the write's current state, shaped like the write response) with their two 409 failed_precondition replies, and part (min_minor_units and max_minor_units in pence, or null when only the whole is allowed) with the 400 reply about the amount. |
 
 Any failure, in one shape. When the API knows how long to wait, the reply also has a Retry-After header, in whole seconds: the 409 "That message is being answered.", a 429 for a key or customer over its limit, and the 503s that ask you to try again shortly.
 
@@ -544,10 +548,10 @@ retrying on errors never resends a refused message.
 
 | Code | HTTP status | Meaning and what to do |
 | --- | --- | --- |
-| `already_exists` | 409 | The id is in use for something else (another customer's conversation, a message with another body), or the same message is still being answered. |
+| `already_exists` | 409 | The id is in use for something else (another customer's conversation, a message with another body), or the same message is still being answered: then wait for Retry-After and send it again with the same id. |
 | `deadline_exceeded` | 503 | The turn took too long and was stopped. Nothing was changed; try again. |
 | `failed_precondition` | 409 | The request is valid but the thing is in the wrong state: the conversation has finished or is with a person, the card has expired, or the write was sent for another choice. |
-| `internal` | 500 | Something failed on the service's side. Quote the trace id to support. |
+| `internal` | 500 | Something failed on the service's side. You may try again (details.retryable says so); if it keeps failing, quote the trace id to support. |
 | `invalid_argument` | 400 | The request is malformed or breaks a rule (a field missing or too long, an option the card did not offer). Fix the request; sending it again unchanged fails again. |
 | `not_found` | 404 | No such conversation, write, customer or route for your partner. Another partner's conversation, a customer you are not allowed to act for and an id never used all answer the same. |
 | `permission_denied` | 403 | The key is live but its scope is wrong for this route. Use a key with the scope the route names. |
@@ -591,7 +595,8 @@ When a turn fails, or the customer is over their limit, the message route answer
 catalogue (`apps/api/src/errors/catalogue.ts`), with `message` "The request could not be completed.",
 `details.retryable` and, where there is one, `details.customer_message`, words safe to show the
 customer (`{assistantName}` and `{askAbout}` are the installation's own words). The catalogue's classes
-that answer with an error status, some used only by the web chat:
+that answer with an error status, some used only by the web chat. A **class** is the catalogue's name for
+the kind of failure; the reply carries its code, not the class:
 
 | Class | HTTP status | Code | Try again? | `details.customer_message` |
 | --- | --- | --- | --- | --- |

@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
-import { errorSitesIn, renderPublicApiReference } from "./public-api-reference.js";
+import {
+  ERROR_SOURCES,
+  errorSitesIn,
+  exampleWriteIds,
+  renderPublicApiReference,
+  writeIdRule,
+} from "./public-api-reference.js";
 
 const committed = resolve(import.meta.dirname, "../../../../docs/public-api-reference.md");
 
@@ -62,4 +68,53 @@ test("the reference reads every error reply in its source files", () => {
       calls - (/function sendPublicError/.test(source) ? 1 : 0),
     );
   }
+});
+
+test("a commented-out call is not a reply, and a comment's apostrophe does not break reading", () => {
+  const source = [
+    '// sendPublicError(reply, 400, "invalid_argument", "Old words.");',
+    '/* sendPublicError(reply, 500, "internal", "Older words."); */',
+    "sendPublicError(",
+    "  reply,",
+    "  // the customer's id is not checked here",
+    "  404,",
+    '  "not_found",',
+    '  "No such route.",',
+    ");",
+  ].join("\n");
+  assert.deepEqual(errorSitesIn(source, "c.ts"), [
+    { status: 404, code: "not_found", messages: ["No such route."], where: "c.ts:3" },
+  ]);
+});
+
+test("words joined with + are refused, not split into two messages", () => {
+  assert.throws(
+    () =>
+      errorSitesIn(
+        'sendPublicError(reply, 400, "invalid_argument", "The request " + "is not valid.");',
+        "p.ts",
+      ),
+    /p\.ts:1: a sendPublicError call the reference cannot read/,
+  );
+});
+
+test("example write ids are read from paths and write_id fields and checked with the routes' rule", () => {
+  const uuid = writeIdRule(readFileSync(resolve(import.meta.dirname, "public-api.ts"), "utf8"));
+  assert.deepEqual(
+    exampleWriteIds("/public/v1/writes/w-1/confirm", { write_request: { write_id: "w-2" } }),
+    ["w-1", "w-2"],
+  );
+  assert.equal(uuid.test("w-1"), false);
+  assert.equal(uuid.test("5b0c1e9a-3f2d-4c7e-9a14-2d6f8b3e7c51"), true);
+});
+
+test("only the files the reference reads send public error replies", () => {
+  const src = resolve(import.meta.dirname, "..");
+  const callers = (readdirSync(src, { recursive: true }) as string[])
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+    .filter((file) => /sendPublicError\(/.test(readFileSync(resolve(src, file), "utf8")))
+    .map((file) => `apps/api/src/${file.split("\\").join("/")}`)
+    .filter((file) => file !== "apps/api/src/platform/errors.ts")
+    .sort();
+  assert.deepEqual(callers, [...ERROR_SOURCES].sort());
 });
