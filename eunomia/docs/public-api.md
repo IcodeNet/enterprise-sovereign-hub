@@ -161,7 +161,7 @@ already a `404` (another partner's conversation or write, another customer's wri
 Starting a conversation for a customer the partner _is_ allowed, under an id
 another partner already uses, still answers `409 already_exists`.
 
-**Upgrading.** The table is made the first time a server (or the key tool)
+**Upgrading.** (All upgrade steps in order: [`upgrading.md`](upgrading.md).) The table is made the first time a server (or the key tool)
 starts with this version. Only then, every partner is allowed every customer
 it already has a conversation with: `legacy`, and any partner already named
 (by `move-legacy`, or by keys made with `--partner`). So a partner that was

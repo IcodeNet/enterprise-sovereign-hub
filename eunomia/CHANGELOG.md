@@ -23,6 +23,10 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Read before upgrading
 
+- **Follow [`docs/upgrading.md`](docs/upgrading.md)**, which puts the notes below in
+  order, and try the upgrade first with `pnpm upgrade:check --from <the commit you run>`.
+  Approvals, traces and the policy audit log that an older version kept in files under
+  `apps/api/data/` stay there: they are not copied into the database.
 - **Production needs a database.** With `NODE_ENV=production` the API refuses to
   start unless `EUNOMIA_DATABASE_URL` (the PostgreSQL address) is set, so approvals,
   traces and the policy audit log are never kept only in files on one server's disk.
@@ -77,6 +81,13 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Added
 
+- An upgrade check and an upgrade guide: `pnpm upgrade:check` starts an older version
+  (default the E00 baseline of 9 December 2026, or `--from <commit>`) on a throwaway
+  database, writes conversations through the partner API, then starts this version on
+  the same database and checks the data still reads, retried messages get their stored
+  reply, new messages are served and no table or column was dropped.
+  [`docs/upgrading.md`](docs/upgrading.md) gathers the upgrade notes in the order to
+  follow them (doc 22, item 10).
 - Organisation sign-in (OIDC) for the API, and for the web app through its own
   server: sign in and out, automatic token renewal and a "sign in again" prompt
   ([#30](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/30),

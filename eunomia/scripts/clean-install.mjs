@@ -279,9 +279,14 @@ const cleanups = createCleanups();
  * it runs: a Ctrl+C or a SIGTERM sent to this script alone then stops the
  * command and everything it started, and waits for it, before the fresh
  * checkout it runs in is removed. The worktree's cleanup was registered
- * first, so it runs last.
+ * first, so it runs last. `cleanups` is this script's own list unless another
+ * script (scripts/upgrade-check.mjs) passes its own.
  */
-function runCommand(command, args, { cwd, env, capture = false }) {
+export function runCommand(
+  command,
+  args,
+  { cwd, env, capture = false, cleanups: list = cleanups },
+) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd,
@@ -291,7 +296,7 @@ function runCommand(command, args, { cwd, env, capture = false }) {
     });
     const exited = new Promise((done) => child.once("exit", done));
     const label = `${command} ${args.join(" ")}`;
-    cleanups.add({
+    list.add({
       name: `the running command "${label}"`,
       sync: () => {
         if (child.exitCode === null && child.signalCode === null && child.pid) {

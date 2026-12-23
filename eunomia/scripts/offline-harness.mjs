@@ -413,15 +413,20 @@ async function waitForReady(baseUrl, child) {
   throw new Error(`the API was not ready after ${API_READY_TIMEOUT_MS / 1000} s`);
 }
 
-/** Starts the API from source the way its image does, offline, signed in with a fresh private token. */
-export async function startApi(databaseUrl, nodeOptions, cleanups) {
+/**
+ * Starts the API from source the way its image does, offline, signed in with a
+ * fresh private token. `apiDir` is the API folder to start (default this
+ * workspace's); the upgrade check (scripts/upgrade-check.mjs) passes an older
+ * release's, which starts the same way.
+ */
+export async function startApi(databaseUrl, nodeOptions, cleanups, { apiDir = API_DIR } = {}) {
   const port = await freePort();
   const token = `load-${randomBytes(18).toString("hex")}`;
   const child = spawn(
     process.execPath,
     ["--import", "../../scripts/legacy-env-guard-preload.mjs", "--import", "tsx", "src/server.ts"],
     {
-      cwd: API_DIR,
+      cwd: apiDir,
       env: apiEnvironment({ databaseUrl, port, token, nodeOptions }),
       stdio: ["ignore", "ignore", "pipe"],
     },

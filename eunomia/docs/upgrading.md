@@ -1,0 +1,86 @@
+# Upgrading Eunomia
+
+How to move a running Eunomia installation to a newer version and keep its data. It gathers, in the order you need them, the upgrade notes that were spread over [`docs/public-api.md`](public-api.md), the [`CHANGELOG.md`](../CHANGELOG.md), the [README](../README.md) and the [rollback runbook](runbooks/rollback.md). Those pages still hold the detail; this one says what to do and when.
+
+Part of E12, product packaging ([doc 22](industrialisation/22-e12-packaging-inventory.md), section 4, item 10). Nothing has been released yet: every package is still `0.1.0`, so "a version" below means a commit (the 40-character id git gives every saved change).
+
+Words used here:
+
+- **Upgrade**: replacing the running version with a newer one while keeping its data.
+- **Migration**: a change to the database's tables that a version makes when it starts. In Eunomia there is no separate migration tool: each PostgreSQL store runs its own "create table if not exists" and "add column if not exists" statements at start-up ([rollback runbook, section 4](runbooks/rollback.md)). So far they only add tables and columns; two of them also fill in data once (below).
+- **Partner API**: `/public/v1`, the API a partner's own server calls with a platform key ([`docs/public-api.md`](public-api.md)).
+- **Rolling deploy**: replacing servers one at a time while the others keep serving. **Not allowed** for the upgrades below.
+
+## 1. Before you start
+
+1. **Read the changelog's "Read before upgrading" list** in [`CHANGELOG.md`](../CHANGELOG.md), under **Unreleased** (or the version you are moving to). Each line there is something an operator must act on: for example, production now refuses to start without `EUNOMIA_DATABASE_URL`, and needs a sign-in setting and `EUNOMIA_ALLOWED_ORIGINS`.
+2. **Check that partners' code keeps working.** `pnpm api:compat` compares the partner API's specification with the frozen `/public/v1` one ([`docs/api-baselines/`](api-baselines/README.md)) and fails on anything that would break a partner's existing code. "Eunomia checks" runs it on every pull request, so a version on `industrialisation/eunomia` has passed it.
+3. **Try the upgrade on a throwaway database first.** From the newer version's `eunomia/` folder, after `pnpm install --frozen-lockfile`:
+
+   ```sh
+   pnpm upgrade:check --from <the commit you run today>
+   ```
+
+   It installs your current version in a separate checkout, writes conversations through the partner API on a throwaway PostgreSQL, then starts the newer version on the same database and checks that the data still reads, the same message still gets its stored reply, and new messages are served (section 5). Without `--from` it starts from the E00 baseline of 9 December 2026.
+4. **Rename old settings.** Every `JEVES_*` setting is now `EUNOMIA_*`, and the API stops at start-up if it finds an old name. `node scripts/migrate-env-names.mjs --dry-run`, then without `--dry-run`, renames them in local `.env` files ([README, "Renamed from Jeves"](../README.md)). On a server, rename them where its settings are kept.
+5. **Back up the database** with your platform's usual backup (for example `pg_dump`). Rolling back puts the old code back, not the old database ([rollback runbook](runbooks/rollback.md)).
+
+## 2. Stop every old server, then start the new ones
+
+**Stop every API server on the older version before the first new one starts.** Do not do a rolling deploy. Three changes need this:
+
+- A server from before partners owned their data ignores which partner owns a conversation, and would let one partner's key reach another's until it is replaced ([`docs/public-api.md`, the last "Upgrading" note](public-api.md#customers-a-partner-may-act-for)).
+- A server from before [issue #47](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/47) ("Scope partner write requests to the partner's key") records new write cards with no partner, so the partner whose conversation showed the card would then get `404` for it ("Upgrading (#47)" in the same section).
+- Servers from before the server lock (a PostgreSQL advisory lock each API server holds while it runs) hold no lock, so `move-legacy` (section 4) cannot see them.
+
+Then start the new servers. The first one to start makes the database changes once, while holding a lock, so two servers starting together do not collide.
+
+## 3. What the first start changes
+
+All of this happens by itself on the first start (of a server, or of the `platform-key` tool) on the new version:
+
+- **New tables and columns** are added. Nothing is dropped or renamed.
+- **Customer grants.** The `partner_customers` table (which customers each partner may act for) is made, and every partner is granted every customer it already has a conversation with: `legacy`, and any partner already named. Customers that are new after the upgrade need `platform-key grant-customer`. ("Upgrading." in [Customers a partner may act for](public-api.md#customers-a-partner-may-act-for).)
+- **Write cards get a partner.** The `platform_writes` table gets a `partner_id` column once. A write already there takes the partner of the conversation whose turn showed its card, where that link exists; every other existing write has no partner and only the customer's own web chat can still use it ("Upgrading (#47)").
+
+**`legacy`** is the partner name given to every key and conversation made before partners existed.
+
+## 4. After the first start
+
+1. **Check `/ready`** on each server: it must say `"ready": true`, with the audit, approval and trace stores "ok (database)".
+2. **Review each partner's customers.** For every partner, and `legacy`:
+
+   ```sh
+   pnpm --filter @eunomia/api platform-key list-customers --partner=<partner id>
+   ```
+
+   and `revoke-customer` any customer you did not expect. The one-time grant gave each partner every customer named in its existing conversations, without asking whether it should have had them; a line marked `also granted to:` is the first place to look ([`docs/public-api.md`](public-api.md#customers-a-partner-may-act-for), "After upgrading, review each partner's customers").
+3. **Name the first real partner, once, if you have only `legacy`.** Stop every API server, then run `pnpm --filter @eunomia/api platform-key move-legacy --partner=<partner id>`, then start them again. It hands every `legacy` key, conversation, write and grant to that partner in one transaction ("Moving existing data off `legacy`" in the same section).
+4. **Records kept in files by an older version stay in those files.** Older versions, the E00 baseline among them, kept approvals, traces and the policy audit log in files under `apps/api/data/` even when `EUNOMIA_DATABASE_URL` was set. The new version keeps them in the database and does **not** copy the old files in. Keep the old files as your record of that period. The file-based policy audit log has its own one-off upgrade, `pnpm --filter @eunomia/api policy-audit:migrate` (it upgrades the file's own format; see its file, [`apps/api/src/policy-audit/migrate.ts`](../apps/api/src/policy-audit/migrate.ts)). That is a [doc 13 owner-review area](industrialisation/13-e01-extraction-plan.md#areas-that-need-an-owner-review-first), so it is only linked here. This finding comes from the upgrade check (section 5).
+
+## 5. The upgrade check (`pnpm upgrade:check`)
+
+`scripts/upgrade-check.mjs` does section 1, step 3 on a throwaway database, offline:
+
+1. Refuses to run with a model key set, and passes none of your shell's database settings on, so it can never spend money or reach the shared development database.
+2. Makes a fresh checkout of the older version (`--from`, default the E00 baseline commit `12a5548`; it is fetched from GitHub if your clone does not have it), and installs it with `pnpm install --frozen-lockfile`. The older API runs from source, so nothing is built.
+3. Starts a throwaway PostgreSQL and the older API on it ([`scripts/offline-harness.mjs`](../scripts/offline-harness.mjs), shared with the load, fault and clean-install checks), makes a platform key with the **older** `platform-key create`, and through the partner API starts conversation A with one message (a savings question, answered offline) and starts and finishes conversation B. It keeps what it reads back.
+4. Writes down every table and column, stops the older API, and starts **this** workspace's API on the same database.
+5. Checks:
+   - `/ready` says ready, with the stores in the database;
+   - the older key still signs in, and A and B read back with every field the older version returned, unchanged (new fields may be added);
+   - the same message sent again returns the stored reply, marked `idempotent-replayed: true`, and the turn does not run twice;
+   - a new message in A, and a new conversation C with a message, are served (C proves the upgrade granted `legacy` the customer of its existing conversations);
+   - `platform-key list-customers --partner=legacy` (the **new** tool) lists that customer;
+   - no table or column has gone or changed type. Added ones are listed.
+6. Prints each step's time, then stops the API and the database and removes the checkout, on success, failure or Ctrl+C, and only then says whether the check passed (exit code 0), or lists every problem it found (exit code 1).
+
+Run once on the two-core workspace machine (Node.js 22.23.5, PostgreSQL 16.15, pnpm's store already filled), from `12a5548` to the head of `industrialisation/eunomia` on 23 December 2026: 6 to 10 seconds in all (two runs), and it passed. The new version added five tables (`approvals`, `dependency_breakers`, `partner_customers`, `rate_limit_hits`, `rate_limit_windows`) and two columns (`platform_keys.partner_id`, `public_conversations.partner_id`), and dropped or changed nothing. Two deliberate breaks, made by hand between the two starts for one run only (dropping `public_conversations.metadata` and changing a stored reply), each made it fail with exit code 1 and name the column and the changed reply.
+
+It needs git, pnpm, network access to the package registry (for the older install) and to GitHub (only if the older commit must be fetched), and PostgreSQL's server programs (`initdb` and `pg_ctl`). No Docker. "This version" is your workspace as it is on disk, uncommitted changes included. Its pure parts are tested in [`scripts/upgrade-check.test.mjs`](../scripts/upgrade-check.test.mjs), in `pnpm test`.
+
+**Not covered.** It does not run in CI yet. It upgrades the partner API's data (keys, conversations, turns, replies kept for retries, grants); it does not write goals, approvals, write cards or the web chat's data through the older version, and it does not try a rollback. It starts from one older commit at a time, and until releases exist that is a commit, not a released version.
+
+## 6. If it goes wrong
+
+Follow the [rollback runbook](runbooks/rollback.md). It puts the previous release back on the tables the newer one left behind, which works because migrations only add; never run a hand-written `drop`, `rename` or `delete` to make the database "match" the older release. Its section 4 names the two one-off data fills above (grants, and the writes' partner) and what rolling back across them means.
