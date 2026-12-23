@@ -133,7 +133,7 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 - For contributors: a clean-install check, `pnpm clean-install:check`, run on every pull
   request: from a fresh checkout it installs with `--frozen-lockfile`, builds, starts
   the API on a throwaway database, makes a platform key and a customer grant, and runs
-  the partner example against it (PR_LINK).
+  the partner example against it ([#201](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/201)).
 
 ### Changed
 

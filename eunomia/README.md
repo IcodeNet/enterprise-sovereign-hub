@@ -330,7 +330,7 @@ your shell's database settings on, and removes the checkout, the API and the
 database at the end. It needs git, pnpm and PostgreSQL's server programs (`initdb`
 and `pg_ctl`, found with `pg_config` or given with `--pg-bin`), but not Docker.
 It is not called `pnpm clean-install`: that is pnpm's own name for `pnpm ci`,
-which deletes `node_modules` and installs again. About 35 seconds on a two-core machine, most of it the build. "Eunomia checks" runs
+which deletes `node_modules` and installs again. About 35 seconds on a two-core machine and 16 seconds in CI, most of it the build. "Eunomia checks" runs
 it on every pull request as "Clean-install check"; its unit tests
 (`scripts/clean-install.test.mjs`) run in `pnpm test`.
 

@@ -136,8 +136,8 @@ jobs:
       # key and a customer grant with `platform-key`, and runs the partner
       # example (examples/partner-chat) against it. Offline: model keys empty,
       # and the script refuses to run with one set. It prints each step's
-      # time, also in the run's summary; about a minute here, most of it the
-      # build. It removes the checkout and the database when it ends.
+      # time, also in the run's summary; about 16 s here (first run), most of
+      # it the build. It removes the checkout and the database when it ends.
       - name: Clean-install check
         timeout-minutes: 10
         run: pnpm clean-install:check
