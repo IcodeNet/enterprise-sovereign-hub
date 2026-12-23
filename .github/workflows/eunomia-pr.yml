@@ -125,6 +125,23 @@ jobs:
           EUNOMIA_DATABASE_URL: postgres://eunomia:eunomia-ci@127.0.0.1:5432/eunomia
         run: pnpm test
 
+      # Clean-install check (E12, docs/industrialisation/22-e12-packaging-inventory.md,
+      # section 4, item 9). Repeats that document's getting-started trial on
+      # every run: scripts/clean-install.mjs makes a fresh checkout of this
+      # commit (a git worktree under the temporary folder: only what git
+      # tracks, no node_modules or build output), installs it with
+      # `pnpm install --frozen-lockfile`, builds it, starts its API on a
+      # throwaway PostgreSQL of its own (the runner's preinstalled server
+      # programs, not the service above), waits for /ready, makes a platform
+      # key and a customer grant with `platform-key`, and runs the partner
+      # example (examples/partner-chat) against it. Offline: model keys empty,
+      # and the script refuses to run with one set. It prints each step's
+      # time, also in the run's summary; about 16 s here (first run), most of
+      # it the build. It removes the checkout and the database when it ends.
+      - name: Clean-install check
+        timeout-minutes: 10
+        run: pnpm clean-install:check
+
       # The gate manifest (docs/industrialisation/evidence/e07-gate-manifest.json)
       # lists every file the offline evaluation gate reads, each with a
       # fingerprint of its content. This step reads files only (no case runs)

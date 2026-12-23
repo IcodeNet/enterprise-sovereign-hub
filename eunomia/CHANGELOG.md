@@ -130,6 +130,10 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   `Retry-After` (`retryAfterSeconds`; 1 s when missing, 30 s at most) on "try again
   later" answers. `pnpm test` runs it against the real API
   ([#188](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/188)).
+- For contributors: a clean-install check, `pnpm clean-install:check`, run on every pull
+  request: from a fresh checkout it installs with `--frozen-lockfile`, builds, starts
+  the API on a throwaway database, makes a platform key and a customer grant, and runs
+  the partner example against it ([#201](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/201)).
 
 ### Changed
 
