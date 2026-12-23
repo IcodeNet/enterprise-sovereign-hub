@@ -403,6 +403,8 @@ async function main() {
 
   const steps = [];
   const timed = async (name, action) => {
+    // After a Ctrl+C or SIGTERM nothing new starts (cleanups.add() also refuses).
+    if (cleanups.stopping) throw new Error(`stopping: "${name}" was not started`);
     console.log(`\n== ${name}`);
     const startedAt = performance.now();
     const result = await action();

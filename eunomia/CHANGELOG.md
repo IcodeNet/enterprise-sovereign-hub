@@ -25,8 +25,9 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 - **Follow [`docs/upgrading.md`](docs/upgrading.md)**, which puts the notes below in
   order, and try the upgrade first with `pnpm upgrade:check --from <the commit you run>`.
-  Approvals, traces and the policy audit log that an older version kept in files under
-  `apps/api/data/` stay there: they are not copied into the database.
+  An installation that ran without `EUNOMIA_DATABASE_URL` kept approvals, traces and the
+  policy audit log in files under `apps/api/data/`; the new version does not import
+  those files into the database.
 - **Production needs a database.** With `NODE_ENV=production` the API refuses to
   start unless `EUNOMIA_DATABASE_URL` (the PostgreSQL address) is set, so approvals,
   traces and the policy audit log are never kept only in files on one server's disk.

@@ -68,6 +68,7 @@ import {
   WORKSPACE,
   assertOfflineEnv,
   createCleanups,
+  gitConditions,
   run,
   startApi,
   startThrowawayDatabase,
@@ -203,6 +204,36 @@ export function compareSchemas(before, after) {
 }
 
 /**
+ * Compares row counts per table ({ table: count }) before and after the
+ * upgrade. A start only adds and fills, and the check itself only adds, so a
+ * table with fewer rows afterwards (or gone) lost data. Tables that grew are
+ * listed for the report, as "table before->after".
+ */
+export function compareRowCounts(before, after) {
+  const problems = [];
+  const grew = [];
+  for (const table of Object.keys(before).sort()) {
+    if (!(table in after)) {
+      if (before[table] > 0)
+        problems.push(`table ${table} had ${before[table]} row(s) and is gone`);
+      continue;
+    }
+    if (after[table] < before[table]) {
+      problems.push(`table ${table} had ${before[table]} row(s) and now has ${after[table]}`);
+    } else if (after[table] > before[table]) {
+      grew.push(`${table} ${before[table]}->${after[table]}`);
+    }
+  }
+  const total = Object.values(before).reduce((sum, n) => sum + n, 0);
+  return {
+    problems,
+    summary:
+      `${total} in ${Object.keys(before).length} table(s) before, none fewer after` +
+      (grew.length > 0 ? `; grew: ${grew.join(", ")}` : ""),
+  };
+}
+
+/**
  * Whether `platform-key list-customers` printed `customerId` as granted: one
  * line per customer, starting with the id in double quotes (docs/public-api.md).
  */
@@ -251,13 +282,21 @@ async function partnerCall(baseUrl, secret, method, path, body) {
   };
 }
 
-/** The commit for `ref`, fetching it (shallow) from origin if this clone does not have it. */
+/**
+ * The commit for `ref`, fetching it from origin if this clone does not have
+ * it. A shallow clone (CI's, for one) fetches only that commit (depth 1); a
+ * full clone fetches it normally, because --depth would make it shallow.
+ */
 function resolveCommit(ref, repoRoot) {
   try {
     return run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: repoRoot });
   } catch {
-    console.log(`${ref} is not in this clone; fetching it from origin (depth 1)`);
-    run("git", ["fetch", "--depth", "1", "origin", ref], { cwd: repoRoot });
+    const shallow =
+      run("git", ["rev-parse", "--is-shallow-repository"], { cwd: repoRoot }) === "true";
+    console.log(
+      `${ref} is not in this clone; fetching it from origin${shallow ? " (depth 1)" : ""}`,
+    );
+    run("git", ["fetch", ...(shallow ? ["--depth", "1"] : []), "origin", ref], { cwd: repoRoot });
     return run("git", ["rev-parse", "--verify", "FETCH_HEAD^{commit}"], { cwd: repoRoot });
   }
 }
@@ -304,6 +343,29 @@ async function schemaSnapshot(databaseUrl) {
   }
 }
 
+/** How many rows each table in the database's public schema holds. */
+async function rowCounts(databaseUrl) {
+  const pg = createRequire(join(API_DIR, "package.json"))("pg");
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const { rows: tables } = await client.query(
+      `select table_name as table from information_schema.tables
+        where table_schema = 'public' and table_type = 'BASE TABLE' order by table_name`,
+    );
+    const counts = {};
+    for (const { table } of tables) {
+      // The name comes from the catalogue, quoted as an identifier.
+      const quoted = `"${table.replaceAll('"', '""')}"`;
+      const { rows } = await client.query(`select count(*)::int as n from public.${quoted}`);
+      counts[table] = rows[0].n;
+    }
+    return counts;
+  } finally {
+    await client.end();
+  }
+}
+
 async function main() {
   let options;
   try {
@@ -335,6 +397,9 @@ async function main() {
 
   const steps = [];
   const timed = async (name, action) => {
+    // After a Ctrl+C or SIGTERM nothing new starts, even if the step before
+    // returned (its command was stopped) before the process exits.
+    if (cleanups.stopping) throw new Error(`stopping: "${name}" was not started`);
     console.log(`\n== ${name}`);
     const startedAt = performance.now();
     const result = await action();
@@ -342,6 +407,12 @@ async function main() {
     return result;
   };
   const env = childEnvironment(process.env);
+  const workspace = gitConditions();
+  if (!workspace.workingTreeClean) {
+    console.log(
+      `Note: this workspace has uncommitted changes; they are part of "this version" (${workspace.commit} plus those changes).`,
+    );
+  }
 
   const older = await timed("Older release: fresh checkout", () => olderCheckout(options.from));
   console.log(`Checked out ${older.commit} into ${older.eunomiaDir}`);
@@ -365,9 +436,10 @@ async function main() {
     });
 
   const olderApiDir = join(older.eunomiaDir, "apps/api");
-  // Releases before approvals, traces and the policy audit log moved into the
-  // database keep them in files under apps/api/data, even with a database, and
-  // answer /ready "folder not writable" until that folder exists (it is not in git).
+  // The E00 baseline's /ready checks the default file paths of the approval,
+  // trace and policy audit stores even when those stores are in the database,
+  // and answers "folder not writable" until apps/api/data exists (it is not in
+  // git). The records themselves go to the database; only the check needs the folder.
   mkdirSync(join(olderApiDir, "data"), { recursive: true });
   const olderApi = await timed("Older release: API start, until /ready", () =>
     startApi(database.url, null, cleanups, { apiDir: olderApiDir }),
@@ -418,8 +490,10 @@ async function main() {
     return { reply: reply.body, a: readA.body, b: readB.body };
   });
 
-  const schemaBefore = await schemaSnapshot(database.url);
   await timed("Older release: API stop", () => olderApi.stop());
+  // After the stop, so nothing the older API still had to write is missed.
+  const schemaBefore = await schemaSnapshot(database.url);
+  const rowsBefore = await rowCounts(database.url);
 
   const newerApi = await timed(
     "This version: API start on the same database, until /ready",
@@ -433,26 +507,27 @@ async function main() {
   );
 
   const problems = [];
-
-  // A failed call is recorded and the check carries on to the schema
-  // comparison, so a report names a dropped column as well as the call it broke.
-  const recorded = (action) => async () => {
+  // Each check is recorded on its own: a failed call is written down and the
+  // next check still runs, so one run names every problem it can find.
+  const check = async (action) => {
     try {
       await action();
     } catch (error) {
       problems.push(error instanceof Error ? error.message : String(error));
     }
   };
-  await timed(
-    "This version: read the older data, write new data",
-    recorded(async () => {
+  await timed("This version: read the older data, write new data", async () => {
+    await check(async () => {
       const readA = await call(newerApi, "GET", `/conversations/${IDS.conversationA}`);
       expectStatus("read A after the upgrade", readA, 200);
       problems.push(...lostOrChanged(written.a, readA.body).map((p) => `conversation A: ${p}`));
+    });
+    await check(async () => {
       const readB = await call(newerApi, "GET", `/conversations/${IDS.conversationB}`);
       expectStatus("read B after the upgrade", readB, 200);
       problems.push(...lostOrChanged(written.b, readB.body).map((p) => `conversation B: ${p}`));
-
+    });
+    await check(async () => {
       const replay = await call(newerApi, "POST", `/conversations/${IDS.conversationA}/messages`, {
         id: IDS.messageA1,
         body: CHECK_MESSAGE,
@@ -464,7 +539,8 @@ async function main() {
       problems.push(
         ...lostOrChanged(written.reply, replay.body).map((p) => `replayed reply: ${p}`),
       );
-
+    });
+    await check(async () => {
       const next = await call(newerApi, "POST", `/conversations/${IDS.conversationA}/messages`, {
         id: IDS.messageA2,
         body: CHECK_MESSAGE,
@@ -473,6 +549,8 @@ async function main() {
       if (next.body?.outcome !== SERVED) {
         problems.push(`a new message in A got "${next.body?.outcome}", not ${SERVED}`);
       }
+    });
+    await check(async () => {
       const startC = await call(newerApi, "POST", "/conversations", {
         id: IDS.conversationC,
         customer_id: CHECK_CUSTOMER_ID,
@@ -487,7 +565,10 @@ async function main() {
       if (replyC.body?.outcome !== SERVED) {
         problems.push(`a message in C got "${replyC.body?.outcome}", not ${SERVED}`);
       }
+    });
+    await check(async () => {
       const readAgain = await call(newerApi, "GET", `/conversations/${IDS.conversationA}`);
+      expectStatus("read A after the new message", readAgain, 200);
       const turns = readAgain.body?.turns?.length ?? 0;
       const expectedTurns = (written.a.turns?.length ?? 0) + 1;
       if (turns !== expectedTurns) {
@@ -495,12 +576,11 @@ async function main() {
           `conversation A has ${turns} turn(s) after one new message; expected ${expectedTurns}`,
         );
       }
-    }),
-  );
+    });
+  });
 
-  await timed(
-    "This version: platform-key list-customers --partner=legacy",
-    recorded(async () => {
+  await timed("This version: platform-key list-customers --partner=legacy", () =>
+    check(async () => {
       const listed = await platformKey(WORKSPACE, [
         "list-customers",
         `--partner=${LEGACY_PARTNER_ID}`,
@@ -517,6 +597,9 @@ async function main() {
   // Last, so every store has made its tables (some do so on first use).
   const schema = compareSchemas(schemaBefore, await schemaSnapshot(database.url));
   problems.push(...schema.problems);
+  const rows = compareRowCounts(rowsBefore, await rowCounts(database.url));
+  problems.push(...rows.problems);
+  console.log(`Rows: ${rows.summary}`);
   console.log(
     `Schema: ${schemaBefore.length} columns before; added ${schema.addedTables.length} table(s)` +
       (schema.addedTables.length > 0 ? ` (${schema.addedTables.join(", ")})` : "") +
@@ -533,7 +616,9 @@ async function main() {
 
   const summary = renderSummary({
     steps,
-    commit: `${older.commit} upgraded to ${run("git", ["rev-parse", "HEAD"], { cwd: WORKSPACE })}`,
+    commit:
+      `${older.commit} upgraded to ${workspace.commit}` +
+      (workspace.workingTreeClean ? "" : " plus uncommitted changes"),
     conditions:
       `Node.js ${process.versions.node}, ${os.availableParallelism()} CPUs, ` +
       `${database.description}; model keys empty (offline turns only)`,

@@ -359,8 +359,8 @@ platform key with its own `platform-key` and writes two conversations through th
 partner API, then starts this workspace's API on the same database and checks that
 both read back unchanged, that the same message again returns its stored reply,
 that new messages are served, that `platform-key list-customers --partner=legacy`
-lists the customer the upgrade granted, and that no table or column was dropped
-or changed type. About 10 seconds; needs git, pnpm, PostgreSQL's server programs
+lists the customer the upgrade granted, that no table or column was dropped
+or changed type, and that no table holds fewer rows. About 10 seconds; needs git, pnpm, PostgreSQL's server programs
 and the network for the older install, not Docker. Not in CI; its unit tests
 (`scripts/upgrade-check.test.mjs`) run in `pnpm test`. How to upgrade a real
 installation, step by step: [`docs/upgrading.md`](docs/upgrading.md).

@@ -11,6 +11,7 @@ import {
   CHECK_CUSTOMER_ID,
   DEFAULT_FROM,
   LEGACY_PARTNER_ID,
+  compareRowCounts,
   compareSchemas,
   expectStatus,
   listsCustomer,
@@ -103,6 +104,17 @@ test("a dropped table, a dropped column and a changed type are problems", () => 
     "table receipts was dropped",
     "column keys.created changed type from timestamp with time zone to text",
     "column keys.name was dropped",
+  ]);
+});
+
+test("row counts may grow; a table with fewer rows, or gone with rows, is a problem", () => {
+  assert.deepEqual(compareRowCounts({ a: 1, b: 2, empty: 0 }, { a: 3, b: 2, c: 5 }), {
+    problems: [],
+    summary: "3 in 3 table(s) before, none fewer after; grew: a 1->3",
+  });
+  assert.deepEqual(compareRowCounts({ a: 2, b: 1 }, { a: 1 }).problems, [
+    "table a had 2 row(s) and now has 1",
+    "table b had 1 row(s) and is gone",
   ]);
 });
 
