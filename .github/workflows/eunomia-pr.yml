@@ -140,7 +140,7 @@ jobs:
       # build. It removes the checkout and the database when it ends.
       - name: Clean-install check
         timeout-minutes: 10
-        run: pnpm clean-install
+        run: pnpm clean-install:check
 
       # The gate manifest (docs/industrialisation/evidence/e07-gate-manifest.json)
       # lists every file the offline evaluation gate reads, each with a

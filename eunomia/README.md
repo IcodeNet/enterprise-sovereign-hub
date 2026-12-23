@@ -309,9 +309,9 @@ database's processes). Results and what they show:
 ### Clean-install check
 
 ```sh
-pnpm clean-install                     # check the current commit from a fresh checkout
-pnpm clean-install --ref <commit>      # another commit, branch or tag
-pnpm clean-install --help
+pnpm clean-install:check                  # check the current commit from a fresh checkout
+pnpm clean-install:check --ref <commit>   # another commit, branch or tag
+pnpm clean-install:check --help
 ```
 
 `scripts/clean-install.mjs` repeats the getting-started trial of
@@ -329,7 +329,8 @@ never prints the key's secret, refuses to run with a model key set, passes none 
 your shell's database settings on, and removes the checkout, the API and the
 database at the end. It needs git, pnpm and PostgreSQL's server programs (`initdb`
 and `pg_ctl`, found with `pg_config` or given with `--pg-bin`), but not Docker.
-About 35 seconds on a two-core machine, most of it the build. "Eunomia checks" runs
+It is not called `pnpm clean-install`: that is pnpm's own name for `pnpm ci`,
+which deletes `node_modules` and installs again. About 35 seconds on a two-core machine, most of it the build. "Eunomia checks" runs
 it on every pull request as "Clean-install check"; its unit tests
 (`scripts/clean-install.test.mjs`) run in `pnpm test`.
 
@@ -759,7 +760,7 @@ calibration workflow depth, and direct deploy rollback actuation are not present
   pull-request checks run it as "Answer-check baseline is up to date"; its
   message says how to regenerate and review the report. See
   `docs/industrialisation/15-e05-verifier-baseline.md`.
-- `pnpm clean-install` — the clean-install check (E12): a fresh checkout,
+- `pnpm clean-install:check` — the clean-install check (E12): a fresh checkout,
   `pnpm install --frozen-lockfile`, `pnpm build`, the API on a throwaway
   database until `/ready`, a platform key and grant, and the partner example.
   The pull-request checks run it as "Clean-install check". See "Clean-install

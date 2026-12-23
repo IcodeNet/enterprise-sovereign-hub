@@ -6,6 +6,10 @@
  *   node scripts/clean-install.mjs              # check the current commit (HEAD)
  *   node scripts/clean-install.mjs --ref main   # check another commit, branch or tag
  *   node scripts/clean-install.mjs --help
+ *   pnpm clean-install:check                    # the same, through pnpm
+ *
+ * (Not `pnpm clean-install`: pnpm reads that as its own `pnpm ci`, which
+ * deletes node_modules and installs again, and never reaches this script.)
  *
  * What it does, in order:
  *

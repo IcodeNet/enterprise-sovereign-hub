@@ -32,7 +32,7 @@
     "eval:online:check": "pnpm --filter @eunomia/evals online:check",
     "load:offline": "node scripts/load-offline.mjs",
     "fault:db": "node scripts/fault-db.mjs",
-    "clean-install": "node scripts/clean-install.mjs",
+    "clean-install:check": "node scripts/clean-install.mjs",
     "e2e:playwright": "playwright test",
     "e2e:playwright:langfuse": "pnpm langfuse:up && EUNOMIA_E2E_LANGFUSE=on playwright test",
     "e2e:playwright:headed": "playwright test --headed",
