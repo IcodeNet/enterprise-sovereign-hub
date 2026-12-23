@@ -1,0 +1,16 @@
+Copyright iCode.net Limited, a company registered in England (number 06249773).
+All rights reserved.
+
+Eunomia, the software and documentation in this folder (eunomia/) and its
+subfolders, is proprietary to iCode.net Limited. The code is visible in this
+public repository so that it can be inspected, but no licence to use, copy,
+modify, distribute or sell it is granted, except under a written agreement
+with iCode.net Limited.
+
+Packages that Eunomia depends on keep their own licences. The packages it needs
+at run time (its production dependencies, not the tools used only to build and
+test it) are listed with their versions, and with their licences where the
+package records one, in the software bill of materials (SBOM) that CI writes on
+every pull request (the "eunomia-sbom-cyclonedx" run artefact).
+
+To ask about a licence or a pilot: byron@icode.net

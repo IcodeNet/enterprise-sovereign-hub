@@ -25,6 +25,7 @@ import type { DemoProfile } from "../model/demo-profiles";
 import { buildRailTurns, messageDomId } from "../model/turn-rail";
 import { BarChart } from "./BarChart";
 import { evidenceLabel } from "../model/evidence-label";
+import { rowKey } from "../model/row-keys";
 import { InstallationLogo } from "./InstallationLogo";
 import { TurnRail } from "./TurnRail";
 import { ConsentCard } from "./ConsentCard";
@@ -149,8 +150,9 @@ function EunomiaMessage({
                 </tr>
               </thead>
               <tbody>
-                {message.toolResult.table.rows.map((row) => (
-                  <tr key={row.label}>
+                {message.toolResult.table.rows.map((row, rowIndex) => (
+                  // Labels can repeat, so the position makes each key unique.
+                  <tr key={rowKey(rowIndex, row.label)}>
                     <th scope="row">{row.label}</th>
                     {row.cells.map((cell, index) => (
                       <td key={index}>{cell}</td>
@@ -161,8 +163,10 @@ function EunomiaMessage({
             </table>
           ) : (
             <dl className={styles.toolResultRows}>
-              {message.toolResult.rows.map((row) => (
-                <div key={row.label} className={styles.toolResultRow}>
+              {message.toolResult.rows.map((row, rowIndex) => (
+                // Labels repeat on purpose (one "Can" row per thing the assistant can do),
+                // so the position makes each key unique.
+                <div key={rowKey(rowIndex, row.label)} className={styles.toolResultRow}>
                   <dt>{row.label}</dt>
                   <dd>{row.value}</dd>
                 </div>

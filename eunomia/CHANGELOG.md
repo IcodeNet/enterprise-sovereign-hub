@@ -23,6 +23,11 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Read before upgrading
 
+- **Follow [`docs/upgrading.md`](docs/upgrading.md)**, which puts the notes below in
+  order, and try the upgrade first with `pnpm upgrade:check --from <the commit you run>`.
+  An installation that ran without `EUNOMIA_DATABASE_URL` kept approvals, traces and the
+  policy audit log in files under `apps/api/data/`; the new version does not import
+  those files into the database.
 - **Production needs a database.** With `NODE_ENV=production` the API refuses to
   start unless `EUNOMIA_DATABASE_URL` (the PostgreSQL address) is set, so approvals,
   traces and the policy audit log are never kept only in files on one server's disk.
@@ -77,6 +82,14 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Added
 
+- An upgrade check and an upgrade guide: `pnpm upgrade:check` starts an older version
+  (default the E00 baseline of 9 December 2026, or `--from <commit>`) on a throwaway
+  database, writes conversations through the partner API, then starts this version on
+  the same database and checks the data still reads, retried messages get their stored
+  reply, new messages are served and no table or column was dropped.
+  [`docs/upgrading.md`](docs/upgrading.md) gathers the upgrade notes in the order to
+  follow them (doc 22, item 10)
+  ([#212](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/212)).
 - Organisation sign-in (OIDC) for the API, and for the web app through its own
   server: sign in and out, automatic token renewal and a "sign in again" prompt
   ([#30](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/30),
@@ -85,7 +98,8 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   [#45](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/45)).
 - `@eunomia/client`, a typed TypeScript client for the partner API, generated from
   its specification. It is used inside this workspace only and is not published
-  until a licence is chosen
+  (proprietary since 23 Dec 2026, see `LICENSE`; publishing is a separate owner
+  decision)
   ([#50](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/50)).
 - Customer grants for partners: `platform-key grant-customer`, `revoke-customer` and
   `list-customers`, and `platform-key --help` that works without a database
@@ -102,6 +116,12 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   model quota breakers and when they close, how many web origins are allowed, and
   the build version. Values only, never a secret
   ([#190](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/190)).
+- A read-only partner and key list for reviewers, under the Settings panel in the
+  developer view (`GET /v1/dev/partners`): every partner named by a platform key
+  or a customer grant, each key's name, scope, status, created, expiry, revoked
+  and last-used times, and the customers each partner may act for. Never a key's
+  secret or its hash
+  ([#202](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/202)).
 - Traces and evaluation results record which version of the answer checks ran
   ([#68](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/68)).
 - For operators: a graceful stop on `SIGTERM` (the signal a platform sends before
@@ -129,9 +149,35 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   `Retry-After` (`retryAfterSeconds`; 1 s when missing, 30 s at most) on "try again
   later" answers. `pnpm test` runs it against the real API
   ([#188](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/188)).
+- For contributors: a clean-install check, `pnpm clean-install:check`, run on every pull
+  request: from a fresh checkout it installs with `--frozen-lockfile`, builds, starts
+  the API on a throwaway database, makes a platform key and a customer grant, and runs
+  the partner example against it ([#201](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/201)).
+- For contributors: the Scenario Player's two contracts, written down before it moves
+  out of Eunomia: `@eunomia/scenario-contract` (types only, used by nothing yet) and
+  [`docs/scenario-player-contract.md`](docs/scenario-player-contract.md), which explains
+  the turn contract, how Eunomia's partner API will meet it, and the pinned
+  OpenTelemetry GenAI conventions (v1.41.0) a telemetry view reads. The layer boundary
+  check now also records every import from the Scenario Player's files into the rest
+  of Eunomia (`scripts/scenario-player-baseline.json`, 27 file pairs today) and fails
+  only on a new one.
+- A partner API reference page, [`docs/public-api-reference.md`](docs/public-api-reference.md):
+  every `/public/v1` route with its key scope, its request and response fields
+  explained in plain words, an example call and reply, and the error catalogue
+  (every error code, every error reply the routes send, and the catalogue's
+  turn failures). It is generated from the API's code by
+  `pnpm --filter @eunomia/api public-api-reference`, and a test and a step of
+  "Eunomia checks" fail when it is out of date. The specification
+  (`docs/public-api.openapi.json`) now carries those field explanations too, as
+  `description`; no field, type or route changed.
 
 ### Changed
 
+- Eunomia is now proprietary to iCode.net Limited (owner decision, 20 Dec 2026):
+  a `LICENSE` file in `eunomia/` (all rights reserved; use needs a written
+  agreement) and `"license": "UNLICENSED"`, npm's value for a package offered
+  under no licence, in every `package.json`. Every package stays private
+  ([#199](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/199)).
 - The web app now runs on Next.js 16 (was 15), the framework that serves the chat
   page and its `/api/*` routes. Nothing changes for people using it. For people who
   run or build it: Next.js 16 needs Node.js 20.9 or later (the images and CI use
@@ -176,6 +222,35 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Fixed
 
+- The chat no longer logs "Encountered two children with the same key" when the
+  assistant answers "What can you do?": that answer has one "Can" row (and one
+  "Won't" row) per item, so each row's key now includes its position. A test now
+  keeps it so, for tables with repeated labels too (issue
+  [#205](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/205)).
+- In the developer view, the "Partners and keys" and Settings panels no longer
+  keep one reviewer's data on screen after the Bearer token in the page is changed
+  or cleared: the data is shown only for the token that read it, and cleared with
+  the token. Closing either panel while it reads no longer leaves "reading…" on
+  for good ([#204](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/204)).
+- The clean-install check (`pnpm clean-install:check`) now stops a command it is
+  running (install, build, `platform-key`, the example) with everything that
+  command started, and waits for it, when it is stopped with Ctrl+C or SIGTERM,
+  before it removes the fresh checkout. It says "passed" only after everything is
+  stopped, and a teardown failure now fails the run (exit 1) with what was left. A
+  throwaway database that does not stop keeps its folder and process id file
+  instead of having it deleted, in the load and fault scripts too
+  ([#204](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/204)).
+- The clean-install check now sends one more SIGKILL to a command's process group
+  once the command has exited, so a program it started that ignores SIGTERM cannot
+  outlive it. After a Ctrl+C it no longer also prints "Clean-install check failed:
+  pnpm build failed (SIGTERM)" for the command it stopped on purpose. When a
+  throwaway database cannot be stopped and the script runs as root, the stop
+  command it suggests now starts with `runuser -u postgres --`, as PostgreSQL will
+  not run as root (issue
+  [#205](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/205)).
+- `LICENSE` now says exactly what the SBOM covers: the packages needed at run time
+  only, with their licences where the package records one
+  ([#204](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/204)).
 - Every partner API error reply now carries a trace id to quote to support: the 400,
   401, 403, 404, 409, 500 and 503 replies and the key's own 429 ("too many requests"
   for the key) that had none now get a random id for that one request, kept only in

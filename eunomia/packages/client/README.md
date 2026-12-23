@@ -6,9 +6,10 @@ server: the business that buys the agent (a savings platform, a council) calls i
 with a platform key. It has no runtime dependencies and uses the global `fetch`
 (Node.js 22, the version CI tests it on; see `.nvmrc` at the workspace root).
 
-**Licence status.** No licence has been chosen yet, so the package is
-`private: true` and is not published anywhere. Use it from this workspace only.
-Publishing needs an owner decision on the licence first.
+**Licence status.** Proprietary to iCode.net Limited (owner decision, 20 Dec
+2026; see [`LICENSE`](../../LICENSE)). The package is `private: true` and is not
+published anywhere. Use it from this workspace only. Publishing it is a separate
+owner decision (doc 22, "E12 packaging inventory", item 13).
 
 ## Install (from this workspace, for now)
 
