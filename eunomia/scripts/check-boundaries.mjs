@@ -35,6 +35,20 @@
  * CI runs --check on every pull request (.github/workflows/eunomia-pr.yml).
  * The plan it serves: docs/industrialisation/13-e01-extraction-plan.md.
  *
+ * A second, separate check covers the Scenario Player (the tool that plays
+ * question sets through the assistant, labels the answers and scores runs;
+ * docs/scenario-player-loop.md). It is planned to become its own product, so
+ * its files are listed below as one more group, SCENARIO_PLAYER. Every import
+ * from one of those files into the rest of Eunomia is a tie the move must cut.
+ * Today's ties are recorded in scripts/scenario-player-baseline.json; --check
+ * fails when a NEW one appears and when a recorded one has gone (delete its
+ * entry in the same pull request), so the list only shrinks.
+ * The Scenario Player files still count as core for the check above.
+ *   node scripts/check-boundaries.mjs --write-player-baseline
+ *                                                write today's Scenario Player
+ *                                                list (use once, then only
+ *                                                delete entries)
+ *
  * Imports are read with a regular expression, not a compiler, so a type-only
  * import counts the same as a value import. That is deliberate: a type from a
  * domain module is still a dependency on it.
@@ -47,7 +61,7 @@ import { fileURLToPath } from "node:url";
 // never a silent fall back to the real tree. "--root <folder>" and
 // "--root=<folder>" both work; an empty value, a path that does not exist or a
 // path that is a file (not a folder) is a usage error too.
-const FLAGS = new Set(["--check", "--json", "--write-allowlist"]);
+const FLAGS = new Set(["--check", "--json", "--write-allowlist", "--write-player-baseline"]);
 function usageError(message) {
   console.error(`check-boundaries: ${message}`);
   process.exit(2);
@@ -66,7 +80,7 @@ for (let i = 0; i < args.length; i++) {
     continue;
   }
   usageError(
-    `unknown argument: ${arg} (expected --check, --json, --write-allowlist, --root <folder>)`,
+    `unknown argument: ${arg} (expected --check, --json, --write-allowlist, --write-player-baseline, --root <folder>)`,
   );
 }
 let ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -76,6 +90,7 @@ if (rootValue !== undefined) {
   if (!statSync(ROOT).isDirectory()) usageError(`--root is not a folder: ${ROOT}`);
 }
 const ALLOWLIST = join(ROOT, "scripts", "boundary-allowlist.json");
+const PLAYER_BASELINE = join(ROOT, "scripts", "scenario-player-baseline.json");
 
 // Folders whose shipped code is scanned.
 const SCAN = ["apps/api/src", "apps/web/app", "packages"];
@@ -105,6 +120,34 @@ const COUNCILS = [
   "apps/api/src/dev/council-platform.ts",
 ];
 
+// The Scenario Player: the files planned to move out of Eunomia into their own
+// product (icode-hq plans/eunomia-components.md, "Suggested order", step 0).
+// The web screens and their model and hooks, and the API's developer tools
+// (labels, experiments, failure kinds, scorecards, question library, the
+// Langfuse mirror) and scoring (scored sets, rows from turns). Domain files in
+// these folders (dev/savings-platform.ts, dev/council-platform.ts) keep their
+// domain layer and are not part of the player.
+const SCENARIO_PLAYER = [
+  "apps/web/app/chat/components/ScenarioPlayer.tsx",
+  "apps/web/app/chat/components/ScoredSets.tsx",
+  "apps/web/app/chat/components/ErrorAnalysis.tsx",
+  "apps/web/app/chat/components/RowFromTurn.tsx",
+  "apps/web/app/chat/components/ScenarioLabel.tsx",
+  "apps/web/app/chat/model/scenario-player.ts",
+  "apps/web/app/chat/model/play-progress.ts",
+  "apps/web/app/chat/hooks/useExperiments.ts",
+  "apps/web/app/chat/hooks/useQuestionLibrary.ts",
+  "apps/api/src/dev/",
+  "apps/api/src/scoring/",
+  // The player's side of the seam: the turn and telemetry contracts
+  // (docs/scenario-player-contract.md). It must import nothing from Eunomia.
+  "packages/scenario-contract/",
+];
+// Files inside the folders above that are not the player. The fictional
+// records system is a stand-in for a client's platform, used by the engine's
+// own tools in development, so it stays with Eunomia.
+const NOT_SCENARIO_PLAYER = ["apps/api/src/dev/records-server.ts"];
+
 // Words that mark savings-only content, for the secondary "vocabulary" count.
 const SAVINGS_WORDS =
   /\b(savings?|FSCS|ISA|notice account|fixed[- ]term|easy[- ]access|getFscsCoverage|getAccountDetails|getAvailableProducts|compareProducts|portfolio|hindsight)\b/gi;
@@ -130,13 +173,17 @@ function walk(dir, out = []) {
   return out;
 }
 
+const listHas = (list, rel) => list.some((p) => (p.endsWith("/") ? rel.startsWith(p) : rel === p));
 const layerOf = (rel) => {
-  const hit = (list) => list.some((p) => (p.endsWith("/") ? rel.startsWith(p) : rel === p));
+  const hit = (list) => listHas(list, rel);
   if (hit(CORE_INSIDE_DOMAIN)) return "core";
   if (hit(SAVINGS)) return "savings";
   if (hit(COUNCILS)) return "councils";
   return "core";
 };
+
+const isPlayer = (rel) =>
+  layerOf(rel) === "core" && listHas(SCENARIO_PLAYER, rel) && !listHas(NOT_SCENARIO_PLAYER, rel);
 
 function candidates(base) {
   const noExt = base.replace(/\.(js|jsx|mjs)$/, "");
@@ -170,6 +217,8 @@ const IMPORT_RE =
 
 const files = SCAN.flatMap((d) => (existsSync(join(ROOT, d)) ? walk(join(ROOT, d)) : []));
 const edges = [];
+const playerEdges = [];
+let playerFiles = 0;
 const vocab = new Map();
 const layerFiles = { core: 0, savings: 0, councils: 0 };
 
@@ -177,6 +226,8 @@ for (const file of files) {
   const rel = relative(ROOT, file).split("\\").join("/");
   const fromLayer = layerOf(rel);
   layerFiles[fromLayer]++;
+  const fromPlayer = isPlayer(rel);
+  if (fromPlayer) playerFiles++;
   const text = readFileSync(file, "utf8");
   if (fromLayer === "core") {
     const n = text
@@ -190,8 +241,9 @@ for (const file of files) {
     if (!target) continue;
     const toRel = relative(ROOT, target).split("\\").join("/");
     const toLayer = layerOf(toRel);
-    if (toLayer === fromLayer) continue;
     const line = text.slice(0, m.index + m[0].indexOf(spec)).split("\n").length;
+    if (fromPlayer && !isPlayer(toRel)) playerEdges.push({ from: rel, line, to: toRel });
+    if (toLayer === fromLayer) continue;
     edges.push({
       from: rel,
       line,
@@ -208,6 +260,25 @@ for (const e of edges) byKind[e.kind] = (byKind[e.kind] ?? 0) + 1;
 const coreToDomain = edges.filter((e) => e.fromLayer === "core");
 const key = (e) => `${e.from} -> ${e.to}`;
 const keys = [...new Set(coreToDomain.map(key))].sort();
+
+const playerKeys = [...new Set(playerEdges.map(key))].sort();
+
+if (process.argv.includes("--write-player-baseline")) {
+  writeFileSync(
+    PLAYER_BASELINE,
+    `${JSON.stringify(
+      {
+        _note:
+          "Imports from the Scenario Player's files into the rest of Eunomia, recorded on the day the check began. Checked by scripts/check-boundaries.mjs --check, which fails on any import not listed here. Each pull request that moves the player behind its contract (docs/scenario-player-contract.md) deletes the entries it cuts; never add one.",
+        imports: playerKeys,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  console.log(`wrote ${playerKeys.length} entries to ${relative(ROOT, PLAYER_BASELINE)}`);
+  process.exit(0);
+}
 
 if (process.argv.includes("--write-allowlist")) {
   writeFileSync(
@@ -235,6 +306,10 @@ const summary = {
   domainModulesImportedByCore: new Set(coreToDomain.map((e) => e.to)).size,
   coreFilesWithSavingsVocabulary: vocab.size,
   coreLinesWithSavingsVocabulary: [...vocab.values()].reduce((a, b) => a + b, 0),
+  scenarioPlayerFiles: playerFiles,
+  scenarioPlayerImportLinesIntoEunomia: playerEdges.length,
+  scenarioPlayerFilePairsIntoEunomia: playerKeys.length,
+  eunomiaModulesImportedByScenarioPlayer: new Set(playerEdges.map((e) => e.to)).size,
 };
 
 if (process.argv.includes("--check")) {
@@ -273,13 +348,52 @@ if (process.argv.includes("--check")) {
         `  See ${PLAN}, section 3, the "PR 1 done" note (third rule).`,
       ].join("\n"),
     );
-  if (added.length || stale.length || domainToOther.length) process.exit(1);
+  // The Scenario Player: fail only on a new import into Eunomia. A missing
+  // baseline file counts as an empty list.
+  const baseline = new Set(
+    existsSync(PLAYER_BASELINE) ? JSON.parse(readFileSync(PLAYER_BASELINE, "utf8")).imports : [],
+  );
+  const playerAdded = playerKeys.filter((k) => !baseline.has(k));
+  const playerGone = [...baseline].filter((k) => !playerKeys.includes(k));
+  for (const k of playerAdded)
+    console.error(`NEW Scenario Player import into Eunomia (not allowed): ${k}`);
+  if (playerAdded.length)
+    console.error(
+      [
+        "  What to do: the Scenario Player is becoming its own product, so it must not take on new",
+        "  ties to Eunomia's code. Use the turn contract (packages/scenario-contract,",
+        "  docs/scenario-player-contract.md) or move the shared part into the player's own files.",
+        "  Do not add the pair to scripts/scenario-player-baseline.json: that list only shrinks.",
+      ].join("\n"),
+    );
+  for (const k of playerGone)
+    console.error(`Scenario Player baseline entry whose import is gone (delete it): ${k}`);
+  if (playerGone.length)
+    console.error(
+      "  What to do: delete these entries from scripts/scenario-player-baseline.json in the same\n" +
+        "  pull request that cut the import, so the list only shrinks and the tie cannot come back unseen.",
+    );
+  if (
+    added.length ||
+    stale.length ||
+    domainToOther.length ||
+    playerAdded.length ||
+    playerGone.length
+  )
+    process.exit(1);
   console.log(`boundaries ok: ${keys.length} known core->domain pairs, none new`);
+  console.log(`scenario player ok: ${playerKeys.length} known imports into Eunomia, none new`);
   process.exit(0);
 }
 
 if (process.argv.includes("--json")) {
-  console.log(JSON.stringify({ summary, edges, vocabulary: Object.fromEntries(vocab) }, null, 2));
+  console.log(
+    JSON.stringify(
+      { summary, edges, scenarioPlayerEdges: playerEdges, vocabulary: Object.fromEntries(vocab) },
+      null,
+      2,
+    ),
+  );
   process.exit(0);
 }
 
@@ -293,6 +407,9 @@ for (const e of coreToDomain.sort(
 console.log("\nDOMAIN -> OTHER-LAYER IMPORTS");
 for (const e of edges.filter((x) => x.fromLayer !== "core"))
   console.log(`  [${e.kind}] ${e.from}:${e.line} -> ${e.to}`);
+console.log("\nSCENARIO PLAYER -> REST OF EUNOMIA IMPORTS (file:line -> target)");
+for (const e of playerEdges.sort((a, b) => a.from.localeCompare(b.from) || a.line - b.line))
+  console.log(`  ${e.from}:${e.line} -> ${e.to}`);
 console.log("\nSAVINGS VOCABULARY IN CORE FILES (lines, top 15)");
 for (const [f, n] of [...vocab.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15))
   console.log(`  ${n}\t${f}`);
