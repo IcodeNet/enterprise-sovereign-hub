@@ -24,7 +24,12 @@ eunomia/
   (`/public/v1`): `createEunomiaClient({ baseUrl, platformKey })`, typed
   methods, and a typed `EunomiaApiError`. See `packages/client/README.md`.
   A runnable example that CI checks is in
-  [`examples/partner-chat`](examples/partner-chat/README.md).
+  [`examples/partner-chat`](examples/partner-chat/README.md). The partner API's
+  reference page, [`docs/public-api-reference.md`](docs/public-api-reference.md)
+  (every route, its key scope, request and response fields, errors and an
+  example), is generated from the API's own code by
+  `pnpm --filter @eunomia/api public-api-reference`; `--check` (run by CI) fails
+  when it is out of date.
 
 - `packages/scenario-contract` — `@eunomia/scenario-contract`, the two
   contracts the Scenario Player will use once it moves out of Eunomia: the

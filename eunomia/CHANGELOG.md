@@ -161,6 +161,15 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   check now also records every import from the Scenario Player's files into the rest
   of Eunomia (`scripts/scenario-player-baseline.json`, 27 file pairs today) and fails
   only on a new one.
+- A partner API reference page, [`docs/public-api-reference.md`](docs/public-api-reference.md):
+  every `/public/v1` route with its key scope, its request and response fields
+  explained in plain words, an example call and reply, and the error catalogue
+  (every error code, every error reply the routes send, and the catalogue's
+  turn failures). It is generated from the API's code by
+  `pnpm --filter @eunomia/api public-api-reference`, and a test and a step of
+  "Eunomia checks" fail when it is out of date. The specification
+  (`docs/public-api.openapi.json`) now carries those field explanations too, as
+  `description`; no field, type or route changed.
 
 ### Changed
 
