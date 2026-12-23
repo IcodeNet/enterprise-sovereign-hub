@@ -108,4 +108,14 @@ export class PostgresCustomerGrantStore implements CustomerGrantStore {
     );
     return result.rows.map((row) => row.partner_id);
   }
+
+  public async partners(): Promise<string[]> {
+    await this.ready();
+    // group by, not distinct: PostgreSQL refuses `distinct` with an order by a collation
+    // the select list does not have; the order is the same byte order as list().
+    const result = await this.pool.query<{ partner_id: string }>(
+      'select partner_id from partner_customers group by partner_id order by partner_id collate "C"',
+    );
+    return result.rows.map((row) => row.partner_id);
+  }
 }

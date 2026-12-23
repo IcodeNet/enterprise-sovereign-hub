@@ -129,6 +129,8 @@ id, then a count:
 2 customer(s) for partner partner-a; 1 also granted to other partners.
 ```
 
+A reviewer can also read every partner, its keys (name, scope, status and times; never the secret or its hash) and its granted customers, quoted the same way, in the developer view's read-only "Partners and keys" panel (`GET /v1/dev/partners`, reviewers only, only while developer tools are on; `docs/industrialisation/23-e09-admin-portal-inventory.md`, section 3, item 4). It changes nothing: keys and grants are still made and revoked with `platform-key`.
+
 `also granted to:` names the other partners allowed the same customer. That is
 allowed (see "Write cards belong to the partner that showed them" below), but
 worth seeing when you review a partner's list.

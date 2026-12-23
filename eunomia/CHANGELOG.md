@@ -103,6 +103,12 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   model quota breakers and when they close, how many web origins are allowed, and
   the build version. Values only, never a secret
   ([#190](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/190)).
+- A read-only partner and key list for reviewers, under the Settings panel in the
+  developer view (`GET /v1/dev/partners`): every partner named by a platform key
+  or a customer grant, each key's name, scope, status, created, expiry, revoked
+  and last-used times, and the customers each partner may act for. Never a key's
+  secret or its hash
+  ([#202](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/202)).
 - Traces and evaluation results record which version of the answer checks ran
   ([#68](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/68)).
 - For operators: a graceful stop on `SIGTERM` (the signal a platform sends before
