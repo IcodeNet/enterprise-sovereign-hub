@@ -55,3 +55,21 @@ export async function waitForLivePage(page: Page): Promise<void> {
     { timeout: PAGE_LIVE_TIMEOUT_MS },
   );
 }
+
+/**
+ * Opens the staff page, `/admin` (E09, doc 23, section 3, item 9), and, when
+ * a token is given, gives it in the page's "Staff token" field (the test
+ * servers run with sign-in off). Waits for the live page first, as
+ * waitForLivePage does for the chat: the page sets `data-ready` from its own
+ * code, which runs only once React has taken over. The first visit of a run
+ * compiles the page in `next dev`, so it gets PAGE_LIVE_TIMEOUT_MS too.
+ */
+export async function openStaffPage(page: Page, token?: string): Promise<void> {
+  await page.goto("/admin");
+  await expect(page.getByTestId("admin-page")).toHaveAttribute("data-ready", "true", {
+    timeout: PAGE_LIVE_TIMEOUT_MS,
+  });
+  if (token === undefined) return;
+  await page.getByLabel("Staff token").fill(token);
+  await page.getByRole("button", { name: "Continue" }).click();
+}

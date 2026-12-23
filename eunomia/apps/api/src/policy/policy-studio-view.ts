@@ -102,7 +102,7 @@ export interface PolicyStudioView {
     limitFrom: "setting" | "default";
   };
   r9DevTools: {
-    /** True while this route is served; kept so the answer says it in words. */
+    /** Whether developer tools are on in this server (the switch as the server was built with it). */
     enabled: boolean;
     /** EUNOMIA_DEV_TOOLS when it is "on" or "off"; null when unset or any other value (ignored). */
     setting: "on" | "off" | null;
@@ -110,6 +110,8 @@ export interface PolicyStudioView {
     /** What the environment alone would decide (devToolsEnabled). */
     fromEnvironment: boolean;
     developerRoutes: string[];
+    /** Reviewer-only routes of the staff page `/admin`, served whether the switch is on or off. */
+    staffPageRoutes: string[];
   };
   /**
    * A short fingerprint of each rule set's table above (doc 14, section 5,
@@ -220,14 +222,12 @@ export function policyStudioView(
       setting: setting === "on" || setting === "off" ? setting : null,
       nodeEnvIsProduction: env.NODE_ENV === "production",
       fromEnvironment: devToolsEnabled(env),
-      developerRoutes: [
-        ...Object.entries(ANY_SIGNED_IN_ROUTES)
-          .filter(([, entry]) => entry.kind === "developer tool" || entry.devToolsOnly === true)
-          .map(([route]) => route),
-        POLICY_STUDIO_ROUTE,
-        SETTINGS_PANEL_ROUTE,
-        PARTNERS_PANEL_ROUTE,
-      ],
+      developerRoutes: Object.entries(ANY_SIGNED_IN_ROUTES)
+        .filter(([, entry]) => entry.kind === "developer tool" || entry.devToolsOnly === true)
+        .map(([route]) => route),
+      // Served with the switch on or off: the reviewer-only routes behind the staff page /admin
+      // (E09, doc 23, section 3, item 9). Listed so R9 says which routes the switch leaves alone.
+      staffPageRoutes: [POLICY_STUDIO_ROUTE, SETTINGS_PANEL_ROUTE, PARTNERS_PANEL_ROUTE],
     },
   };
   return { ...tables, ruleSetFingerprints: ruleSetFingerprints(tables) };

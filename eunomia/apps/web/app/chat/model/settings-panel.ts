@@ -177,6 +177,7 @@ export function settingsRows(view: SettingsView): SettingsRow[] {
 export function settingsErrorMessage(status: number): string {
   if (status === 403)
     return "The Settings panel is for reviewers: sign in with a reviewer profile to read the settings in force.";
-  if (status === 404) return "The Settings panel is not served here (developer tools are off).";
+  if (status === 404)
+    return "The Settings panel is not served by this server (its API is older than the staff page).";
   return `The settings could not be read (HTTP ${status}).`;
 }

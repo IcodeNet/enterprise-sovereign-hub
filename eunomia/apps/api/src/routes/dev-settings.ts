@@ -5,9 +5,10 @@
  * admin/settings-view.ts from an explicit list of fields.
  *
  * Reviewers only, through the Policy Studio's own action `policy.view` (a
- * separate permission would be an owner decision, doc 23), and the route exists only while developer
- * tools are on; switched off it is not registered, so everyone gets 404, as
- * with the Policy Studio (routes/dev-policy.ts).
+ * separate permission would be an owner decision, doc 23). Since 23 December
+ * 2026 the route is served with developer tools on or off, for the staff page
+ * `/admin` (doc 23, section 3, item 9), as the Policy Studio
+ * (routes/dev-policy.ts); the role check is unchanged.
  */
 import type { FastifyInstance } from "fastify";
 import { authenticateRequest } from "../auth/auth.js";
@@ -23,16 +24,11 @@ export {
 } from "../admin/settings-view.js";
 
 /**
- * Registers GET /v1/dev/settings only while developer tools are on. A
+ * Registers GET /v1/dev/settings, with developer tools on or off. A
  * signed-in customer is refused 403 by the role check, before the answer is
  * built, so a customer's reply holds the refusal and nothing else.
  */
-export function registerDevSettingsRoutes(
-  app: FastifyInstance,
-  enabled: boolean,
-  sources: SettingsSources,
-): void {
-  if (!enabled) return;
+export function registerDevSettingsRoutes(app: FastifyInstance, sources: SettingsSources): void {
   app.get(
     "/v1/dev/settings",
     // Reuses the Policy Studio's reviewer-only `policy.view` on purpose: a permission of

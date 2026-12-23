@@ -68,6 +68,11 @@ export type PolicyStudioView = {
     nodeEnvIsProduction: boolean;
     fromEnvironment: boolean;
     developerRoutes: string[];
+    /**
+     * The staff page's reviewer-only routes (`/admin`), served with the switch
+     * on or off (doc 23, section 3, item 9). Absent from an API older than that.
+     */
+    staffPageRoutes?: string[];
   };
   /** A short fingerprint of each rule set's table (doc 14, section 5, item 2), by id. */
   ruleSetFingerprints: Record<"R1" | "R2" | "R3" | "R5" | "R7" | "R8", string>;
@@ -248,7 +253,10 @@ export function devToolsLine(tools: PolicyStudioView["r9DevTools"]): string {
       : tools.nodeEnvIsProduction
         ? "EUNOMIA_DEV_TOOLS is not set, and NODE_ENV is production (off by default there)"
         : "EUNOMIA_DEV_TOOLS is not set, and NODE_ENV is not production (on by default)";
-  return `${state}: ${why}. ${tools.developerRoutes.length} routes exist only while it is on.`;
+  const staff = tools.staffPageRoutes?.length
+    ? ` The staff page's ${tools.staffPageRoutes.length} reviewer-only routes are served either way.`
+    : "";
+  return `${state}: ${why}. ${tools.developerRoutes.length} routes exist only while it is on.${staff}`;
 }
 
 /** What each fingerprinted rule set is, in the words its heading uses on this page. */
@@ -285,6 +293,7 @@ export function fingerprintLines(
 export function policyErrorMessage(status: number): string {
   if (status === 403)
     return "The Policy Studio is for reviewers: sign in with a reviewer profile to read today's rules.";
-  if (status === 404) return "The Policy Studio is not served here (developer tools are off).";
+  if (status === 404)
+    return "The Policy Studio is not served by this server (its API is older than the staff page).";
   return `Today's rules could not be read (HTTP ${status}).`;
 }

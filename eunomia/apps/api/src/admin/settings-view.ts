@@ -17,12 +17,12 @@
  * is changed or called here.
  *
  * Reviewers only (the Policy Studio's `policy.view` in auth/permissions.ts,
- * reused: a permission of its own would be an owner decision), and only while
- * developer tools are on (routes/dev-settings.ts).
+ * reused: a permission of its own would be an owner decision), with developer
+ * tools on or off, for the staff page `/admin` (routes/dev-settings.ts).
  */
 import type { OpenQuotaBreaker } from "../shared/circuit-breaker.js";
 
-/** The route that serves this answer; developer tools only. */
+/** The route that serves this answer; reviewers only, served with developer tools on or off (the staff page). */
 export const SETTINGS_PANEL_ROUTE = "GET /v1/dev/settings";
 
 /** Where a piece of state shared between API copies is kept. */

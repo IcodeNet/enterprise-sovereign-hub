@@ -90,13 +90,13 @@ const ROLE_MATRIX: Readonly<Record<string, Category>> = {
   // Reviewers only: the people who approve or reject what the assistant proposes.
   "POST /v1/approvals/:approvalId/decision": "reviewer only",
   "PATCH /v1/challenges/:challengeId/status": "reviewer only",
-  // The Policy Studio (E04, issue #5): today's rules, read only. A developer view
-  // too, but it checks a role (`policy.view`), so it is listed here, not in
-  // ANY_SIGNED_IN_ROUTES; it is registered only while developer tools are on
-  // (tested below).
+  // The Policy Studio (E04, issue #5): today's rules, read only. It checks a role
+  // (`policy.view`), so it is listed here, not in ANY_SIGNED_IN_ROUTES. Since the
+  // staff page /admin (E09, doc 23, item 9) it is served with developer tools on or
+  // off (tested below), as are the two panels after it.
   "GET /v1/dev/policy": "reviewer only",
   // The Settings panel (E09, doc 23, section 3, item 3): the settings in force, read
-  // only. Like the Policy Studio, a developer view behind a role check: it reuses
+  // only. Like the Policy Studio, a staff view behind a role check: it reuses
   // `policy.view`, as a permission of its own would be an owner decision.
   "GET /v1/dev/settings": "reviewer only",
   // The partner and key list (E09, doc 23, section 3, item 4): partners, their keys
@@ -300,19 +300,20 @@ test("with developer tools off, the traces and realtime-stream routes answer 404
   });
 });
 
-test("with developer tools off, the Policy Studio, Settings and partner list routes answer 404 to a customer and a reviewer alike", async () => {
+test("with developer tools off, the Policy Studio, Settings and partner list routes are still served for the staff page: a reviewer gets 200, a customer 403", async () => {
   /**
-   * It is a reviewer-only route, so it is not among the "developer tool" rows
-   * above; it is registered only while developer tools are on
-   * (routes/dev-policy.ts), so switched off nobody learns it exists.
+   * They are reviewer-only routes, so they are not among the "developer tool"
+   * rows above. Since the staff page /admin (E09, doc 23, section 3, item 9)
+   * they are registered with developer tools on or off, so production's staff
+   * page can read them; the role check is the same either way.
    */
   await withRouteTableApp(
     async (app, routes) => {
       for (const route of ["GET /v1/dev/policy", "GET /v1/dev/settings", "GET /v1/dev/partners"]) {
-        assert.equal(routes.includes(route), false, `${route} served with developer tools off`);
-        for (const token of [CUSTOMER_TOKEN, REVIEWER_TOKEN]) {
-          assert.equal(await statusOf(app, route, token), 404, `${route} ${token}`);
-        }
+        assert.equal(routes.includes(route), true, `${route} not served with developer tools off`);
+        assert.equal(await statusOf(app, route, REVIEWER_TOKEN), 200, `${route} reviewer`);
+        assert.equal(await statusOf(app, route, CUSTOMER_TOKEN), 403, `${route} customer`);
+        assert.equal(await statusOf(app, route, null), 401, `${route} signed out`);
       }
     },
     { devTools: false },

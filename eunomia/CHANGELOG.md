@@ -23,6 +23,13 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Read before upgrading
 
+- **The staff panels' routes are now served in production.** `GET /v1/dev/policy`,
+  `GET /v1/dev/settings` and `GET /v1/dev/partners` used to exist only while
+  developer tools were on; they are now served with developer tools on or off, for
+  the new staff page `/admin`. Their role check is unchanged: reviewers only
+  (`policy.view`), a customer gets 403 and nobody signed in 401. Nothing they answer
+  is new, and none carries a secret or a key's hash. (E09, doc 23, section 3, item 9)
+
 - **Production needs a database.** With `NODE_ENV=production` the API refuses to
   start unless `EUNOMIA_DATABASE_URL` (the PostgreSQL address) is set, so approvals,
   traces and the policy audit log are never kept only in files on one server's disk.
@@ -76,6 +83,16 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   [#62](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/62)).
 
 ### Added
+
+- A staff page, `/admin`, served in production as well as in development. A signed-in
+  reviewer reads the Policy Studio, the Settings panel and the partner and key list
+  there (read only), and, where developer tools are on, the Installation panel. A
+  customer, or anyone not signed in, sees a plain "Staff only" section and no data.
+  With web sign-in off the page asks for the staff token. Unit tests:
+  `apps/web/app/admin/model/admin-access.test.ts` and
+  `apps/web/app/admin/components/StaffOnlyNotice.test.ts`; browser tests:
+  `staff-role-matrix.spec.ts`, `dev-tools-off/staff-panels-off.spec.ts` and
+  `accessibility.spec.ts`. (E09, doc 23, section 3, item 9)
 
 - Organisation sign-in (OIDC) for the API, and for the web app through its own
   server: sign in and out, automatic token renewal and a "sign in again" prompt
@@ -142,6 +159,13 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   the partner example against it ([#201](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/201)).
 
 ### Changed
+
+- The chat page's developer view no longer draws the Installation panel, the Policy
+  Studio, the Settings panel or the partner and key list: it links to `/admin`
+  instead. Its telemetry (turn progress, live events, trace export, Langfuse links)
+  and the customer record stay. The Policy Studio's R9 line now counts 22 routes
+  that exist only while developer tools are on, and names the staff page's three
+  routes that are served either way. (E09, doc 23, section 3, item 9)
 
 - Eunomia is now proprietary to iCode.net Limited (owner decision, 20 Dec 2026):
   a `LICENSE` file in `eunomia/` (all rights reserved; use needs a written

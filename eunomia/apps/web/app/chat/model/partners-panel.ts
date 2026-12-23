@@ -136,7 +136,7 @@ export function partnersErrorMessage(status: number): string {
   if (status === 403)
     return "The partner and key list is for reviewers: sign in with a reviewer profile to read the partners and their keys.";
   if (status === 404)
-    return "The partner and key list is not served here (developer tools are off).";
+    return "The partner and key list is not served by this server (its API is older than the staff page).";
   if (status === 503)
     return "The partner list could not be read just now (HTTP 503). Try again shortly.";
   return `The partner list could not be read (HTTP ${status}).`;

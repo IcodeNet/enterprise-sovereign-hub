@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { TURN_REPLY_TIMEOUT_MS, waitForLivePage } from "./page-ready.js";
+import { openStaffPage, TURN_REPLY_TIMEOUT_MS, waitForLivePage } from "./page-ready.js";
 
 /**
  * Sends one chat turn. The first check that waits for its reply gives
@@ -1640,14 +1640,15 @@ test("the customer record shows the goal's versions and the conversation just he
  * Owner ask 2026-11-06: the developer view says which domain and platform it
  * serves and where the FAQ, the tools and the branding come from. The e2e
  * server runs as Eunomia: savings, the built-in FAQ, branding from its folder.
+ * Since the staff page (E09, doc 23, section 3, item 9) the panel is on /admin,
+ * for staff, and only while developer tools are on.
  */
 test("the installation panel shows the domain, the FAQ source, the tools and where branding comes from", async ({
   page,
 }) => {
-  await page.goto("/chat");
-  await setBearerToken(page, "demo-customer-001");
+  await openStaffPage(page, "demo-reviewer-001");
   const panel = page.getByTestId("installation-panel");
-  // From the keyboard: scrolled to the top, the summary sits under the sticky header.
+  // From the keyboard.
   await panel.locator("summary").first().focus();
   await page.keyboard.press("Enter");
   await expect(panel.locator("summary").first()).toContainText("eunomia (savings)");

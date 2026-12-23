@@ -32,7 +32,7 @@ import {
   type PlatformKeyStore,
 } from "../platform/keys.js";
 
-/** The route that serves this answer; developer tools only. */
+/** The route that serves this answer; reviewers only, served with developer tools on or off (the staff page). */
 export const PARTNERS_PANEL_ROUTE = "GET /v1/dev/partners";
 
 /**
