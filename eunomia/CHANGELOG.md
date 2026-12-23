@@ -192,6 +192,9 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Fixed
 
+- The chat no longer logs "Encountered two children with the same key" when the
+  assistant answers "What can you do?": that answer has one "Can" row (and one
+  "Won't" row) per item, so each row's key now includes its position.
 - In the developer view, the "Partners and keys" and Settings panels no longer
   keep one reviewer's data on screen after the Bearer token in the page is changed
   or cleared: the data is shown only for the token that read it, and cleared with
