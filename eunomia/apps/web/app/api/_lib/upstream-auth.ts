@@ -18,6 +18,10 @@ import {
  *    back to the browser in `setCookies`. No session, or a session that cannot
  *    be renewed, gives 401 and the API is not called. Changing calls also pass
  *    the cross-site `Origin` check (403).
+ *  - A reviewer's decision (`requireOpenedBy`): the page says who opened the
+ *    decision in the OPENED_BY_HEADER header, and the call goes on only when
+ *    that is the person behind the request now (`openedByRefusal`). This check
+ *    stays in the web server: the header is never passed to the API.
  */
 export type UpstreamAuth =
   | {
@@ -34,9 +38,64 @@ const notSignedIn = (cookies: string[] = []): UpstreamAuth => {
   return { ok: false, response };
 };
 
+/**
+ * The header a decision request carries to say who opened the decision: the
+ * page's viewer (apps/web/app/admin/model/admin-access.ts, `viewerOf`), so
+ * `signed-in:<subject>` with sign-in on, or `token:<token>` with sign-in off,
+ * written with encodeURIComponent so any character is safe in a header.
+ * Only the web server reads it; forward.ts passes on no header but
+ * content-type and idempotency-key, so it never reaches the API.
+ */
+export const OPENED_BY_HEADER = "x-eunomia-opened-by";
+
+/** Said when the person behind the request is not the one who opened the decision. */
+export const OPENED_BY_CHANGED_ERROR =
+  "Another person signed in before this was sent. Nothing was sent; choose again.";
+
+/**
+ * Compares who opened a decision (the page's OPENED_BY_HEADER) with who is
+ * behind the request now (`current`, in the same form). Gives the answer to
+ * send instead of the API's, or null when they match. Missing or unreadable:
+ * 400; different: 409 with `viewerChanged: true`, so the page can say so.
+ * Either way, nothing reaches the API.
+ */
+export function openedByRefusal(request: Request, current: string): Response | null {
+  const raw = request.headers.get(OPENED_BY_HEADER);
+  let openedBy: string | null = null;
+  try {
+    openedBy = raw === null ? null : decodeURIComponent(raw);
+  } catch {
+    openedBy = null;
+  }
+  if (openedBy === null || openedBy === "") {
+    return NextResponse.json(
+      { error: "The request did not say who opened this decision, so it was not sent." },
+      { status: 400 },
+    );
+  }
+  if (openedBy !== current) {
+    return NextResponse.json(
+      { error: OPENED_BY_CHANGED_ERROR, viewerChanged: true },
+      { status: 409 },
+    );
+  }
+  return null;
+}
+
+/** The bearer token in a request's Authorization header, or null when there is none. */
+function bearerToken(request: Request): string | null {
+  const match = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "");
+  const token = match?.[1]?.trim() ?? "";
+  return token === "" ? null : token;
+}
+
 export async function resolveUpstreamAuth(
   request: Request,
-  options: { allowAnonymous?: boolean } = {},
+  options: {
+    allowAnonymous?: boolean;
+    /** A reviewer's decision: go on only for the person who opened it (see `openedByRefusal`). */
+    requireOpenedBy?: boolean;
+  } = {},
 ): Promise<UpstreamAuth> {
   let settings;
   try {
@@ -46,6 +105,13 @@ export async function resolveUpstreamAuth(
     return { ok: false, response: NextResponse.json({ error: error.message }, { status: 500 }) };
   }
   if (!settings) {
+    if (options.requireOpenedBy) {
+      // Sign-in off: the token is the only thing that says who is calling.
+      const token = bearerToken(request);
+      if (token === null) return notSignedIn();
+      const refused = openedByRefusal(request, `token:${token}`);
+      if (refused) return { ok: false, response: refused };
+    }
     return { ok: true, authorization: request.headers.get("authorization"), setCookies: [] };
   }
 
@@ -66,6 +132,12 @@ export async function resolveUpstreamAuth(
     return options.allowAnonymous
       ? { ok: true, authorization: null, setCookies: clearSessionCookieHeaders(request) }
       : notSignedIn(clearSessionCookieHeaders(request));
+  }
+
+  if (options.requireOpenedBy) {
+    // The same form as the page's viewer (`viewerOf`): someone else signed in since the decision was opened?
+    const otherPerson = openedByRefusal(request, `signed-in:${session.subject}`);
+    if (otherPerson) return { ok: false, response: otherPerson };
   }
 
   if (now < session.expiresAt - RENEW_MARGIN_SECONDS) {
@@ -130,7 +202,7 @@ export async function resolveUpstreamAuth(
  */
 export async function withUpstreamAuth(
   request: Request,
-  options: { allowAnonymous?: boolean },
+  options: { allowAnonymous?: boolean; requireOpenedBy?: boolean },
   handler: (auth: Extract<UpstreamAuth, { ok: true }>) => Promise<Response>,
 ): Promise<Response> {
   const auth = await resolveUpstreamAuth(request, options);

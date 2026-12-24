@@ -305,6 +305,22 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   ("…no longer holds this server's claim"), and its query, like the warning, includes
   `executing` requests that have no claim time.
 
+- **Staff page: a decision is sent only for the reviewer who opened it, and a new
+  person is checked before they see the staff panels**
+  ([#227](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/227),
+  [#231](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/231), items 1 to 3).
+  Each decision from the reviewer queue on `/admin` now says who opened it (in the
+  `x-eunomia-opened-by` header), and the web server compares that with the person
+  signed in behind the request before passing it on. If they differ it answers 409 and
+  sends nothing, and the page says "Another person signed in before this was sent.
+  Nothing was sent; choose again." This check stays in the web server: the header is not
+  passed to the API. The session check the page makes just before sending now gives up
+  after 5 seconds; the decision is then treated as not sent, and the reviewer can confirm
+  or cancel again. The staff check's answer is now kept for the person it was made for,
+  not for the fixed word the page sends with sign-in on, so after another person signs
+  in on the same browser the page waits for that person's own check before it draws any
+  staff panel. The "could not check who is signed in" message now puts the button label
+  in quotation marks ("Yes, send it").
 - **Approvals: follow-ups from the reviews of the run-once change** (issues
   [#230](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/230) and
   [#231](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/231)). The
