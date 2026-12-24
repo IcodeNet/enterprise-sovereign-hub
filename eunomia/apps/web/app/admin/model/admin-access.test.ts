@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CHECKED_AS_HEADER as SERVER_CHECKED_AS_HEADER } from "../../api/_lib/forward";
 import {
   adminAccess,
+  CHECKED_AS_HEADER,
+  checkSessionViewer,
   readSession,
+  sessionReads,
+  staffCheckFrom,
   SESSION_FAILED,
   SESSION_TOKEN,
   staffOnlyMessage,
@@ -164,4 +169,132 @@ test("the viewer names the signed-in person, not the fixed session word, so two 
   assert.equal(viewerOf(SIGNED_OUT, "demo-reviewer-001"), null);
   assert.equal(viewerOf(SIGN_IN_OFF, "  demo-reviewer-001 "), "token:demo-reviewer-001");
   assert.equal(viewerOf(SIGN_IN_OFF, " "), null);
+});
+
+// Issue #240, item 2: a session check that timed out or was overtaken changes nothing.
+
+const sessionAnswer = (body: unknown) =>
+  (async () =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })) as unknown as typeof fetch;
+
+test("readSession: a cancelled read comes back as failed", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  assert.equal(await readSession(sessionAnswer(SIGNED_IN), controller.signal), SESSION_FAILED);
+  assert.deepEqual(await readSession(sessionAnswer(SIGNED_IN)), SIGNED_IN);
+});
+
+test("checkSessionViewer: another person signed in, so the page follows the new session", async () => {
+  const committed: unknown[] = [];
+  const other = { ...SIGNED_IN, subject: "person-2" };
+  const answer = await checkSessionViewer({
+    current: SIGNED_IN,
+    typedToken: "",
+    reads: sessionReads(),
+    commit: (session) => committed.push(session),
+    read: async () => other,
+  });
+  assert.deepEqual(answer, { kind: "viewer", viewer: "signed-in:person-2" });
+  assert.deepEqual(committed, [other]);
+});
+
+test("checkSessionViewer: a read that answers after its time ran out changes nothing", async () => {
+  const committed: unknown[] = [];
+  const controller = new AbortController();
+  const answer = await checkSessionViewer({
+    current: SIGNED_IN,
+    typedToken: "",
+    reads: sessionReads(),
+    commit: (session) => committed.push(session),
+    signal: controller.signal,
+    read: async () => {
+      controller.abort(); // the time limit ran out while the read was on its way
+      return SIGNED_OUT;
+    },
+  });
+  assert.deepEqual(answer, { kind: "failed" });
+  assert.deepEqual(committed, []);
+});
+
+test("checkSessionViewer: a read overtaken by a newer one is dropped", async () => {
+  const committed: unknown[] = [];
+  const reads = sessionReads();
+  const gate: { release?: (value: typeof SIGNED_OUT) => void } = {};
+  const older = checkSessionViewer({
+    current: SIGNED_IN,
+    typedToken: "",
+    reads,
+    commit: (session) => committed.push(session),
+    read: () => new Promise((resolve) => (gate.release = resolve)),
+  });
+  // A newer read starts (the page reads the session again) before the older one answers.
+  const newer = reads.begin();
+  assert.ok(gate.release, "the older read is on its way");
+  gate.release(SIGNED_OUT);
+  assert.deepEqual(await older, { kind: "failed" });
+  assert.deepEqual(committed, []);
+  assert.equal(reads.isLatest(newer), true);
+});
+
+test("checkSessionViewer: sign-in off has no session to read, so it answers the typed token at once", async () => {
+  let readsMade = 0;
+  const answer = await checkSessionViewer({
+    current: SIGN_IN_OFF,
+    typedToken: "demo-reviewer-001",
+    reads: sessionReads(),
+    commit: () => assert.fail("nothing to commit"),
+    read: async () => {
+      readsMade += 1;
+      return SIGN_IN_OFF;
+    },
+  });
+  assert.deepEqual(answer, { kind: "viewer", viewer: "token:demo-reviewer-001" });
+  assert.equal(readsMade, 0);
+});
+
+// Issue #240, item 4: the staff check is kept under the person the web server checked.
+
+test("the page and the web server name the checked-as header the same", () => {
+  assert.equal(CHECKED_AS_HEADER, SERVER_CHECKED_AS_HEADER);
+});
+
+test("staffCheckFrom: with sign-in on, the answer belongs to the person the server checked", () => {
+  const named = encodeURIComponent("signed-in:person-2");
+  const check = staffCheckFrom("signed-in:person-1", true, 200, named);
+  assert.deepEqual(check, { viewer: "signed-in:person-2", status: 200 });
+  // So person 1 is not staff on person 2's answer: the page waits for its own check.
+  assert.deepEqual(adminAccess(SIGNED_IN, "", check), { kind: "checking" });
+  // The same person: staff.
+  assert.deepEqual(
+    adminAccess(
+      SIGNED_IN,
+      "",
+      staffCheckFrom("signed-in:person-1", true, 200, encodeURIComponent("signed-in:person-1")),
+    ),
+    { kind: "staff" },
+  );
+});
+
+test("staffCheckFrom: a 200 that names nobody is never staff; other answers keep their meaning", () => {
+  assert.deepEqual(staffCheckFrom("signed-in:person-1", true, 200, null), {
+    viewer: "signed-in:person-1",
+    failed: true,
+  });
+  assert.deepEqual(staffCheckFrom("signed-in:person-1", true, 200, "%E0%A4%A"), {
+    viewer: "signed-in:person-1",
+    failed: true,
+  });
+  // The web server's own 401 (no session) names nobody: still "signed out".
+  assert.deepEqual(staffCheckFrom("signed-in:person-1", true, 401, null), {
+    viewer: "signed-in:person-1",
+    status: 401,
+  });
+  // Sign-in off: the page sent the token itself, so the answer is the token's.
+  assert.deepEqual(staffCheckFrom("token:demo-reviewer-001", false, 200, null), {
+    viewer: "token:demo-reviewer-001",
+    status: 200,
+  });
 });

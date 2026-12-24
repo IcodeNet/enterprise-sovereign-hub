@@ -175,11 +175,13 @@ test(
         executionStartedAt: claimedAt,
         executionClaimId: "claim-a",
       };
+      // Count first: the database may already hold other executing rows (#240).
       const before = await repository.countExecutingBefore("2000-01-01T00:10:00.000Z");
+      const beforeClaim = await repository.countExecutingBefore("1999-12-31T23:59:00.000Z");
       await repository.insert(record);
       // Counted as stuck before a time after its claim, not before its claim.
       assert.equal(await repository.countExecutingBefore("2000-01-01T00:10:00.000Z"), before + 1);
-      assert.equal(await repository.countExecutingBefore("1999-12-31T23:59:00.000Z"), 0);
+      assert.equal(await repository.countExecutingBefore("1999-12-31T23:59:00.000Z"), beforeClaim);
 
       const wrong = await repository.update(
         { ...record, status: "executed" },

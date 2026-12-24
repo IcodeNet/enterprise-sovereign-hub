@@ -158,14 +158,21 @@ function assertNoClaimFields(answer: Record<string, unknown>, what: string): voi
 }
 
 test("publicApprovalView leaves out the claim fields and keeps the rest (issue #234)", () => {
+  // Fixed times: two calls to approval() with clock-based times could fall in
+  // different milliseconds and make the comparison below fail at random (#240).
+  const fixed = {
+    status: "executing" as const,
+    createdAt: "2026-01-01T09:00:00.000Z",
+    expiresAt: "2026-01-01T11:00:00.000Z",
+  };
   const record = approval(STUCK, {
-    status: "executing",
-    executionStartedAt: iso(-60_000),
+    ...fixed,
+    executionStartedAt: "2026-01-01T09:59:00.000Z",
     executionClaimId: "claim-secret",
   });
   const view = publicApprovalView(record);
   assertNoClaimFields(view, "the view");
-  assert.deepEqual(view, approval(STUCK, { status: "executing" }));
+  assert.deepEqual(view, approval(STUCK, fixed));
   // The stored record is not changed.
   assert.equal(record.executionClaimId, "claim-secret");
 });

@@ -32,6 +32,12 @@ export type UpstreamAuth =
       authorization: string | null;
       /** `Set-Cookie` values the route must put on its answer (empty when the session did not change). */
       setCookies: string[];
+      /**
+       * Sign-in on: who the call is made for, `signed-in:<subject>` (the same
+       * form as the page's viewer, `viewerOf`). Absent with sign-in off, and
+       * for an open call made with no session (issue #240, item 4).
+       */
+      viewer?: string;
     }
   | { ok: false; response: Response };
 
@@ -58,11 +64,11 @@ export const OPENED_BY_HEADER = "x-eunomia-opened-by";
 
 /** Said when the person behind the request is not the one who opened the decision (sign-in on). */
 export const OPENED_BY_CHANGED_ERROR =
-  "Another person signed in before this was sent. Nothing was sent; choose again.";
+  "Another person signed in before this was sent, so nothing was sent. If you are a reviewer, choose again from the list; if not, there is nothing here for you to decide.";
 
 /** Said when the token sent is not the one the decision was opened with (sign-in off: nobody signs in). */
 export const OPENED_BY_TOKEN_CHANGED_ERROR =
-  "The token changed before this was sent. Nothing was sent; choose again.";
+  "The token changed before this was sent, so nothing was sent. If the new token is a reviewer's, choose again from the list; if not, there is nothing here for you to decide.";
 
 /**
  * The opened-by value for a token with sign-in off: `token-sha256:` and the
@@ -167,7 +173,9 @@ export async function resolveUpstreamAuth(
    * already happened keeps its cookies on the 409, or a provider that gives
    * a new refresh token each time would sign the person out.
    */
-  const openedByChecked = (auth: Extract<UpstreamAuth, { ok: true }>): UpstreamAuth => {
+  const openedByChecked = (usable: Extract<UpstreamAuth, { ok: true }>): UpstreamAuth => {
+    // Every call made with this session says whose it is (the staff check reports it: issue #240).
+    const auth = { ...usable, viewer: `signed-in:${session.subject}` };
     if (!options.requireOpenedBy) return auth;
     const otherPerson = openedByRefusal(request, `signed-in:${session.subject}`);
     if (!otherPerson) return auth;

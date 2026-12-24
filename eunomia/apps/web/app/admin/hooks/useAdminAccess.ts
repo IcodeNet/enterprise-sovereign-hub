@@ -4,9 +4,13 @@ import type { SessionInfo } from "../../chat/model/sign-in";
 import type { ViewerCheck } from "../../chat/model/review-decision";
 import {
   adminAccess,
+  CHECKED_AS_HEADER,
+  checkSessionViewer,
   readSession,
   SESSION_FAILED,
+  sessionReads,
   STAFF_CHECK_ROUTE,
+  staffCheckFrom,
   tokenToCheck,
   viewerOf,
   type AdminAccess,
@@ -29,15 +33,19 @@ export type AdminAccessView = {
    * signed in now, so a decision opened by one person is never sent for
    * another (model/review-decision.ts, `stopBeforeSend`). With sign-in off
    * there is no session to change, so it answers the current viewer.
+   * `signal`: the check's time limit ran out, so its answer is dropped.
    */
-  checkViewer: () => Promise<ViewerCheck>;
+  checkViewer: (signal?: AbortSignal) => Promise<ViewerCheck>;
 };
 
 /**
  * Reads the session, then asks the staff check (model/admin-access.ts) each
  * time the token to check or the viewer changes, and keeps its answer under
- * the viewer, so another person signing in is checked afresh before any
- * staff panel is drawn for them. Only the answer's status is kept: the body
+ * the person the web server says it checked (`staffCheckFrom`), so another
+ * person signing in is checked afresh before any staff panel is drawn for
+ * them; if that is not the person the page read, the session is read again.
+ * Only the newest session read may change the session the page holds
+ * (`sessionReads`), so a late or timed-out read never overwrites a newer one. Only the answer's status is kept: the body
  * of the check is never stored or shown, so nothing a non-staff caller was
  * refused can reach the screen. A failed session request is kept as such
  * (never read as "sign-in is off") and can be retried.
@@ -47,15 +55,18 @@ export function useAdminAccess(typedToken: string): AdminAccessView {
   const [attempt, setAttempt] = useState(0);
   const [check, setCheck] = useState<StaffCheck | null>(null);
 
+  const reads = useRef(sessionReads()).current;
+
   useEffect(() => {
     let cancelled = false;
-    void readSession().then((read) => {
-      if (!cancelled) setSession(read);
+    const read = reads.begin();
+    void readSession().then((answer) => {
+      if (!cancelled && reads.isLatest(read)) setSession(answer);
     });
     return () => {
       cancelled = true;
     };
-  }, [attempt]);
+  }, [attempt, reads]);
 
   const retrySession = useCallback(() => {
     setSession(null);
@@ -66,12 +77,23 @@ export function useAdminAccess(typedToken: string): AdminAccessView {
   const token = known ? tokenToCheck(known, typedToken) : null;
   const checkedViewer = known ? viewerOf(known, typedToken) : null;
 
+  const signInEnabled = known?.signInEnabled ?? false;
+
   useEffect(() => {
     if (token === null || checkedViewer === null) return;
     let cancelled = false;
     fetch(STAFF_CHECK_ROUTE, { headers: authHeaders(token), cache: "no-store" })
       .then((response) => {
-        if (!cancelled) setCheck({ viewer: checkedViewer, status: response.status });
+        if (cancelled) return;
+        const answer = staffCheckFrom(
+          checkedViewer,
+          signInEnabled,
+          response.status,
+          response.headers.get(CHECKED_AS_HEADER),
+        );
+        setCheck(answer);
+        // The server checked someone else (another sign-in since the page read the session): read it again.
+        if (answer.viewer !== checkedViewer) setAttempt((n) => n + 1);
       })
       .catch(() => {
         if (!cancelled) setCheck({ viewer: checkedViewer, failed: true });
@@ -79,7 +101,7 @@ export function useAdminAccess(typedToken: string): AdminAccessView {
     return () => {
       cancelled = true;
     };
-  }, [token, checkedViewer]);
+  }, [token, checkedViewer, signInEnabled]);
 
   const access = adminAccess(session, typedToken, check);
   const staff = access.kind === "staff";
@@ -89,18 +111,14 @@ export function useAdminAccess(typedToken: string): AdminAccessView {
   const latest = useRef({ known, typedToken });
   latest.current = { known, typedToken };
 
-  const checkViewer = useCallback(async (): Promise<ViewerCheck> => {
-    const { known: current, typedToken: typed } = latest.current;
-    if (current && !current.signInEnabled) {
-      return { kind: "viewer", viewer: viewerOf(current, typed) };
-    }
-    const fresh = await readSession();
-    if (fresh === SESSION_FAILED) return { kind: "failed" };
-    const now = viewerOf(fresh, typed);
-    // Someone else signed in, or the person signed out: the page follows the new session.
-    if (current === null || now !== viewerOf(current, typed)) setSession(fresh);
-    return { kind: "viewer", viewer: now };
-  }, []);
+  const checkViewer = useCallback(
+    (signal?: AbortSignal): Promise<ViewerCheck> => {
+      const { known: current, typedToken: typed } = latest.current;
+      // The plain steps, and why a timed-out or overtaken read changes nothing: model/admin-access.ts.
+      return checkSessionViewer({ current, typedToken: typed, reads, commit: setSession, signal });
+    },
+    [reads],
+  );
 
   return {
     access,

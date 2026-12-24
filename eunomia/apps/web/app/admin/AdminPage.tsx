@@ -35,7 +35,8 @@ import styles from "./admin.module.css";
  * with developer tools allowed.
  *
  * A decision the web server refused because the person or token changed
- * (409) is reported above the panels, in `sendNotice`, not inside the
+ * (409), or that the page stopped before sending because the session changed
+ * (issue #240), is reported above the panels, in `sendNotice`, not inside the
  * reviewer queue: the page then follows the new person at once, and the
  * panels are hidden while that person's staff check runs (issue #236). The
  * message holds no queue data, so it may stay for whoever is now in front of
@@ -84,7 +85,7 @@ export function AdminPage() {
               {sendNotice}
             </p>
           ) : null}
-          {access.kind === "staff" && token ? (
+          {access.kind === "staff" && token && viewer ? (
             <>
               <section className={styles.card} aria-labelledby="reviewer-queue-heading">
                 <h2 id="reviewer-queue-heading" className={styles.cardTitle}>
@@ -96,7 +97,7 @@ export function AdminPage() {
                 </p>
                 <ReviewQueuePanel
                   token={token}
-                  viewer={viewer ?? token}
+                  viewer={viewer}
                   checkViewer={checkViewer}
                   onPageNotice={setSendNotice}
                 />
