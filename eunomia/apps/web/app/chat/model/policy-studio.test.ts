@@ -26,7 +26,7 @@ test("the switch says what decided it", () => {
       nodeEnvIsProduction: true,
       staffPageRoutes: ["GET /v1/dev/policy", "GET /v1/dev/settings", "GET /v1/dev/partners"],
     }),
-    'Off: EUNOMIA_DEV_TOOLS is "off". 2 routes exist only while it is on. The staff page\'s 3 reviewer-only routes are served either way.',
+    'Off: EUNOMIA_DEV_TOOLS is "off". 2 routes exist only while it is on. The staff page\'s 3 reviewer-only routes are served with developer tools on or off.',
   );
 });
 

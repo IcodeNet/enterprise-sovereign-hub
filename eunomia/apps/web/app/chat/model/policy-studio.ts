@@ -254,7 +254,7 @@ export function devToolsLine(tools: PolicyStudioView["r9DevTools"]): string {
         ? "EUNOMIA_DEV_TOOLS is not set, and NODE_ENV is production (off by default there)"
         : "EUNOMIA_DEV_TOOLS is not set, and NODE_ENV is not production (on by default)";
   const staff = tools.staffPageRoutes?.length
-    ? ` The staff page's ${tools.staffPageRoutes.length} reviewer-only routes are served either way.`
+    ? ` The staff page's ${tools.staffPageRoutes.length} reviewer-only routes are served with developer tools on or off.`
     : "";
   return `${state}: ${why}. ${tools.developerRoutes.length} routes exist only while it is on.${staff}`;
 }

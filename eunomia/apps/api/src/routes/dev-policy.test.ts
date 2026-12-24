@@ -191,7 +191,7 @@ test("today's values (doc 14, section 1), pinned so a changed table shows up her
   // 20 "developer tool" routes and the 2 signed-in routes served only while the
   // switch is on (traces, realtime stream). Since the staff page /admin (doc 23,
   // section 3, item 9), this one, the Settings panel (item 3) and the partner and
-  // key list (item 4), all three reviewers only, are served either way.
+  // key list (item 4), all three reviewers only, are served with developer tools on or off.
   assert.equal(view.r9DevTools.developerRoutes.length, 22);
   assert.deepEqual(view.r9DevTools.staffPageRoutes, [
     "GET /v1/dev/policy",

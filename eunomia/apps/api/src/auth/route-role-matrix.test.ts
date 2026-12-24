@@ -42,12 +42,17 @@
  *  4. An open route needs nothing: it never answers 401.
  *  5. With developer tools switched off, the developer-tool routes answer
  *     404, even to a signed-in person.
+ *  6. The staff page's three routes (the Policy Studio, Settings and the
+ *     partner list under /v1/dev/*, served with developer tools on or off)
+ *     answer a platform key 401, while the same key is accepted on the
+ *     public API: a platform key is not a person's sign-in.
  *
  * No request here reaches a paid model: the chat route runs offline unless
  * a model key is configured, and the requests are empty anyway.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { MemoryPlatformKeyStore, newPlatformKey } from "../platform/keys.js";
 import { OPEN_ROUTES } from "./open-routes.js";
 import { ANY_SIGNED_IN_ROUTES } from "./role-routes.js";
 import { concrete, withRouteTableApp } from "./test-route-table.js";
@@ -318,4 +323,47 @@ test("with developer tools off, the Policy Studio, Settings and partner list rou
     },
     { devTools: false },
   );
+});
+
+test("the staff page's three routes answer a platform key 401, with developer tools on or off", async () => {
+  /**
+   * A platform key is the secret a partner's server uses on the public API
+   * (/public/v1). It is not a person's sign-in, so it must never open the
+   * staff page's reviewer-only routes, which production now serves. One live
+   * key of each scope ("runtime" for conversations, "config" for settings) is
+   * tried; each is first shown to work on a public route, so a 401 below
+   * means the staff route refused it, not that the key was broken.
+   */
+  const staffRoutes = ["GET /v1/dev/policy", "GET /v1/dev/settings", "GET /v1/dev/partners"];
+  const keys = new MemoryPlatformKeyStore();
+  const now = new Date().toISOString();
+  const secrets: string[] = [];
+  for (const scope of ["runtime", "config"] as const) {
+    const made = newPlatformKey({
+      name: `staff-check-${scope}`,
+      scope,
+      now,
+      partnerId: "partner-a",
+    });
+    await keys.insert(made.key);
+    secrets.push(made.secret);
+  }
+  for (const devTools of [true, false]) {
+    await withRouteTableApp(
+      async (app) => {
+        const runtime = await statusOf(app, "GET /public/v1/conversations/:id", secrets[0]!);
+        assert.notEqual(runtime, 401, "the runtime key was not accepted on the public API");
+        const problems: string[] = [];
+        for (const route of staffRoutes) {
+          for (const secret of secrets) {
+            const status = await statusOf(app, route, secret);
+            if (status !== 401)
+              problems.push(`${route} answered a platform key ${status}, not 401`);
+          }
+        }
+        assert.deepEqual(problems, [], `developer tools ${devTools ? "on" : "off"}`);
+      },
+      { devTools, platformKeys: keys },
+    );
+  }
 });

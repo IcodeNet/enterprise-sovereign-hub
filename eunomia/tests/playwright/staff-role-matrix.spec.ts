@@ -130,7 +130,7 @@ test("a reviewer reads today's rules in the Policy Studio, with every reviewer-o
   }
   await expect(studio.getByTestId("policy-r9")).toContainText(/^On:/);
   await expect(studio.getByTestId("policy-r9")).toContainText(
-    "The staff page's 3 reviewer-only routes are served either way.",
+    "The staff page's 3 reviewer-only routes are served with developer tools on or off.",
   );
 
   // The Settings panel: the settings in force, each with its label, read only.

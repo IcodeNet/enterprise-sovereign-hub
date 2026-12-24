@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { buildApp } from "../server.js";
 import { MemoryPublicConversationStore } from "../platform/conversations.js";
 import { MemoryCustomerGrantStore } from "../platform/customer-grants.js";
-import { MemoryPlatformKeyStore } from "../platform/keys.js";
+import { MemoryPlatformKeyStore, type PlatformKeyStore } from "../platform/keys.js";
 import { withoutEnv } from "../shared/test-env.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 
@@ -58,11 +58,12 @@ type App = ReturnType<typeof buildApp>;
  * `devTools: false` to see the server without them). Files go to a throwaway
  * folder, the database address is removed so nothing touches a real
  * database, and the public API's key and conversation stores are in memory,
- * so its routes exist without a database.
+ * so its routes exist without a database. Pass `platformKeys` to use a key
+ * store the test has filled with keys of its own.
  */
 export async function withRouteTableApp<T>(
   run: (app: App, routes: string[]) => Promise<T>,
-  options: { devTools?: boolean } = {},
+  options: { devTools?: boolean; platformKeys?: PlatformKeyStore } = {},
 ): Promise<T> {
   return withoutEnv(["EUNOMIA_DATABASE_URL"], () =>
     withTempDirResult("eunomia-route-table-", async (dir) => {
@@ -74,7 +75,7 @@ export async function withRouteTableApp<T>(
         traceStorePath: join(dir, "traces.json"),
         policyAuditPath: join(dir, "policy-audit.jsonl"),
         publicApi: {
-          keys: new MemoryPlatformKeyStore(),
+          keys: options.platformKeys ?? new MemoryPlatformKeyStore(),
           publicConversations: new MemoryPublicConversationStore(),
           customerGrants: new MemoryCustomerGrantStore(),
         },
