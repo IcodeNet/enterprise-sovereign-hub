@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import test from "node:test";
-import { authenticateRealtimeRequest, createAuthenticateRequest } from "./auth.js";
+import {
+  authenticateRealtimeRequest,
+  createAuthenticateRequest,
+  identityResolverFromEnv,
+} from "./auth.js";
+import { buildApp } from "../server.js";
+import { withoutEnv } from "../shared/test-env.js";
+import { withTempDir } from "../shared/test-temp-dir.js";
 
 function createReply() {
   let statusCode: number | null = null;
@@ -128,4 +136,64 @@ test("auth: an unavailable identity service answers 503, never 401 and never 200
   } finally {
     await app.close();
   }
+});
+
+/** Names every plain JavaScript object has; none of them is a configured token. */
+const NAMES_NOT_IN_THE_LIST = [
+  "constructor",
+  "__proto__",
+  "toString",
+  "hasOwnProperty",
+  "valueOf",
+  "prototype",
+];
+
+test("the token list refuses tokens that are not entries in the list", async () => {
+  const { resolver } = identityResolverFromEnv({
+    NODE_ENV: "test",
+    EUNOMIA_AUTH_TOKENS_JSON: JSON.stringify({
+      "private-token-001": { customerId: "customer-001", role: "customer" },
+    }),
+  });
+  for (const name of NAMES_NOT_IN_THE_LIST) {
+    assert.equal(await resolver.resolve(name), null, `${name} is not a token in the list`);
+  }
+  assert.deepEqual(await resolver.resolve("private-token-001"), {
+    customerId: "customer-001",
+    tokenId: "private-token-001",
+    role: "customer",
+  });
+});
+
+test("GET /v1/goal answers 401 for tokens that are not entries in the list, 200 for a real one", async () => {
+  await withoutEnv(["EUNOMIA_DATABASE_URL"], () =>
+    withTempDir("eunomia-auth-list-", async (dir) => {
+      const app = buildApp({
+        logger: false,
+        approvalStorePath: join(dir, "approvals.json"),
+        challengeStorePath: join(dir, "challenges.json"),
+        traceStorePath: join(dir, "traces.json"),
+        policyAuditPath: join(dir, "policy-audit.jsonl"),
+      });
+      try {
+        for (const name of NAMES_NOT_IN_THE_LIST) {
+          const response = await app.inject({
+            method: "GET",
+            url: "/v1/goal",
+            headers: { authorization: `Bearer ${name}` },
+          });
+          assert.equal(response.statusCode, 401, `${name} is refused`);
+          assert.deepEqual(response.json(), { error: "invalid bearer token" });
+        }
+        const real = await app.inject({
+          method: "GET",
+          url: "/v1/goal",
+          headers: { authorization: "Bearer demo-customer-001" },
+        });
+        assert.equal(real.statusCode, 200);
+      } finally {
+        await app.close();
+      }
+    }),
+  );
 });
