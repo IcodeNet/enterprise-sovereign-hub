@@ -9,9 +9,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { POST as decide } from "./[approvalId]/decision/route";
 import { PATCH as setStatus } from "../challenges/[challengeId]/status/route";
+import { resetProviderConfigurationCache } from "../_lib/oidc";
+import { resetRenewals } from "../_lib/renewal";
 import { sessionCookieHeaders, type Session } from "../_lib/session";
-import { cookieHeaderFrom } from "../_lib/test-provider";
-import { OPENED_BY_CHANGED_ERROR, OPENED_BY_HEADER } from "../_lib/upstream-auth";
+import { cookieHeaderFrom, startFakeProvider, type FakeProvider } from "../_lib/test-provider";
+import {
+  OPENED_BY_CHANGED_ERROR,
+  OPENED_BY_HEADER,
+  OPENED_BY_TOKEN_CHANGED_ERROR,
+  tokenOpenedBy,
+} from "../_lib/upstream-auth";
 
 const ORIGINAL_FETCH = globalThis.fetch;
 type Seen = { url: string; method: string; authorization?: string; body?: string };
@@ -45,14 +52,19 @@ const SIGN_IN_ON = {
 
 test.afterEach(() => {
   globalThis.fetch = ORIGINAL_FETCH;
-  for (const name of Object.keys(SIGN_IN_ON)) delete process.env[name];
+  for (const name of [...Object.keys(SIGN_IN_ON), "EUNOMIA_API_URL"]) delete process.env[name];
+  resetProviderConfigurationCache();
+  resetRenewals();
 });
 
-/** With sign-in off, the page's viewer is the typed token: `token:<token>`. */
+/**
+ * With sign-in off, the page sends a SHA-256 hash of the typed token,
+ * `token-sha256:<hex>`, never the token itself (issue #236).
+ */
 const request = (
   method: string,
   body: string,
-  openedBy: string | null = "token:demo-reviewer-001",
+  openedBy: string | null = tokenOpenedBy("demo-reviewer-001"),
 ) =>
   new Request("http://localhost:3000/api/x", {
     method,
@@ -65,13 +77,14 @@ const request = (
   });
 
 /** A signed-in session for `subject`, as the session cookie the browser sends. */
-function sessionCookie(subject: string): string {
+function sessionCookie(subject: string, overrides: Partial<Session> = {}): string {
   const now = Math.floor(Date.now() / 1000);
   const session: Session = {
     accessToken: `access-${subject}`,
     expiresAt: now + 3600,
     subject,
     signedInAt: now - 60,
+    ...overrides,
   };
   return cookieHeaderFrom(sessionCookieHeaders(new Request(`${WEB}/`), session, SECRET));
 }
@@ -168,7 +181,7 @@ test("the opened-by value never reaches the API", async () => {
   await decide(request("POST", '{"decision":"approved"}'), params({ approvalId: ID }));
   assert.equal(headersSeen.length, 1);
   assert.equal(OPENED_BY_HEADER in headersSeen[0]!, false);
-  assert.equal(JSON.stringify(headersSeen[0]).includes("token:demo-reviewer-001"), false);
+  assert.equal(JSON.stringify(headersSeen[0]).includes("token-sha256:"), false);
 });
 
 test("sign-in on: another person signed in, so 409 in plain words and nothing is sent", async () => {
@@ -202,10 +215,28 @@ test("sign-in on: signed out, so 401 and nothing is sent", async () => {
   assert.equal(seen.length, 0);
 });
 
-test("sign-in off: a different token than the one that opened the decision is refused with 409", async () => {
+test("sign-in off: a different token than the one that opened the decision is refused with 409, in words for that mode", async () => {
   const seen = stubFetch();
   const answer = await decide(
-    request("POST", '{"decision":"approved"}', "token:demo-reviewer-002"),
+    request("POST", '{"decision":"approved"}', tokenOpenedBy("demo-reviewer-002")),
+    params({ approvalId: ID }),
+  );
+  assert.equal(answer.status, 409);
+  assert.deepEqual(await answer.json(), {
+    error: OPENED_BY_TOKEN_CHANGED_ERROR,
+    viewerChanged: true,
+  });
+  assert.equal(seen.length, 0);
+});
+
+test("sign-in off: the hash is SHA-256 of the token in lower-case hex, and the token itself is not accepted", async () => {
+  assert.equal(
+    tokenOpenedBy("abc"),
+    "token-sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  );
+  const seen = stubFetch();
+  const answer = await decide(
+    request("POST", '{"decision":"approved"}', "token:demo-reviewer-001"),
     params({ approvalId: ID }),
   );
   assert.equal(answer.status, 409);
@@ -242,4 +273,104 @@ test("a decision that does not say who opened it is refused with 400 and never s
   });
   assert.equal((await setStatus(malformed, params({ challengeId: ID }))).status, 400);
   assert.equal(seen.length, 0);
+});
+
+// Issue #236, item 1: with sign-in on, the session's expiry and renewal are checked before who opened the decision.
+
+test("sign-in on: an ended session that cannot be renewed gets 401 before the opened-by check, and nothing is sent", async () => {
+  Object.assign(process.env, SIGN_IN_ON);
+  const seen = stubFetch();
+  const now = Math.floor(Date.now() / 1000);
+  // Expired, with no refresh token: it cannot be renewed.
+  const cookie = sessionCookie("person-2", { expiresAt: now - 10 });
+  const withHeader = (openedBy: string | null) =>
+    new Request(`${WEB}/api/x`, {
+      method: "POST",
+      headers: {
+        origin: WEB,
+        "content-type": "application/json",
+        cookie,
+        ...(openedBy === null ? {} : { [OPENED_BY_HEADER]: encodeURIComponent(openedBy) }),
+      },
+      body: '{"decision":"approved"}',
+    });
+  // Another person, the same person, and no header at all: 401 each time, never 409 or 400.
+  for (const openedBy of ["signed-in:person-1", "signed-in:person-2", null]) {
+    const answer = await decide(withHeader(openedBy), params({ approvalId: ID }));
+    assert.equal(answer.status, 401, String(openedBy));
+  }
+  assert.equal(seen.length, 0);
+});
+
+/** The fake provider's calls go through for real; calls to the API are recorded and answered 200. */
+function stubApiOnly(): Seen[] {
+  const seen: Seen[] = [];
+  globalThis.fetch = (async (input: URL | RequestInfo, init?: RequestInit) => {
+    if (!String(input).startsWith("http://api.test")) return ORIGINAL_FETCH(input, init);
+    seen.push({ url: String(input), method: init?.method ?? "GET" });
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  return seen;
+}
+
+function switchOn(provider: FakeProvider) {
+  Object.assign(process.env, {
+    ...SIGN_IN_ON,
+    EUNOMIA_WEB_OIDC_ISSUER: provider.issuer,
+    EUNOMIA_WEB_OIDC_CLIENT_ID: provider.clientId,
+    EUNOMIA_API_URL: "http://api.test",
+  });
+}
+
+const expiredWithRefresh = (subject: string) =>
+  sessionCookie(subject, {
+    expiresAt: Math.floor(Date.now() / 1000) - 10,
+    refreshToken: "refresh-token-xyz",
+  });
+
+test("sign-in on: the provider refuses to renew an ended session, so 401 even for another person, and nothing is sent", async () => {
+  const provider = await startFakeProvider();
+  try {
+    switchOn(provider);
+    provider.refreshMode = "refuse";
+    const seen = stubApiOnly();
+    const answer = await decide(
+      signedInRequest(
+        "POST",
+        '{"decision":"approved"}',
+        expiredWithRefresh("person-2"),
+        "signed-in:person-1",
+      ),
+      params({ approvalId: ID }),
+    );
+    assert.equal(answer.status, 401);
+    assert.equal(seen.length, 0);
+  } finally {
+    await provider.close();
+  }
+});
+
+test("sign-in on: a renewed session for another person gets 409, keeps the renewed cookies, and nothing is sent", async () => {
+  const provider = await startFakeProvider();
+  try {
+    switchOn(provider);
+    const seen = stubApiOnly();
+    const answer = await decide(
+      signedInRequest(
+        "POST",
+        '{"decision":"approved"}',
+        expiredWithRefresh("person-2"),
+        "signed-in:person-1",
+      ),
+      params({ approvalId: ID }),
+    );
+    assert.equal(answer.status, 409);
+    assert.deepEqual(await answer.json(), { error: OPENED_BY_CHANGED_ERROR, viewerChanged: true });
+    // The renewal happened: its new session reaches the browser, or a rotating refresh token would be lost.
+    assert.ok(answer.headers.getSetCookie().length > 0);
+    assert.equal(provider.tokenRequests.length, 1);
+    assert.equal(seen.length, 0);
+  } finally {
+    await provider.close();
+  }
 });

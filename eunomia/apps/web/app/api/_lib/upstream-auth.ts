@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { WebOidcConfigError, webOidcSettingsFromEnv } from "./oidc";
 import { refuseCrossSiteChange } from "./origin";
@@ -21,7 +22,9 @@ import {
  *  - A reviewer's decision (`requireOpenedBy`): the page says who opened the
  *    decision in the OPENED_BY_HEADER header, and the call goes on only when
  *    that is the person behind the request now (`openedByRefusal`). This check
- *    stays in the web server: the header is never passed to the API.
+ *    stays in the web server: the header is never passed to the API. With
+ *    sign-in on it runs after the session's expiry check and renewal, so a
+ *    session that has ended or cannot be renewed gets 401 first (issue #236).
  */
 export type UpstreamAuth =
   | {
@@ -39,18 +42,39 @@ const notSignedIn = (cookies: string[] = []): UpstreamAuth => {
 };
 
 /**
- * The header a decision request carries to say who opened the decision: the
- * page's viewer (apps/web/app/admin/model/admin-access.ts, `viewerOf`), so
- * `signed-in:<subject>` with sign-in on, or `token:<token>` with sign-in off,
- * written with encodeURIComponent so any character is safe in a header.
+ * The header a decision request carries to say who opened the decision,
+ * written with encodeURIComponent so any character is safe in a header:
+ *  - sign-in on: the page's viewer (apps/web/app/admin/model/admin-access.ts,
+ *    `viewerOf`), `signed-in:<subject>`;
+ *  - sign-in off: `token-sha256:<hex>`, the SHA-256 hash (a fixed-length
+ *    fingerprint that cannot be turned back into the token) of the typed
+ *    token, never the token itself, so a log that hides `Authorization` but
+ *    not this header does not show the token (issue #236). See
+ *    `tokenOpenedBy`.
  * Only the web server reads it; forward.ts passes on no header but
  * content-type and idempotency-key, so it never reaches the API.
  */
 export const OPENED_BY_HEADER = "x-eunomia-opened-by";
 
-/** Said when the person behind the request is not the one who opened the decision. */
+/** Said when the person behind the request is not the one who opened the decision (sign-in on). */
 export const OPENED_BY_CHANGED_ERROR =
   "Another person signed in before this was sent. Nothing was sent; choose again.";
+
+/** Said when the token sent is not the one the decision was opened with (sign-in off: nobody signs in). */
+export const OPENED_BY_TOKEN_CHANGED_ERROR =
+  "The token changed before this was sent. Nothing was sent; choose again.";
+
+/**
+ * The opened-by value for a token with sign-in off: `token-sha256:` and the
+ * token's SHA-256 hash in lower-case hex. The page makes the same value with
+ * Web Crypto (apps/web/app/chat/model/review-decision.ts, `openedByHeaderValue`).
+ * With sign-in off the browser supplies both the token and this header, so
+ * the check only confirms that the two agree; it proves nothing about who
+ * the person is.
+ */
+export function tokenOpenedBy(token: string): string {
+  return `token-sha256:${createHash("sha256").update(token, "utf8").digest("hex")}`;
+}
 
 /**
  * Compares who opened a decision (the page's OPENED_BY_HEADER) with who is
@@ -59,7 +83,11 @@ export const OPENED_BY_CHANGED_ERROR =
  * 400; different: 409 with `viewerChanged: true`, so the page can say so.
  * Either way, nothing reaches the API.
  */
-export function openedByRefusal(request: Request, current: string): Response | null {
+export function openedByRefusal(
+  request: Request,
+  current: string,
+  changedError: string = OPENED_BY_CHANGED_ERROR,
+): Response | null {
   const raw = request.headers.get(OPENED_BY_HEADER);
   let openedBy: string | null = null;
   try {
@@ -74,10 +102,7 @@ export function openedByRefusal(request: Request, current: string): Response | n
     );
   }
   if (openedBy !== current) {
-    return NextResponse.json(
-      { error: OPENED_BY_CHANGED_ERROR, viewerChanged: true },
-      { status: 409 },
-    );
+    return NextResponse.json({ error: changedError, viewerChanged: true }, { status: 409 });
   }
   return null;
 }
@@ -109,7 +134,7 @@ export async function resolveUpstreamAuth(
       // Sign-in off: the token is the only thing that says who is calling.
       const token = bearerToken(request);
       if (token === null) return notSignedIn();
-      const refused = openedByRefusal(request, `token:${token}`);
+      const refused = openedByRefusal(request, tokenOpenedBy(token), OPENED_BY_TOKEN_CHANGED_ERROR);
       if (refused) return { ok: false, response: refused };
     }
     return { ok: true, authorization: request.headers.get("authorization"), setCookies: [] };
@@ -134,30 +159,40 @@ export async function resolveUpstreamAuth(
       : notSignedIn(clearSessionCookieHeaders(request));
   }
 
-  if (options.requireOpenedBy) {
-    // The same form as the page's viewer (`viewerOf`): someone else signed in since the decision was opened?
+  /*
+   * A reviewer's decision: the opened-by check runs only once the session is
+   * known to be usable (in time, or renewed), so an ended session gets 401
+   * first (issue #236). The same form as the page's viewer (`viewerOf`):
+   * someone else signed in since the decision was opened? A renewal that
+   * already happened keeps its cookies on the 409, or a provider that gives
+   * a new refresh token each time would sign the person out.
+   */
+  const openedByChecked = (auth: Extract<UpstreamAuth, { ok: true }>): UpstreamAuth => {
+    if (!options.requireOpenedBy) return auth;
     const otherPerson = openedByRefusal(request, `signed-in:${session.subject}`);
-    if (otherPerson) return { ok: false, response: otherPerson };
-  }
+    if (!otherPerson) return auth;
+    for (const cookie of auth.setCookies) otherPerson.headers.append("set-cookie", cookie);
+    return { ok: false, response: otherPerson };
+  };
 
   if (now < session.expiresAt - RENEW_MARGIN_SECONDS) {
     // A session opened with the previous secret is written again with the current one.
-    return {
+    return openedByChecked({
       ok: true,
       authorization: `Bearer ${session.accessToken}`,
       setCookies: stored.sealedWithPreviousSecret
         ? sessionCookieHeaders(request, session, settings.sessionSecret)
         : [],
-    };
+    });
   }
 
   if (options.allowAnonymous) {
     // An open call does not need a token, so it never starts a renewal.
-    return {
+    return openedByChecked({
       ok: true,
       authorization: now < session.expiresAt ? `Bearer ${session.accessToken}` : null,
       setCookies: [],
-    };
+    });
   }
 
   const clear = () => clearSessionCookieHeaders(request);
@@ -169,7 +204,11 @@ export async function resolveUpstreamAuth(
     console.warn(
       "web sign-in: the provider could not be reached to renew a session; the current token is still valid, so it is used",
     );
-    return { ok: true, authorization: `Bearer ${session.accessToken}`, setCookies: [] };
+    return openedByChecked({
+      ok: true,
+      authorization: `Bearer ${session.accessToken}`,
+      setCookies: [],
+    });
   }
   if (!renewed.ok) {
     console.warn(
@@ -179,18 +218,20 @@ export async function resolveUpstreamAuth(
     );
     return notSignedIn(clear());
   }
+  let renewedCookies: string[];
   try {
-    return {
-      ok: true,
-      authorization: `Bearer ${renewed.session.accessToken}`,
-      setCookies: sessionCookieHeaders(request, renewed.session, settings.sessionSecret),
-    };
+    renewedCookies = sessionCookieHeaders(request, renewed.session, settings.sessionSecret);
   } catch {
     console.warn(
       "web sign-in: a renewed session was too large to store; the person must sign in again",
     );
     return notSignedIn(clear());
   }
+  return openedByChecked({
+    ok: true,
+    authorization: `Bearer ${renewed.session.accessToken}`,
+    setCookies: renewedCookies,
+  });
 }
 
 /**

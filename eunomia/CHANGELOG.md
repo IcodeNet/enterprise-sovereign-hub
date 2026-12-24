@@ -292,6 +292,19 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Fixed
 
+- **Staff page: follow-ups to the decision checks**
+  ([#236](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/236)). With
+  sign-in on, a decision from the reviewer queue on `/admin` now has its session's
+  expiry checked and renewed before the check of who opened it, so a session that has
+  ended and cannot be renewed gets 401 rather than 409 or 400; nothing is passed to the
+  API in any of these cases. With sign-in off, the `x-eunomia-opened-by` header now
+  carries a SHA-256 hash of the token (`token-sha256:<hex>`), not the token itself, and
+  the web server compares hashes; with sign-in off this check confirms only that the
+  token and the header agree. After a 409 the page reads the session again at once and
+  follows the new person, and the message is shown above the staff panels, where that
+  change does not hide it. With sign-in off the 409 says "The token changed before this
+  was sent. Nothing was sent; choose again." The test counts in doc 23, item 5, are
+  brought up to date.
 - **Staff page: a decision is sent only for the reviewer who opened it, and a new
   person is checked before they see the staff panels**
   ([#227](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/227),
