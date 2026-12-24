@@ -18,7 +18,12 @@ import { buildApp } from "../server.js";
 import { withoutEnv } from "../shared/test-env.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 import { realtimeEventBus } from "../realtime/event-bus.js";
-import { decisionAnnouncement, decisionOutcome, decisionResult } from "./approval.js";
+import {
+  decisionAnnouncement,
+  decisionOutcome,
+  decisionResult,
+  publicApprovalView,
+} from "./approval.js";
 import { ApprovalService } from "../approval/service.js";
 
 /** The one demo reviewer; its person id is "reviewer-001" (auth/demo-tokens.ts). */
@@ -140,6 +145,70 @@ test("a fresh reject reads rejected", async () => {
     assert.equal(answer.status, "rejected");
     assert.equal(answer.outcome, "rejected");
   });
+});
+
+const STUCK = "66666666-6666-4666-8666-666666666666";
+/** The internal claim fields no answer may carry (issue #234). */
+const CLAIM_FIELDS = ["executionClaimId", "executionStartedAt"] as const;
+
+function assertNoClaimFields(answer: Record<string, unknown>, what: string): void {
+  for (const field of CLAIM_FIELDS) {
+    assert.equal(field in answer, false, `${what} must not carry ${field}`);
+  }
+}
+
+test("publicApprovalView leaves out the claim fields and keeps the rest (issue #234)", () => {
+  const record = approval(STUCK, {
+    status: "executing",
+    executionStartedAt: iso(-60_000),
+    executionClaimId: "claim-secret",
+  });
+  const view = publicApprovalView(record);
+  assertNoClaimFields(view, "the view");
+  assert.deepEqual(view, approval(STUCK, { status: "executing" }));
+  // The stored record is not changed.
+  assert.equal(record.executionClaimId, "claim-secret");
+});
+
+test("the decision answer and GET /v1/approvals/:approvalId leave out the claim id (issue #234)", async () => {
+  await withApp(
+    {
+      approvals: [
+        approval(PENDING),
+        approval(STUCK, {
+          status: "executing",
+          decidedBy: "reviewer-009",
+          decidedAt: iso(-120_000),
+          executionStartedAt: iso(-60_000),
+          executionClaimId: "claim-of-another-server",
+        }),
+      ],
+    },
+    async (app) => {
+      // A fresh approve: the claim is written, the run fails, the answer leaves it out.
+      const approved = await decide(app, PENDING, "approved");
+      assert.equal(approved.outcome, "failed");
+      assertNoClaimFields(approved, "the decision answer");
+      // A request another server holds: the answer still leaves its claim out.
+      const stuck = await decide(app, STUCK, "rejected");
+      assert.equal(stuck.outcome, "already_decided");
+      assert.equal(stuck.status, "executing");
+      assertNoClaimFields(stuck, "the decision answer");
+
+      for (const id of [PENDING, STUCK]) {
+        const response = await app.inject({
+          method: "GET",
+          url: `/v1/approvals/${id}`,
+          headers: { authorization: "Bearer demo-customer-001" },
+        });
+        assert.equal(response.statusCode, 200);
+        const record = response.json() as Record<string, unknown>;
+        assert.equal(record.approvalId, id);
+        assertNoClaimFields(record, "GET /v1/approvals/:approvalId");
+        assert.equal(response.body.includes("claim-of-another-server"), false);
+      }
+    },
+  );
 });
 
 test("decisionResult: a decision is this call's only when its own write applied (review of PR #225)", () => {

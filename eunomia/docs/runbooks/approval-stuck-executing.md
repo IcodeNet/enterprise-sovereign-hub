@@ -26,26 +26,34 @@ A normal run takes moments. A request still `executing` several minutes after `e
 
 ## How to find one
 
-Every API server checks by itself: at start, and then every 5 minutes, it counts the requests that have been `executing` for more than 10 minutes and, when there are any, logs the warning "approvals stuck in executing: …" with the count (`stuckExecuting`). It only counts: it changes nothing and runs nothing ([`apps/api/src/approval/stuck-executing.ts`](../../apps/api/src/approval/stuck-executing.ts)). Point your log alerts at that warning. To list the requests themselves:
+Every API server checks by itself: at start, and then every 5 minutes, it counts the requests that have been `executing` for more than 10 minutes (and any `executing` request with no claim time, which is older still) and, when there are any, logs the warning "approvals stuck in executing: …" with the count (`stuckExecuting`). It only counts: it changes nothing and runs nothing ([`apps/api/src/approval/stuck-executing.ts`](../../apps/api/src/approval/stuck-executing.ts)). Point your log alerts at that warning. To list the requests themselves:
 
-With a database (`EUNOMIA_DATABASE_URL`), in `psql`. This lists every request claimed more than 10 minutes ago and not finished, oldest first:
+With a database (`EUNOMIA_DATABASE_URL`), in `psql`. This lists the same requests the warning counts: every request claimed more than 10 minutes ago and not finished, oldest first, and every `executing` request with no claim time at all (claimed by a server older than the `executionStartedAt` field; those come last, with `claimed_at` empty):
 
 ```sql
 select approval_id,
        customer_id,
        record->>'actionType'         as action,
-       record->>'executionStartedAt' as claimed_at
+       record->>'executionStartedAt' as claimed_at,
+       record->>'decidedAt'          as decided_at
 from approvals
 where status = 'executing'
-  and (record->>'executionStartedAt')::timestamptz < now() - interval '10 minutes'
-order by claimed_at;
+  and (record->>'executionStartedAt' is null
+       or (record->>'executionStartedAt')::timestamptz < now() - interval '10 minutes')
+order by claimed_at nulls last;
 ```
 
-Without a database, approvals are in the record file (`EUNOMIA_APPROVAL_STORE_PATH`, by default under `apps/api/data/`): look for records with `"status": "executing"`.
+The count reads a small index of the `executing` requests only (`approvals_executing`), so it does not scan the whole table.
+
+Without a database, approvals are in the record file (`EUNOMIA_APPROVAL_STORE_PATH`, by default under `apps/api/data/`): look for records with `"status": "executing"`, including any with no `executionStartedAt`.
 
 ## What to do
 
-1. Look at the API server's log around `claimed_at` for that approval id. A line "approved action's result recorded" for it means the result was saved after all, so read the request again: it is no longer stuck. The error "approved action's result could not be recorded" means the action ran, or failed, but its result was not saved: its `outcome` field says which. No line at all means the server stopped before the run finished, so nobody can tell whether the action ran.
+1. Look at the API server's log around `claimed_at` for that approval id (when `claimed_at` is empty, around `decided_at`, the time it was approved). One of four things:
+   - a line "approved action's result recorded" for it means the result was saved after all, so read the request again: it is no longer stuck;
+   - the error "approved action's result could not be recorded" means the action ran, or failed, but its result was not saved: its `outcome` field says which;
+   - the error "approved action's result was not recorded: the request no longer holds this server's claim" also means the action ran, or failed (its `outcome` field says which), but the result was not saved, because the stored request had been changed after this server claimed it. Read the request again to see how it stands now;
+   - no line at all means the server stopped before the run finished, so nobody can tell whether the action ran.
 2. Tell the customer what happened through the usual support channel:
    - **it ran**: say the approved request was carried out, and that the chat did not show the result because of a fault on our side;
    - **it did not run**: say the request was approved but not carried out, and ask them to make it again;
