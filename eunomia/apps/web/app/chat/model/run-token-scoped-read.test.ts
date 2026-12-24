@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runTokenScopedRead } from "./run-token-scoped-read";
+import { runTokenScopedRead, tokenScopedReadDependencies } from "./run-token-scoped-read";
 import { EMPTY_READ, type ReadState, visibleRead } from "./token-scoped-read";
 
 type View = { who: string };
@@ -143,4 +143,21 @@ test("a closed panel or an empty token reads nothing and stops 'reading…'", ()
   runTokenScopedRead<View>({ ...base, token: "", enabled: true, fetch, ...state });
   assert.equal(state.get(), EMPTY_READ);
   assert.equal(calls.length, 1);
+});
+
+/** React reruns an effect when any entry of its dependency list differs (Object.is), and only then. */
+const differs = (a: readonly unknown[], b: readonly unknown[]) =>
+  a.length !== b.length || a.some((value, index) => !Object.is(value, b[index]));
+
+test("bumping `refresh` changes the effect's dependencies, so the list is read again (PR #213)", () => {
+  const input = { ...base, token: "reviewer-a", enabled: true, refresh: 0 };
+  const before = tokenScopedReadDependencies(input);
+  const same = tokenScopedReadDependencies({ ...input });
+  const after = tokenScopedReadDependencies({ ...input, refresh: 1 });
+  assert.equal(differs(before, same), false);
+  assert.equal(differs(before, after), true);
+  assert.equal(
+    differs(before, tokenScopedReadDependencies({ ...input, token: "reviewer-b" })),
+    true,
+  );
 });

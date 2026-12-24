@@ -53,3 +53,50 @@ test(
     }
   },
 );
+
+test(
+  "approvals in Postgres: the reviewer queue lists live pending requests only, oldest first",
+  { skip: databaseUrl ? false : "EUNOMIA_DATABASE_URL not set (pnpm db:up, then set it)" },
+  async () => {
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    const customerId = `customer-${randomUUID()}`;
+    try {
+      const repository = new PostgresApprovalRepository(pool);
+      const base = {
+        customerId,
+        actionType: "run_projection_simulation" as const,
+        payload: {},
+        status: "pending" as const,
+      };
+      const ids = { older: randomUUID(), newer: randomUUID(), expired: randomUUID() };
+      await repository.insert({
+        ...base,
+        approvalId: ids.newer,
+        idempotencyKey: "queue-newer-1",
+        createdAt: "2026-12-23T11:00:00.000Z",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      });
+      await repository.insert({
+        ...base,
+        approvalId: ids.older,
+        idempotencyKey: "queue-older-1",
+        createdAt: "2026-12-23T10:00:00.000Z",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      });
+      await repository.insert({
+        ...base,
+        approvalId: ids.expired,
+        idempotencyKey: "queue-expired-1",
+        createdAt: "2026-12-23T09:00:00.000Z",
+        expiresAt: "2026-12-23T09:30:00.000Z",
+      });
+      const listed = (await repository.listPending("2026-12-23T12:00:00.000Z", 10_000))
+        .filter((r) => r.customerId === customerId)
+        .map((r) => r.approvalId);
+      assert.deepEqual(listed, [ids.older, ids.newer]);
+    } finally {
+      await pool.query("delete from approvals where customer_id = $1", [customerId]);
+      await pool.end();
+    }
+  },
+);

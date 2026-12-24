@@ -5,6 +5,7 @@ import { InstallationLogo } from "../chat/components/InstallationLogo";
 import { InstallationPanel } from "../chat/components/InstallationPanel";
 import { PartnersPanel } from "../chat/components/PartnersPanel";
 import { PolicyStudio } from "../chat/components/PolicyStudio";
+import { ReviewQueuePanel } from "../chat/components/ReviewQueuePanel";
 import { SettingsPanel } from "../chat/components/SettingsPanel";
 import { SignInControl } from "../chat/components/SignInControl";
 import { ThemeSwitch } from "../chat/components/ThemeSwitch";
@@ -24,7 +25,10 @@ import styles from "./admin.module.css";
  * reads its own route, which checks the role again.
  *
  * Who sees what (model/admin-access.ts): staff (the reviewer role) see the
- * Policy Studio, the Settings panel and the partner and key list; anyone else
+ * reviewer queue (approvals and challenges waiting for a reviewer, with
+ * decision buttons; served in production since 24 December 2026, the owner's
+ * decision, doc 23 item 5), the Policy Studio, the Settings panel and the
+ * partner and key list; anyone else
  * sees "Staff only" and no data. The Installation panel is a developer tool
  * (its API route exists only while developer tools are on, and lets anyone
  * signed in read it), so it is drawn here only for staff, and only in a build
@@ -69,6 +73,16 @@ export function AdminPage() {
         >
           {access.kind === "staff" && token ? (
             <>
+              <section className={styles.card} aria-labelledby="reviewer-queue-heading">
+                <h2 id="reviewer-queue-heading" className={styles.cardTitle}>
+                  Waiting for a reviewer
+                </h2>
+                <p className={styles.helpText}>
+                  Approvals and challenges waiting for a decision. Each button asks you to confirm
+                  first, and the server checks again that you are a reviewer.
+                </p>
+                <ReviewQueuePanel token={token} />
+              </section>
               <section className={styles.card} aria-labelledby="reviewer-panels-heading">
                 <h2 id="reviewer-panels-heading" className={styles.cardTitle}>
                   Rules, settings and partners

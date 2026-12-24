@@ -158,8 +158,8 @@ export function ObservabilityPane({
             </a>
           ) : null}
           {/*
-           * The staff panels (Installation, Policy Studio, Settings, partners and keys)
-           * moved to the staff page, /admin, which production serves too (E09, doc 23,
+           * The staff panels (Installation, Policy Studio, Settings, partners and keys,
+           * and the reviewer queue) moved to the staff page, /admin, which production serves too (E09, doc 23,
            * section 3, item 9). The customer record stays: it is the record of the
            * person signed in to this chat, read again after each turn.
            */}

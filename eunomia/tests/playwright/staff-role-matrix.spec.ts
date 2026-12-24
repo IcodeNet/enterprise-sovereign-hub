@@ -130,7 +130,7 @@ test("a reviewer reads today's rules in the Policy Studio, with every reviewer-o
   }
   await expect(studio.getByTestId("policy-r9")).toContainText(/^On:/);
   await expect(studio.getByTestId("policy-r9")).toContainText(
-    "The staff page's 3 reviewer-only routes are served with developer tools on or off.",
+    "The staff page's 6 reviewer-only routes are served with developer tools on or off.",
   );
 
   // The Settings panel: the settings in force, each with its label, read only.
@@ -152,6 +152,13 @@ test("a reviewer reads today's rules in the Policy Studio, with every reviewer-o
   await expect(partners.getByTestId("partners-panel-empty")).toContainText(
     "No partners: this server has no public API",
   );
+
+  // The reviewer queue (doc 23, item 5; on /admin since 24 December 2026). The two
+  // lists are tested with records in the API's and web app's unit tests.
+  await openPanel(page, "review-queue-panel");
+  const queue = page.getByTestId("review-queue-panel");
+  await expect(queue.getByTestId("review-queue-values")).toBeVisible();
+  await expect(queue.getByRole("alert")).toHaveCount(0);
 
   // Developer tools are on in this project, so the Installation panel is there too.
   await expect(page.getByTestId("admin-developer-panels")).toBeVisible();
@@ -181,6 +188,7 @@ test("a customer, or nobody signed in, sees 'Staff only' on /admin and no staff 
     "policy-studio",
     "settings-panel",
     "partners-panel",
+    "review-queue-panel",
     "installation-panel",
     "admin-developer-panels",
   ]) {
@@ -197,6 +205,7 @@ test("the chat page's developer view links to /admin instead of drawing the staf
     "policy-studio",
     "settings-panel",
     "partners-panel",
+    "review-queue-panel",
     "installation-panel",
   ]) {
     await expect(page.getByTestId(testId), testId).toHaveCount(0);
@@ -247,6 +256,9 @@ test("a customer cannot take a reviewer-only action from the page; a reviewer ca
     `${apiUrl}/v1/dev/settings`,
     "/api/dev/partners",
     `${apiUrl}/v1/dev/partners`,
+    // The reviewer queue (doc 23, item 5) reuses `approval.decide`; its refusal is the same.
+    "/api/dev/review-queue",
+    `${apiUrl}/v1/dev/review-queue`,
   ]) {
     expect(await callFromPage(page, { url, token: CUSTOMER_TOKEN }), url).toEqual({
       status: 403,

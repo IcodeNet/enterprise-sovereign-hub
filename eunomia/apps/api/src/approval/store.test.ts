@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { FileApprovalStore } from "./store.js";
+import { FileApprovalStore, JsonApprovalRepository } from "./store.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 
 test("a missing approvals file reads as empty", async () => {
@@ -59,5 +59,37 @@ test("a corrupt approvals file fails the request and is never overwritten", asyn
     } finally {
       await app.close();
     }
+  });
+});
+
+test("the reviewer queue's read lists live pending requests only, oldest first, up to the limit", async () => {
+  await withTempDir("eunomia-approval-store-", async (dir) => {
+    const store = new FileApprovalStore(join(dir, "approvals.json"));
+    const base = {
+      customerId: "customer-001",
+      actionType: "run_projection_simulation" as const,
+      payload: {},
+      idempotencyKey: "key-12345678",
+      expiresAt: "2026-12-23T13:00:00.000Z",
+      status: "pending" as const,
+    };
+    await store.save([
+      { ...base, approvalId: "b", createdAt: "2026-12-23T11:00:00.000Z" },
+      { ...base, approvalId: "a", createdAt: "2026-12-23T10:00:00.000Z" },
+      { ...base, approvalId: "c", createdAt: "2026-12-23T10:30:00.000Z" },
+      {
+        ...base,
+        approvalId: "late",
+        createdAt: "2026-12-23T09:00:00.000Z",
+        expiresAt: "2026-12-23T11:59:00.000Z",
+      },
+      { ...base, approvalId: "done", createdAt: "2026-12-23T09:00:00.000Z", status: "executed" },
+    ]);
+    const repository = new JsonApprovalRepository(store);
+    const listed = await repository.listPending("2026-12-23T12:00:00.000Z", 2);
+    assert.deepEqual(
+      listed.map((r) => r.approvalId),
+      ["a", "c"],
+    );
   });
 });

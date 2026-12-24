@@ -222,6 +222,8 @@ test("the staff page as a reviewer, with the staff panels open, has no new acces
   await expect(page.getByTestId("settings-panel-values")).toBeVisible();
   await openDisclosure(page, "partners-panel");
   await expect(page.getByTestId("partners-panel-values")).toBeVisible();
+  await openDisclosure(page, "review-queue-panel");
+  await expect(page.getByTestId("review-queue-values")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Staff panels");
   await expectNoNewFaults(page, "reviewer-staff-panels");
 });

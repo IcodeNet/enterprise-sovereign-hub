@@ -7,8 +7,9 @@
  *
  * It checks that the chat page draws no staff panel and no developer tool;
  * that the staff page, /admin, is served all the same: a reviewer reads the
- * Policy Studio, the Settings panel and the partner and key list there, and a
- * customer sees "Staff only" and none of them; that those three routes answer
+ * Policy Studio, the Settings panel, the partner and key list and (since
+ * 24 December 2026, the owner's decision) the reviewer queue there, and a
+ * customer sees "Staff only" and none of them; that those four routes answer
  * a reviewer 200 and a customer 403, as with developer tools on, while the
  * developer-only Installation route still answers 404 to both; and that
  * switching developer tools off does not loosen the role checks.
@@ -50,6 +51,7 @@ test("no staff panel is drawn in the chat with developer tools off", async ({ pa
     "policy-studio",
     "settings-panel",
     "partners-panel",
+    "review-queue-panel",
     "installation-panel",
     "scenario-player-button",
     "demo-access-control",
@@ -60,7 +62,7 @@ test("no staff panel is drawn in the chat with developer tools off", async ({ pa
   }
 });
 
-test("a reviewer reads the Policy Studio, the Settings panel and the partner list on /admin; no developer panel", async ({
+test("a reviewer reads the Policy Studio, the Settings panel, the partner list and the reviewer queue on /admin; no developer panel", async ({
   page,
 }) => {
   await openStaffPage(page, REVIEWER_TOKEN);
@@ -70,6 +72,7 @@ test("a reviewer reads the Policy Studio, the Settings panel and the partner lis
     ["policy-studio", "policy-studio-rules"],
     ["settings-panel", "settings-panel-values"],
     ["partners-panel", "partners-panel-values"],
+    ["review-queue-panel", "review-queue-values"],
   ] as const) {
     await page.getByTestId(panel).locator(":scope > summary").click();
     await expect(page.getByTestId(panel).getByTestId(contents), panel).toBeVisible();
@@ -90,6 +93,7 @@ test("a customer sees 'Staff only' on /admin and no staff panel", async ({ page 
     "policy-studio",
     "settings-panel",
     "partners-panel",
+    "review-queue-panel",
     "installation-panel",
   ]) {
     await expect(page.getByTestId(testId), testId).toHaveCount(0);
@@ -105,10 +109,12 @@ test("the staff page's routes answer a reviewer 200 and a customer 403; the Inst
     "/api/dev/policy",
     "/api/dev/settings",
     "/api/dev/partners",
+    "/api/dev/review-queue",
     // Straight to the API.
     `${devToolsOffApiUrl}/v1/dev/policy`,
     `${devToolsOffApiUrl}/v1/dev/settings`,
     `${devToolsOffApiUrl}/v1/dev/partners`,
+    `${devToolsOffApiUrl}/v1/dev/review-queue`,
   ]) {
     expect(await statusFromPage(page, { url, token: REVIEWER_TOKEN }), `${url} reviewer`).toBe(200);
     expect(await statusFromPage(page, { url, token: CUSTOMER_TOKEN }), `${url} customer`).toBe(403);

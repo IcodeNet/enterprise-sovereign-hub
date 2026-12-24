@@ -32,6 +32,11 @@ import { KEY_SCOPES, type KeyScope } from "../platform/keys.js";
 import { devToolsEnabled } from "../shared/dev-tools.js";
 import { SETTINGS_PANEL_ROUTE } from "../admin/settings-view.js";
 import { PARTNERS_PANEL_ROUTE } from "../admin/partners-view.js";
+import {
+  APPROVAL_DECISION_ROUTE,
+  CHALLENGE_STATUS_ROUTE,
+  REVIEW_QUEUE_ROUTE,
+} from "../admin/review-queue-view.js";
 import { OFFER_TTL_MS, RETRY_WINDOW_MS, STALE_SENDING_MS } from "../writes/service.js";
 import { ruleSetFingerprints, type RuleSetFingerprints } from "./rule-set-versions.js";
 
@@ -227,7 +232,16 @@ export function policyStudioView(
         .map(([route]) => route),
       // Served with the switch on or off: the reviewer-only routes behind the staff page /admin
       // (E09, doc 23, section 3, item 9). Listed so R9 says which routes the switch leaves alone.
-      staffPageRoutes: [POLICY_STUDIO_ROUTE, SETTINGS_PANEL_ROUTE, PARTNERS_PANEL_ROUTE],
+      // The reviewer queue and the two decision routes its buttons call joined them on
+      // 24 December 2026 (the owner's decision; item 5).
+      staffPageRoutes: [
+        POLICY_STUDIO_ROUTE,
+        SETTINGS_PANEL_ROUTE,
+        PARTNERS_PANEL_ROUTE,
+        REVIEW_QUEUE_ROUTE,
+        APPROVAL_DECISION_ROUTE,
+        CHALLENGE_STATUS_ROUTE,
+      ],
     },
   };
   return { ...tables, ruleSetFingerprints: ruleSetFingerprints(tables) };
