@@ -3,8 +3,7 @@ import { useDevReviewQueue } from "../hooks/useDevReviewQueue";
 import {
   decisionReducer,
   initialDecisionState,
-  sendReviewDecision,
-  stopBeforeSend,
+  runDecisionSend,
   type ViewerCheck,
 } from "../model/review-decision";
 import {
@@ -240,25 +239,15 @@ export function ReviewQueuePanel({ token, viewer = token, checkViewer }: Props) 
 
   async function send() {
     if (!asking || !token || sending) return;
-    const openedBy = decision.viewer;
-    dispatch({ type: "send" });
-    /*
-     * Read the session again first: if someone else signed in (or the person
-     * signed out) since the decision was opened, it is dropped, not sent.
-     */
-    if (checkViewer) {
-      const stop = stopBeforeSend(openedBy, await checkViewer());
-      if (stop) {
-        dispatch(stop);
-        setRefresh((n) => n + 1);
-        return;
-      }
-    }
-    // Never throws: a time-out or a lost connection comes back as a message too.
-    const message = await sendReviewDecision(asking, token);
-    // The reducer drops an answer meant for an earlier viewer, so the next person never sees it.
-    dispatch({ type: "answered", viewer: openedBy, notice: message });
-    setRefresh((n) => n + 1);
+    // The whole step is a plain function (model/review-decision.ts), tested there.
+    await runDecisionSend({
+      asking,
+      openedBy: decision.viewer,
+      token,
+      checkViewer,
+      dispatch,
+      reread: () => setRefresh((n) => n + 1),
+    });
   }
 
   return (

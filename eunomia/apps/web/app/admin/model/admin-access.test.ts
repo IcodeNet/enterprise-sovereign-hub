@@ -26,15 +26,15 @@ test("sign-in on and nobody signed in: signed out, whatever token was typed", ()
 
 test("sign-in on and signed in: the session is checked, never a typed token", () => {
   assert.equal(tokenToCheck(SIGNED_IN, "demo-reviewer-001"), SESSION_TOKEN);
-  assert.deepEqual(adminAccess(SIGNED_IN, "", { token: SESSION_TOKEN, status: 200 }), {
+  assert.deepEqual(adminAccess(SIGNED_IN, "", { viewer: "signed-in:person-1", status: 200 }), {
     kind: "staff",
   });
-  assert.deepEqual(adminAccess(SIGNED_IN, "", { token: SESSION_TOKEN, status: 403 }), {
+  assert.deepEqual(adminAccess(SIGNED_IN, "", { viewer: "signed-in:person-1", status: 403 }), {
     kind: "not-staff",
     canChangeToken: false,
   });
   // The session ended between loading the page and the check.
-  assert.deepEqual(adminAccess(SIGNED_IN, "", { token: SESSION_TOKEN, status: 401 }), {
+  assert.deepEqual(adminAccess(SIGNED_IN, "", { viewer: "signed-in:person-1", status: 401 }), {
     kind: "signed-out",
   });
 });
@@ -42,16 +42,22 @@ test("sign-in on and signed in: the session is checked, never a typed token", ()
 test("sign-in off: a token must be typed; a refused one says so", () => {
   assert.deepEqual(adminAccess(SIGN_IN_OFF, "   ", null), { kind: "needs-token", rejected: false });
   assert.equal(tokenToCheck(SIGN_IN_OFF, "  demo-reviewer-001 "), "demo-reviewer-001");
-  assert.deepEqual(adminAccess(SIGN_IN_OFF, "wrong", { token: "wrong", status: 401 }), {
+  assert.deepEqual(adminAccess(SIGN_IN_OFF, "wrong", { viewer: "token:wrong", status: 401 }), {
     kind: "needs-token",
     rejected: true,
   });
   assert.deepEqual(
-    adminAccess(SIGN_IN_OFF, "demo-customer-001", { token: "demo-customer-001", status: 403 }),
+    adminAccess(SIGN_IN_OFF, "demo-customer-001", {
+      viewer: "token:demo-customer-001",
+      status: 403,
+    }),
     { kind: "not-staff", canChangeToken: true },
   );
   assert.deepEqual(
-    adminAccess(SIGN_IN_OFF, "demo-reviewer-001", { token: "demo-reviewer-001", status: 200 }),
+    adminAccess(SIGN_IN_OFF, "demo-reviewer-001", {
+      viewer: "token:demo-reviewer-001",
+      status: 200,
+    }),
     { kind: "staff" },
   );
 });
@@ -59,18 +65,43 @@ test("sign-in off: a token must be typed; a refused one says so", () => {
 test("a check made with another token never grants this one", () => {
   // A reviewer's check, then a customer's token typed: wait for the customer's own check.
   assert.deepEqual(
-    adminAccess(SIGN_IN_OFF, "demo-customer-001", { token: "demo-reviewer-001", status: 200 }),
+    adminAccess(SIGN_IN_OFF, "demo-customer-001", {
+      viewer: "token:demo-reviewer-001",
+      status: 200,
+    }),
     { kind: "checking" },
   );
 });
 
+test("the staff check belongs to a viewer: another person signed in is never staff until their own check", () => {
+  const OTHER = { signInEnabled: true, signedIn: true, subject: "person-2" };
+  const firstPersonStaff = { viewer: "signed-in:person-1", status: 200 } as const;
+  // Both people are checked with the same fixed SESSION_TOKEN: the token alone cannot tell them apart.
+  assert.equal(tokenToCheck(OTHER, ""), tokenToCheck(SIGNED_IN, ""));
+  assert.deepEqual(adminAccess(SIGNED_IN, "", firstPersonStaff), { kind: "staff" });
+  // Person 2 signs in on the same browser: person 1's "staff" answer does not carry over.
+  assert.deepEqual(adminAccess(OTHER, "", firstPersonStaff), { kind: "checking" });
+  // Only person 2's own check decides: a customer is not staff, a reviewer is.
+  assert.deepEqual(adminAccess(OTHER, "", { viewer: "signed-in:person-2", status: 403 }), {
+    kind: "not-staff",
+    canChangeToken: false,
+  });
+  assert.deepEqual(adminAccess(OTHER, "", { viewer: "signed-in:person-2", status: 200 }), {
+    kind: "staff",
+  });
+  // A session without a subject never matches a named person's check.
+  assert.deepEqual(adminAccess({ signInEnabled: true, signedIn: true }, "", firstPersonStaff), {
+    kind: "checking",
+  });
+});
+
 test("no answer, an older API and a server error are not staff, and say why", () => {
-  const failed = adminAccess(SIGN_IN_OFF, "t", { token: "t", failed: true });
+  const failed = adminAccess(SIGN_IN_OFF, "t", { viewer: "token:t", failed: true });
   assert.equal(failed.kind, "unavailable");
-  const older = adminAccess(SIGN_IN_OFF, "t", { token: "t", status: 404 });
+  const older = adminAccess(SIGN_IN_OFF, "t", { viewer: "token:t", status: 404 });
   assert.equal(older.kind, "unavailable");
   assert.match(staffOnlyMessage(older) ?? "", /older than the staff page/);
-  const broken = adminAccess(SIGN_IN_OFF, "t", { token: "t", status: 502 });
+  const broken = adminAccess(SIGN_IN_OFF, "t", { viewer: "token:t", status: 502 });
   assert.match(staffOnlyMessage(broken) ?? "", /HTTP 502/);
 });
 
