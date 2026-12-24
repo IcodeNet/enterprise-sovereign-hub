@@ -298,16 +298,21 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Fixed
 
-- **Staff page and approvals: follow-ups from the reviews of #235, #237 and #238**
+- **Staff page and approvals: follow-ups from the reviews of [#235](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/235),
+  [#237](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/237) and [#238](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/238)**
   ([#239](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/239),
   [#240](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/240)). On `/admin`,
   a session check that ran out of time is cancelled and its late answer is dropped, as
   is any session read overtaken by a newer one, so neither can overwrite newer state. A
   decision stopped before sending because the session changed now shows its message
-  above the staff panels, like the 409 message. With sign-in on, the staff check's
+  above the staff panels, like the 409 message, and now ends with the same two-case
+  wording as the 409 messages ([#243](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/243),
+  item 1). With sign-in on, the staff check's
   answer names who it checked (the `x-eunomia-checked-as` header, set by the web
   server's `/api/dev/policy` pass-through only), and the page keeps the answer under
-  that person; the API is unchanged. The 409 messages now say what to do whether or
+  that person; the API is unchanged. Every answer the web server passes back from the
+  API, the staff check included, now carries `Cache-Control: private, no-store`, so no
+  browser or shared cache keeps it (#243, item 2). The 409 messages now say what to do whether or
   not the new person is a reviewer, and the message for a browser that cannot prepare
   the request is plainer. Two tests that could fail at random now use fixed times and
   compare counts. The upgrade notes say to reload open chat and staff pages, and that a
@@ -324,7 +329,8 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   token and the header agree. After a 409 the page reads the session again at once and
   follows the new person, and the message is shown above the staff panels, where that
   change does not hide it. With sign-in off the 409 says "The token changed before this
-  was sent. Nothing was sent; choose again." The test counts in doc 23, item 5, are
+  was sent. Nothing was sent; choose again." (since reworded: see the #239 and #240
+  entry above). The test counts in doc 23, item 5, are
   brought up to date.
 - **Approvals: follow-ups from the security review of the claim id change** (issue
   [#234](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/234)).
@@ -346,7 +352,8 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   `x-eunomia-opened-by` header), and the web server compares that with the person
   signed in behind the request before passing it on. If they differ it answers 409 and
   sends nothing, and the page says "Another person signed in before this was sent.
-  Nothing was sent; choose again." This check stays in the web server: the header is not
+  Nothing was sent; choose again." (since reworded: see the #239 and #240 entry above).
+  This check stays in the web server: the header is not
   passed to the API. The session check the page makes just before sending now gives up
   after 5 seconds; the decision is then treated as not sent, and the reviewer can confirm
   or cancel again. The staff check's answer is now kept for the person it was made for,
