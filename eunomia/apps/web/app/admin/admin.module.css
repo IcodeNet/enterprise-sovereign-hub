@@ -1,0 +1,70 @@
+/*
+ * The staff page (/admin). It shares the chat page's shell and header
+ * (chat/page.module.css) and the design tokens (@eunomia/design-tokens);
+ * these are only the page's own cards.
+ */
+.page {
+  max-width: 960px;
+}
+
+.main {
+  display: grid;
+  gap: 18px;
+  margin-top: 8px;
+}
+
+.card {
+  border: 1px solid var(--eunomia-color-border);
+  border-radius: var(--eunomia-radius-card);
+  padding: 18px;
+  background: var(--eunomia-color-surface);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cardTitle {
+  margin: 0 0 8px;
+  font-family: var(--eunomia-font-display);
+  font-size: 18px;
+  font-weight: var(--eunomia-font-display-weight);
+}
+
+.helpText {
+  margin: 6px 0 0;
+  color: var(--eunomia-color-text-muted);
+  font-size: 13px;
+}
+
+.tokenForm {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.tokenLabel {
+  font-weight: 600;
+}
+
+.tokenRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tokenRow input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.card a:focus-visible,
+.card button:focus-visible,
+.card summary:focus-visible {
+  outline: 2px solid var(--eunomia-color-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 700px) {
+  .card {
+    padding: 14px;
+  }
+}

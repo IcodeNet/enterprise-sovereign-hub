@@ -94,8 +94,8 @@ test("the empty and unlisted cases say what they mean", () => {
   assert.equal(closingTime("not a time"), "not a time");
 });
 
-test("a refusal says the panel is for reviewers; off says developer tools are off", () => {
+test("a refusal says the panel is for reviewers; 404 says it is not served", () => {
   assert.match(settingsErrorMessage(403), /^The Settings panel is for reviewers/);
-  assert.match(settingsErrorMessage(404), /developer tools are off/);
+  assert.match(settingsErrorMessage(404), /not served by this server/);
   assert.equal(settingsErrorMessage(500), "The settings could not be read (HTTP 500).");
 });
