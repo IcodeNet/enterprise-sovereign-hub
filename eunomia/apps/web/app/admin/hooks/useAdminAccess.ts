@@ -35,7 +35,9 @@ export type AdminAccessView = {
 
 /**
  * Reads the session, then asks the staff check (model/admin-access.ts) each
- * time the token to check changes. Only the answer's status is kept: the body
+ * time the token to check or the viewer changes, and keeps its answer under
+ * the viewer, so another person signing in is checked afresh before any
+ * staff panel is drawn for them. Only the answer's status is kept: the body
  * of the check is never stored or shown, so nothing a non-staff caller was
  * refused can reach the screen. A failed session request is kept as such
  * (never read as "sign-in is off") and can be retried.
@@ -62,25 +64,26 @@ export function useAdminAccess(typedToken: string): AdminAccessView {
 
   const known = session === null || session === SESSION_FAILED ? null : session;
   const token = known ? tokenToCheck(known, typedToken) : null;
+  const checkedViewer = known ? viewerOf(known, typedToken) : null;
 
   useEffect(() => {
-    if (token === null) return;
+    if (token === null || checkedViewer === null) return;
     let cancelled = false;
     fetch(STAFF_CHECK_ROUTE, { headers: authHeaders(token), cache: "no-store" })
       .then((response) => {
-        if (!cancelled) setCheck({ token, status: response.status });
+        if (!cancelled) setCheck({ viewer: checkedViewer, status: response.status });
       })
       .catch(() => {
-        if (!cancelled) setCheck({ token, failed: true });
+        if (!cancelled) setCheck({ viewer: checkedViewer, failed: true });
       });
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, checkedViewer]);
 
   const access = adminAccess(session, typedToken, check);
   const staff = access.kind === "staff";
-  const viewer = staff && known ? viewerOf(known, typedToken) : null;
+  const viewer = staff ? checkedViewer : null;
 
   // The latest values, so checkViewer can stay the same function between renders.
   const latest = useRef({ known, typedToken });

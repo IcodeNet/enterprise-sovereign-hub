@@ -33,6 +33,13 @@ import styles from "./admin.module.css";
  * (its API route exists only while developer tools are on, and lets anyone
  * signed in read it), so it is drawn here only for staff, and only in a build
  * with developer tools allowed.
+ *
+ * A decision the web server refused because the person or token changed
+ * (409) is reported above the panels, in `sendNotice`, not inside the
+ * reviewer queue: the page then follows the new person at once, and the
+ * panels are hidden while that person's staff check runs (issue #236). The
+ * message holds no queue data, so it may stay for whoever is now in front of
+ * the page; it goes when a new decision is opened.
  */
 export function AdminPage() {
   const installation = useInstallation();
@@ -41,6 +48,7 @@ export function AdminPage() {
   /** Set once React runs in the page, so a browser test knows clicks and typing will be seen. */
   const [ready, setReady] = useState(false);
   const [path, setPath] = useState("/admin");
+  const [sendNotice, setSendNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setReady(true);
@@ -71,6 +79,11 @@ export function AdminPage() {
           data-ready={ready || undefined}
           data-access={access.kind}
         >
+          {sendNotice ? (
+            <p className={styles.helpText} role="status" data-testid="admin-send-notice">
+              {sendNotice}
+            </p>
+          ) : null}
           {access.kind === "staff" && token ? (
             <>
               <section className={styles.card} aria-labelledby="reviewer-queue-heading">
@@ -85,6 +98,7 @@ export function AdminPage() {
                   token={token}
                   viewer={viewer ?? token}
                   checkViewer={checkViewer}
+                  onPageNotice={setSendNotice}
                 />
               </section>
               <section className={styles.card} aria-labelledby="reviewer-panels-heading">

@@ -71,8 +71,14 @@ export function viewerOf(session: SessionInfo, typedToken: string): string | nul
   return token === "" ? null : `token:${token}`;
 }
 
-/** What the staff check answered for one token: an HTTP status, or no answer at all. */
-export type StaffCheck = { token: string; status: number } | { token: string; failed: true };
+/**
+ * What the staff check answered for one viewer (`viewerOf`): an HTTP status,
+ * or no answer at all. It is kept under the viewer, not the token sent: with
+ * sign-in on the token is the fixed SESSION_TOKEN for every signed-in person,
+ * so a check kept under it would carry one person's "staff" over to the next
+ * (issues #227 and #231).
+ */
+export type StaffCheck = { viewer: string; status: number } | { viewer: string; failed: true };
 
 export type AdminAccess =
   /** Still finding out (the session or the staff check is on its way). */
@@ -104,7 +110,12 @@ export function tokenToCheck(session: SessionInfo, typedToken: string): string |
   return token === "" ? null : token;
 }
 
-/** What the page shows, from the session (null while it loads), the typed token and the last check. */
+/**
+ * What the page shows, from the session (null while it loads), the typed
+ * token and the last check. "staff" only when the last check was made for
+ * the viewer the page has now: after someone else signs in, the page waits
+ * for that person's own check.
+ */
 export function adminAccess(
   session: SessionState,
   typedToken: string,
@@ -115,8 +126,8 @@ export function adminAccess(
   if (session.signInEnabled && !session.signedIn) return { kind: "signed-out" };
   const token = tokenToCheck(session, typedToken);
   if (token === null) return { kind: "needs-token", rejected: false };
-  // A check made with another token says nothing about this one.
-  if (check === null || check.token !== token) return { kind: "checking" };
+  // A check made for another person (or another typed token) says nothing about this one.
+  if (check === null || check.viewer !== viewerOf(session, typedToken)) return { kind: "checking" };
   if ("failed" in check) {
     return {
       kind: "unavailable",

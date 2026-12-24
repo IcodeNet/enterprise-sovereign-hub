@@ -12,6 +12,7 @@ import type {
   ApprovalStatus,
   ApprovalUpdate,
   PendingApprovalList,
+  StuckExecutingCount,
 } from "./store.js";
 import { runMigration } from "../shared/postgres-migrate.js";
 
@@ -28,9 +29,13 @@ create table if not exists approvals (
 );
 create unique index if not exists approvals_one_pending
   on approvals (customer_id, idempotency_key) where status = 'pending';
+create index if not exists approvals_executing
+  on approvals (approval_id) where status = 'executing';
 `;
 
-export class PostgresApprovalRepository implements ApprovalRepository, PendingApprovalList {
+export class PostgresApprovalRepository
+  implements ApprovalRepository, PendingApprovalList, StuckExecutingCount
+{
   private migrated: Promise<void> | null = null;
 
   public constructor(private readonly pool: Pool) {}
@@ -62,6 +67,24 @@ export class PostgresApprovalRepository implements ApprovalRepository, PendingAp
       [nowIso, limit],
     );
     return result.rows.map((row) => row.record);
+  }
+
+  /**
+   * Requests still "executing" with a claim older than `beforeIso`, or with
+   * no claim time at all (claimed before that field existed). Read only.
+   * Every server runs this every few minutes, so it reads the small partial
+   * index `approvals_executing` (only the "executing" rows) instead of
+   * scanning the whole table (issue #234).
+   */
+  public async countExecutingBefore(beforeIso: string) {
+    await this.ready();
+    const result = await this.pool.query<{ count: string }>(
+      `select count(*) as count from approvals where status = 'executing'
+         and (record->>'executionStartedAt' is null
+              or (record->>'executionStartedAt')::timestamptz < $1::timestamptz)`,
+      [beforeIso],
+    );
+    return Number(result.rows[0]?.count ?? 0);
   }
 
   public async insert(record: ApprovalRecord) {
@@ -110,14 +133,26 @@ export class PostgresApprovalRepository implements ApprovalRepository, PendingAp
    * This is how an approved request is claimed for running ("approved" to
    * "executing") and how its result is recorded ("executing" to "executed" or
    * "failed"). The status column is plain text, so "executing" needed no
-   * table change.
+   * table change. With `expectedClaimId`, the row must also hold that claim
+   * id in its record, so only the server that claimed a run records its result.
    */
-  public async update(updated: ApprovalRecord, expected: ApprovalStatus): Promise<ApprovalUpdate> {
+  public async update(
+    updated: ApprovalRecord,
+    expected: ApprovalStatus,
+    expectedClaimId?: string,
+  ): Promise<ApprovalUpdate> {
     await this.ready();
     const result = await this.pool.query<{ record: ApprovalRecord }>(
       `update approvals set status = $2, record = $3 where approval_id = $1 and status = $4
+         and ($5::text is null or record->>'executionClaimId' = $5::text)
        returning record`,
-      [updated.approvalId, updated.status, JSON.stringify(updated), expected],
+      [
+        updated.approvalId,
+        updated.status,
+        JSON.stringify(updated),
+        expected,
+        expectedClaimId ?? null,
+      ],
     );
     const stored = result.rows[0]?.record;
     if (stored !== undefined) return { record: stored, applied: true };

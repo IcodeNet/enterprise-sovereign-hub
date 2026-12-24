@@ -21,6 +21,19 @@
  * place of a session token), and the session is read again just before
  * sending (`stopBeforeSend`), so a decision opened by one reviewer is never
  * sent with another's session.
+ *
+ * Follow-ups from issues #227 and #231: the request itself names who opened
+ * the decision (OPENED_BY_HEADER), and the web server refuses it with 409
+ * when someone else is signed in by then (apps/web/app/api/_lib/upstream-auth.ts,
+ * `openedByRefusal`); the session check before sending has a time limit
+ * (`checkViewerWithin`); and the send step itself is a plain function
+ * (`runDecisionSend`), so its wiring is tested without a browser.
+ *
+ * Follow-ups from issue #236: with sign-in off the header carries a SHA-256
+ * hash of the token, never the token (`openedByHeaderValue`); the 409 sentence
+ * fits the mode (nobody signs in when sign-in is off); and after a 409 the
+ * page reads the session again at once, so it follows the new person
+ * straight away (`runDecisionSend`, `onPageNotice`).
  */
 import { authHeaders, ROUTES } from "./api";
 import { type Decision, decisionRequest } from "./review-queue";
@@ -32,6 +45,51 @@ import { type Decision, decisionRequest } from "./review-queue";
  * that answer itself does not arrive.
  */
 export const DECISION_TIMEOUT_MS = 15_000;
+
+/**
+ * How long the page waits for the session check before sending: 5 seconds,
+ * reading the answer's body included. After that the decision is treated as
+ * not sent, and the reviewer can confirm or cancel again.
+ */
+export const SESSION_CHECK_TIMEOUT_MS = 5_000;
+
+/**
+ * The header that names who opened the decision. The same name as
+ * OPENED_BY_HEADER in apps/web/app/api/_lib/upstream-auth.ts (a test checks
+ * that they match); the web server reads it and never passes it to the API.
+ */
+export const OPENED_BY_HEADER = "x-eunomia-opened-by";
+
+/** Said when the web server found someone else signed in when the decision arrived (HTTP 409, sign-in on). */
+export const VIEWER_CHANGED_AT_SEND_MESSAGE =
+  "Another person signed in before this was sent. Nothing was sent; choose again.";
+
+/** Said for the same 409 with sign-in off, where nobody signs in: the token sent was not the one the decision was opened with. */
+export const TOKEN_CHANGED_AT_SEND_MESSAGE =
+  "The token changed before this was sent. Nothing was sent; choose again.";
+
+/** Said when the browser could not hash the token (Web Crypto is missing, for example on a plain-http page that is not localhost). */
+export const OPENED_BY_UNHASHABLE_MESSAGE =
+  "Nothing was sent: this browser could not prepare the request (it hashes the token with Web Crypto, which it offers only on an https page or on localhost). Nothing was changed.";
+
+/** The start of the page's viewer with sign-in off (apps/web/app/admin/model/admin-access.ts, `viewerOf`). */
+const TOKEN_VIEWER_PREFIX = "token:";
+
+/**
+ * What goes in OPENED_BY_HEADER for a viewer. Signed in (`signed-in:<subject>`):
+ * the viewer as it is. Sign-in off (`token:<token>`): `token-sha256:` and the
+ * SHA-256 hash of the token in lower-case hex, made with Web Crypto, so the
+ * token itself is never repeated in a second header; the web server makes the
+ * same value with node:crypto (apps/web/app/api/_lib/upstream-auth.ts,
+ * `tokenOpenedBy`) and compares the two. Throws when Web Crypto is missing.
+ */
+export async function openedByHeaderValue(openedBy: string): Promise<string> {
+  if (!openedBy.startsWith(TOKEN_VIEWER_PREFIX)) return openedBy;
+  const token = openedBy.slice(TOKEN_VIEWER_PREFIX.length);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0"));
+  return `token-sha256:${hex.join("")}`;
+}
 
 /** How an approval stands, in words (the API's `status` value first, so it can be looked up). */
 const APPROVAL_STANDING: Record<string, string> = {
@@ -77,8 +135,16 @@ export type DecisionAnswer =
   | { kind: "timeout"; afterMs: number }
   | { kind: "network" };
 
-/** The message for a decision's answer. Exported for the tests. */
-export function decisionMessage(decision: Decision, answer: DecisionAnswer): string {
+/**
+ * The message for a decision's answer. `openedBy` (the panel's viewer) only
+ * picks the 409 sentence: a `token:` viewer means sign-in is off. Exported
+ * for the tests.
+ */
+export function decisionMessage(
+  decision: Decision,
+  answer: DecisionAnswer,
+  openedBy?: string,
+): string {
   if (answer.kind === "timeout")
     return unknownResult(
       decision,
@@ -102,6 +168,11 @@ export function decisionMessage(decision: Decision, answer: DecisionAnswer): str
         )
       : unknownResult(decision, `The server reported an error (HTTP ${status})`);
   }
+  // The web server's own check (upstream-auth.ts): the API was not called.
+  if (isViewerChanged(answer))
+    return openedBy?.startsWith(TOKEN_VIEWER_PREFIX)
+      ? TOKEN_CHANGED_AT_SEND_MESSAGE
+      : VIEWER_CHANGED_AT_SEND_MESSAGE;
   if (status === 403)
     return `Only a reviewer may decide this (HTTP 403, refused), so nothing was changed.`;
   if (status === 404)
@@ -141,6 +212,23 @@ export function decisionMessage(decision: Decision, answer: DecisionAnswer): str
   }
 }
 
+/** The web server's own 409 (upstream-auth.ts): the person or token changed, and the API was not called. */
+function isViewerChanged(answer: DecisionAnswer): boolean {
+  return (
+    answer.kind === "answered" &&
+    answer.status === 409 &&
+    (answer.body as { viewerChanged?: unknown } | null)?.viewerChanged === true
+  );
+}
+
+type SendOptions = {
+  fetch?: typeof globalThis.fetch;
+  timeoutMs?: number;
+  routes?: Parameters<typeof decisionRequest>[1];
+  /** Who opened the decision (the panel's viewer); sent in OPENED_BY_HEADER (see `openedByHeaderValue`). */
+  openedBy?: string;
+};
+
 /**
  * Sends one decision and gives back its message. Never throws: a time-out
  * and a lost connection are messages too.
@@ -148,12 +236,28 @@ export function decisionMessage(decision: Decision, answer: DecisionAnswer): str
 export async function sendReviewDecision(
   decision: Decision,
   token: string,
-  options: {
-    fetch?: typeof globalThis.fetch;
-    timeoutMs?: number;
-    routes?: Parameters<typeof decisionRequest>[1];
-  } = {},
+  options: SendOptions = {},
 ): Promise<string> {
+  return (await sendDecision(decision, token, options)).notice;
+}
+
+/** `sendReviewDecision`, also saying whether the web server answered with its own 409. */
+async function sendDecision(
+  decision: Decision,
+  token: string,
+  options: SendOptions,
+): Promise<{ notice: string; viewerChanged: boolean }> {
+  let openedByHeader: Record<string, string> = {};
+  if (options.openedBy !== undefined) {
+    try {
+      openedByHeader = {
+        [OPENED_BY_HEADER]: encodeURIComponent(await openedByHeaderValue(options.openedBy)),
+      };
+    } catch {
+      // Nothing was sent, so this is certain, unlike a lost connection.
+      return { notice: OPENED_BY_UNHASHABLE_MESSAGE, viewerChanged: false };
+    }
+  }
   const fetch = options.fetch ?? globalThis.fetch;
   const request = decisionRequest(decision, options.routes ?? ROUTES);
   const controller = new AbortController();
@@ -166,7 +270,7 @@ export async function sendReviewDecision(
   try {
     const response = await fetch(request.url, {
       method: request.method,
-      headers: authHeaders(token, { "content-type": "application/json" }),
+      headers: authHeaders(token, { "content-type": "application/json", ...openedByHeader }),
       body: request.body,
       signal: controller.signal,
     });
@@ -176,12 +280,19 @@ export async function sendReviewDecision(
     } catch {
       body = null;
     }
-    return decisionMessage(decision, { kind: "answered", status: response.status, body });
+    const answer: DecisionAnswer = { kind: "answered", status: response.status, body };
+    return {
+      notice: decisionMessage(decision, answer, options.openedBy),
+      viewerChanged: isViewerChanged(answer),
+    };
   } catch {
-    return decisionMessage(
-      decision,
-      timedOut ? { kind: "timeout", afterMs: timeoutMs } : { kind: "network" },
-    );
+    return {
+      notice: decisionMessage(
+        decision,
+        timedOut ? { kind: "timeout", afterMs: timeoutMs } : { kind: "network" },
+      ),
+      viewerChanged: false,
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -208,7 +319,8 @@ export type DecisionEvent =
   | { type: "ask"; decision: Decision }
   | { type: "cancel" }
   | { type: "send" }
-  | { type: "answered"; viewer: string; notice: string }
+  /** `notice` null: the message is shown outside the panel instead (`onPageNotice`). */
+  | { type: "answered"; viewer: string; notice: string | null }
   | { type: "viewer"; viewer: string }
   /** Someone else signed in, or the person signed out, after the decision was opened. */
   | { type: "session-changed"; viewer: string | null; notice: string }
@@ -220,7 +332,7 @@ export const SESSION_CHANGED_MESSAGE =
   "Who is signed in on this page changed since this decision was opened (someone signed in or out), so it was not sent and nothing was changed. Read the list and choose again.";
 /** Said when the session could not be read just before sending. */
 export const SESSION_UNCHECKED_MESSAGE =
-  "Nothing was sent: the page could not check who is signed in (the request for your session failed). Choose Yes, send it to try again.";
+  'Nothing was sent: the page could not check who is signed in (the request for your session failed, or took longer than 5 seconds). Choose "Yes, send it" to try again, or "Cancel".';
 
 /**
  * Just before a decision is sent, the page reads the session again. This says
@@ -267,4 +379,87 @@ export function decisionReducer(state: DecisionState, event: DecisionEvent): Dec
     case "not-sent":
       return { ...state, sending: false, notice: event.notice };
   }
+}
+
+/**
+ * Runs a session check, but gives up after `timeoutMs` (5 seconds by
+ * default), reading the body included: a check that stalls, fails or throws
+ * comes back as "failed", so the decision is not sent and the buttons are
+ * usable again.
+ */
+export function checkViewerWithin(
+  check: () => Promise<ViewerCheck>,
+  timeoutMs: number = SESSION_CHECK_TIMEOUT_MS,
+): Promise<ViewerCheck> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ kind: "failed" }), timeoutMs);
+    const settle = (result: ViewerCheck) => {
+      clearTimeout(timer);
+      resolve(result);
+    };
+    check().then(settle, () => settle({ kind: "failed" }));
+  });
+}
+
+/**
+ * The panel's send step (components/ReviewQueuePanel.tsx calls it as it is,
+ * with its own `dispatch` and list refresh): marks the decision as sending,
+ * reads the session again within the time limit, stops if the person changed
+ * or the check failed, otherwise sends the decision with who opened it, and
+ * shows the answer. The list is read again in every case.
+ *
+ * After the web server's own 409 (someone else signed in, or the token
+ * changed), the session is read again at once (`checkViewer`), so the page
+ * follows the new person straight away rather than at the reviewer's next
+ * choice (issue #236). That can hide this panel while the new person's staff
+ * check runs, which would take its message with it, so the message goes to
+ * `onPageNotice` when given: the page shows it outside the panel.
+ */
+export async function runDecisionSend(step: {
+  asking: Decision;
+  /** Who opened the decision (the reducer's `viewer`). */
+  openedBy: string;
+  token: string;
+  checkViewer?: () => Promise<ViewerCheck>;
+  dispatch: (event: DecisionEvent) => void;
+  /** Reads the list again. */
+  reread: () => void;
+  fetch?: typeof globalThis.fetch;
+  sessionCheckTimeoutMs?: number;
+  /** Shows a message outside the panel, where a change of person does not hide it. */
+  onPageNotice?: (message: string) => void;
+}): Promise<void> {
+  const { asking, openedBy, token, checkViewer, dispatch, reread } = step;
+  dispatch({ type: "send" });
+  /*
+   * Read the session again first: if someone else signed in (or the person
+   * signed out) since the decision was opened, it is dropped, not sent.
+   */
+  if (checkViewer) {
+    const stop = stopBeforeSend(
+      openedBy,
+      await checkViewerWithin(checkViewer, step.sessionCheckTimeoutMs),
+    );
+    if (stop) {
+      dispatch(stop);
+      reread();
+      return;
+    }
+  }
+  // Never throws: a time-out or a lost connection comes back as a message too.
+  const { notice, viewerChanged } = await sendDecision(asking, token, {
+    fetch: step.fetch,
+    openedBy,
+  });
+  if (viewerChanged && step.onPageNotice) {
+    step.onPageNotice(notice);
+    dispatch({ type: "answered", viewer: openedBy, notice: null });
+  } else {
+    // The reducer drops an answer meant for an earlier viewer, so the next person never sees it.
+    dispatch({ type: "answered", viewer: openedBy, notice });
+  }
+  reread();
+  // Follow the person behind the session now; a failed or slow check changes nothing here.
+  if (viewerChanged && checkViewer)
+    await checkViewerWithin(checkViewer, step.sessionCheckTimeoutMs);
 }

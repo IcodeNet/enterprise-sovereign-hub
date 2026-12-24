@@ -153,3 +153,91 @@ test(
     }
   },
 );
+
+test(
+  "approvals in Postgres: the result write needs the claim id; stuck requests are counted",
+  { skip: databaseUrl ? false : "EUNOMIA_DATABASE_URL not set (pnpm db:up, then set it)" },
+  async () => {
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    const customerId = `customer-${randomUUID()}`;
+    try {
+      const repository = new PostgresApprovalRepository(pool);
+      const claimedAt = "2000-01-01T00:00:00.000Z";
+      const record = {
+        approvalId: randomUUID(),
+        customerId,
+        actionType: "run_projection_simulation" as const,
+        payload: {},
+        idempotencyKey: "key-claim-12345",
+        createdAt: claimedAt,
+        expiresAt: "2999-01-01T00:00:00.000Z",
+        status: "executing" as const,
+        executionStartedAt: claimedAt,
+        executionClaimId: "claim-a",
+      };
+      const before = await repository.countExecutingBefore("2000-01-01T00:10:00.000Z");
+      await repository.insert(record);
+      // Counted as stuck before a time after its claim, not before its claim.
+      assert.equal(await repository.countExecutingBefore("2000-01-01T00:10:00.000Z"), before + 1);
+      assert.equal(await repository.countExecutingBefore("1999-12-31T23:59:00.000Z"), 0);
+
+      const wrong = await repository.update(
+        { ...record, status: "executed" },
+        "executing",
+        "claim-b",
+      );
+      assert.equal(wrong.applied, false);
+      assert.equal(wrong.record.status, "executing");
+      const right = await repository.update(
+        { ...record, status: "executed" },
+        "executing",
+        "claim-a",
+      );
+      assert.equal(right.applied, true);
+      assert.equal((await repository.get(record.approvalId))?.status, "executed");
+    } finally {
+      await pool.query("delete from approvals where customer_id = $1", [customerId]);
+      await pool.end();
+    }
+  },
+);
+
+test(
+  "approvals in Postgres: the stuck count reads the partial index on executing rows (issue #234)",
+  { skip: databaseUrl ? false : "EUNOMIA_DATABASE_URL not set (pnpm db:up, then set it)" },
+  async () => {
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    try {
+      const repository = new PostgresApprovalRepository(pool);
+      await repository.ready();
+      const index = await pool.query<{ indexdef: string }>(
+        "select indexdef from pg_indexes where tablename = 'approvals' and indexname = 'approvals_executing'",
+      );
+      assert.equal(index.rows.length, 1, "the migration creates approvals_executing");
+      assert.match(index.rows[0]!.indexdef, /WHERE \(status = 'executing'::text\)/);
+      // Running the migration again (a server restart, or an older server) changes nothing.
+      await new PostgresApprovalRepository(pool).ready();
+
+      // The planner may use the index for the count. A tiny test table would
+      // be scanned anyway, so sequential scans are switched off for this one
+      // transaction only: the plan then shows whether the index can serve it.
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        await client.query("set local enable_seqscan = off");
+        const plan = await client.query<{ "QUERY PLAN": string }>(
+          `explain select count(*) from approvals where status = 'executing'
+             and (record->>'executionStartedAt' is null
+                  or (record->>'executionStartedAt')::timestamptz < now())`,
+        );
+        const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+        assert.match(text, /approvals_executing/, text);
+      } finally {
+        await client.query("rollback");
+        client.release();
+      }
+    } finally {
+      await pool.end();
+    }
+  },
+);

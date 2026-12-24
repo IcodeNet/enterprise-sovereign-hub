@@ -48,6 +48,8 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   progress, like `approved`. Replace every API server at once (no rolling deploy, as
   [`docs/upgrading.md`](docs/upgrading.md) already says): a server on the older version
   does not claim before running, so beside a new one an action could still run twice.
+  After upgrading, have any chat page that was open during the upgrade reloaded: an
+  older page reads `executing` as finished and stops watching the request.
 - **The sign-in token list must be a JSON object.** The sign-in token list
   (`EUNOMIA_AUTH_TOKENS_JSON`) must be a JSON object of token entries; a list in any
   other shape now stops start-up, as a missing list does. An entry whose role is
@@ -289,6 +291,64 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   ([#46](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/46)).
 
 ### Fixed
+
+- **Staff page: follow-ups to the decision checks**
+  ([#236](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/236)). With
+  sign-in on, a decision from the reviewer queue on `/admin` now has its session's
+  expiry checked and renewed before the check of who opened it, so a session that has
+  ended and cannot be renewed gets 401 rather than 409 or 400; nothing is passed to the
+  API in any of these cases. With sign-in off, the `x-eunomia-opened-by` header now
+  carries a SHA-256 hash of the token (`token-sha256:<hex>`), not the token itself, and
+  the web server compares hashes; with sign-in off this check confirms only that the
+  token and the header agree. After a 409 the page reads the session again at once and
+  follows the new person, and the message is shown above the staff panels, where that
+  change does not hide it. With sign-in off the 409 says "The token changed before this
+  was sent. Nothing was sent; choose again." The test counts in doc 23, item 5, are
+  brought up to date.
+- **Approvals: follow-ups from the security review of the claim id change** (issue
+  [#234](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/234)).
+  `GET /v1/approvals/:approvalId` and `POST /v1/approvals/:approvalId/decision` no
+  longer send the internal claim fields `executionClaimId` and `executionStartedAt`;
+  the stored record keeps them. No route accepts a claim id, so this changes no
+  behaviour. A new partial index, `approvals_executing` (only the `executing` rows), is
+  created with `create index if not exists` when a server starts, so the stuck count
+  every server runs every 5 minutes no longer scans the whole `approvals` table; older
+  versions run unchanged alongside it. The
+  [runbook](docs/runbooks/approval-stuck-executing.md) now lists the fourth log line
+  ("…no longer holds this server's claim"), and its query, like the warning, includes
+  `executing` requests that have no claim time.
+
+- **Staff page: a decision is sent only for the reviewer who opened it, and a new
+  person is checked before they see the staff panels**
+  ([#227](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/227),
+  [#231](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/231), items 1 to 3).
+  Each decision from the reviewer queue on `/admin` now says who opened it (in the
+  `x-eunomia-opened-by` header), and the web server compares that with the person
+  signed in behind the request before passing it on. If they differ it answers 409 and
+  sends nothing, and the page says "Another person signed in before this was sent.
+  Nothing was sent; choose again." This check stays in the web server: the header is not
+  passed to the API. The session check the page makes just before sending now gives up
+  after 5 seconds; the decision is then treated as not sent, and the reviewer can confirm
+  or cancel again. The staff check's answer is now kept for the person it was made for,
+  not for the fixed word the page sends with sign-in on, so after another person signs
+  in on the same browser the page waits for that person's own check before it draws any
+  staff panel. The "could not check who is signed in" message now puts the button label
+  in quotation marks ("Yes, send it").
+- **Approvals: follow-ups from the reviews of the run-once change** (issues
+  [#230](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/230) and
+  [#231](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/231)). The
+  customer's live feed no longer gets two lines when another call finishes the run of
+  a request: the call that finished it sends the one line. The feed is described as
+  best effort across servers, since the event bus reaches only the same server. A
+  claim now carries a random claim id (`executionClaimId`), and the result is written
+  only while the request still holds it; records without one still read as before.
+  A recorded run logs one line with the approval id, action type and outcome (no
+  customer data). Every API server logs a warning at start and every 5 minutes while
+  any request has been `executing` for more than 10 minutes; it changes nothing. The
+  reviewer queue now shares the approval service's store object. The
+  [runbook](docs/runbooks/approval-stuck-executing.md) says what to tell the customer
+  when it is unknown whether an action ran, and notes that a partly run action is
+  recorded as `failed`. The upgrade guide asks for open chat pages to be reloaded.
 
 - **Approvals: an approved action runs once, even with several API servers.** Before,
   each server ran the action and only then wrote the result, so two servers sharing

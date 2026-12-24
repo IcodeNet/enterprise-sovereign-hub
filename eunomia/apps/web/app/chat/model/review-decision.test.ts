@@ -8,13 +8,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  OPENED_BY_CHANGED_ERROR,
+  OPENED_BY_HEADER as SERVER_OPENED_BY_HEADER,
+  OPENED_BY_TOKEN_CHANGED_ERROR,
+  tokenOpenedBy,
+} from "../../api/_lib/upstream-auth";
+import {
+  checkViewerWithin,
   DECISION_TIMEOUT_MS,
   decisionReducer,
+  type DecisionEvent,
+  type DecisionState,
+  OPENED_BY_HEADER,
+  OPENED_BY_UNHASHABLE_MESSAGE,
+  openedByHeaderValue,
+  runDecisionSend,
+  SESSION_CHECK_TIMEOUT_MS,
+  type ViewerCheck,
+  VIEWER_CHANGED_AT_SEND_MESSAGE,
   initialDecisionState,
   SESSION_CHANGED_MESSAGE,
   SESSION_UNCHECKED_MESSAGE,
   sendReviewDecision,
   stopBeforeSend,
+  TOKEN_CHANGED_AT_SEND_MESSAGE,
 } from "./review-decision";
 import type { Decision } from "./review-queue";
 
@@ -288,4 +305,243 @@ test("the session could not be read at Confirm: nothing is sent, and the questio
   assert.equal(state.asking, APPROVE);
   assert.equal(state.sending, false);
   assert.match(state.notice ?? "", /Nothing was sent/);
+});
+
+// Issues #227 and #231: the request names who opened the decision, the session
+// check has a time limit, and the panel's send step is driven as the panel wires it.
+
+test("the request names who opened the decision, in the header the web server reads", async () => {
+  assert.equal(OPENED_BY_HEADER, SERVER_OPENED_BY_HEADER);
+  const { fetch, calls } = answering(json({ status: "rejected", outcome: "rejected" }));
+  await sendReviewDecision(REJECT, "session", { fetch, openedBy: "signed-in:person é/1" });
+  const headers = calls[0]!.init.headers as Record<string, string>;
+  assert.equal(decodeURIComponent(headers[OPENED_BY_HEADER]!), "signed-in:person é/1");
+  // Without a viewer, no such header is sent.
+  const plain = answering(json({ status: "rejected", outcome: "rejected" }));
+  await sendReviewDecision(REJECT, "session", { fetch: plain.fetch });
+  assert.equal(OPENED_BY_HEADER in (plain.calls[0]!.init.headers as Record<string, string>), false);
+});
+
+test("a 409 from the web server's own check says another person signed in and nothing was sent", async () => {
+  const { fetch } = answering(json({ error: "x", viewerChanged: true }, 409));
+  assert.equal(
+    await sendReviewDecision(APPROVE, "session", { fetch, openedBy: "signed-in:a" }),
+    VIEWER_CHANGED_AT_SEND_MESSAGE,
+  );
+  assert.equal(
+    VIEWER_CHANGED_AT_SEND_MESSAGE,
+    "Another person signed in before this was sent. Nothing was sent; choose again.",
+  );
+  // Any other 409 is an ordinary refusal.
+  const other = answering(json({ error: "conflict" }, 409));
+  assert.match(
+    await sendReviewDecision(APPROVE, "session", { fetch: other.fetch }),
+    /HTTP 409\) before changing anything/,
+  );
+});
+
+test("the session-check message puts the button label in quotation marks", () => {
+  assert.match(SESSION_UNCHECKED_MESSAGE, /Choose "Yes, send it" to try again/);
+});
+
+/** Session checks for the tests below: one that never answers, one that throws, one that answers. */
+const never = () => new Promise<ViewerCheck>(() => undefined);
+const thrown = () => Promise.reject(new Error("boom"));
+const quick = async (): Promise<ViewerCheck> => ({ kind: "viewer", viewer: "signed-in:a" });
+
+test("a session check that stalls is treated as failed after the time limit", async () => {
+  assert.equal(SESSION_CHECK_TIMEOUT_MS, 5_000);
+  const started = Date.now();
+  assert.deepEqual(await checkViewerWithin(never, 20), { kind: "failed" });
+  assert.ok(Date.now() - started < 2_000);
+  assert.deepEqual(await checkViewerWithin(thrown, 1_000), { kind: "failed" });
+  assert.deepEqual(await checkViewerWithin(quick, 1_000), {
+    kind: "viewer",
+    viewer: "signed-in:a",
+  });
+});
+
+/**
+ * Drives the panel's send step as components/ReviewQueuePanel.tsx wires it:
+ * the real reducer, a session check and a fake `fetch`. The repo's component
+ * tests render to HTML only (no browser to click in), so the step itself is
+ * the smallest unit that holds the wiring.
+ */
+async function drive(options: {
+  check?: () => Promise<ViewerCheck>;
+  answer: Response | Error;
+  timeoutMs?: number;
+  viewer?: string;
+  onPageNotice?: (message: string) => void;
+}) {
+  let state: DecisionState = decisionReducer(
+    initialDecisionState(options.viewer ?? "signed-in:a"),
+    {
+      type: "ask",
+      decision: APPROVE,
+    },
+  );
+  const dispatch = (event: DecisionEvent) => {
+    state = decisionReducer(state, event);
+  };
+  let rereads = 0;
+  const { fetch, calls } = answering(options.answer);
+  await runDecisionSend({
+    asking: state.asking!,
+    openedBy: state.viewer,
+    token: "signed-in-session",
+    checkViewer: options.check,
+    dispatch,
+    reread: () => (rereads += 1),
+    fetch,
+    sessionCheckTimeoutMs: options.timeoutMs,
+    onPageNotice: options.onPageNotice,
+  });
+  return { state, rereads, calls };
+}
+
+test("send step: same person, so the decision is sent with who opened it, answered and the list read again", async () => {
+  const { state, rereads, calls } = await drive({
+    check: async () => ({ kind: "viewer", viewer: "signed-in:a" }),
+    answer: json({ status: "executed", outcome: "executed" }),
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(
+    (calls[0]!.init.headers as Record<string, string>)[OPENED_BY_HEADER],
+    encodeURIComponent("signed-in:a"),
+  );
+  assert.equal(state.asking, null);
+  assert.equal(state.sending, false);
+  assert.match(state.notice ?? "", /has run for the customer/);
+  assert.equal(rereads, 1);
+});
+
+test("send step: another person signed in before the check, so nothing is sent", async () => {
+  const { state, rereads, calls } = await drive({
+    check: async () => ({ kind: "viewer", viewer: "signed-in:b" }),
+    answer: json({}),
+  });
+  assert.equal(calls.length, 0);
+  assert.equal(state.viewer, "signed-in:b");
+  assert.equal(state.notice, SESSION_CHANGED_MESSAGE);
+  assert.equal(rereads, 1);
+});
+
+test("send step: the session check stalls, so nothing is sent and the question stays open", async () => {
+  const { state, calls } = await drive({
+    check: never,
+    answer: json({}),
+    timeoutMs: 20,
+  });
+  assert.equal(calls.length, 0);
+  assert.equal(state.sending, false, "the buttons work again");
+  assert.deepEqual(state.asking, APPROVE, "the reviewer can confirm or cancel again");
+  assert.equal(state.notice, SESSION_UNCHECKED_MESSAGE);
+});
+
+test("send step: the web server refuses with 409, so the page says so, reads the list again and checks the session again at once", async () => {
+  let checks = 0;
+  const { state, rereads, calls } = await drive({
+    check: async () => {
+      checks += 1;
+      return { kind: "viewer", viewer: "signed-in:a" };
+    },
+    answer: json({ error: "x", viewerChanged: true }, 409),
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(state.notice, VIEWER_CHANGED_AT_SEND_MESSAGE);
+  assert.equal(state.asking, null, "the reviewer chooses again");
+  assert.equal(rereads, 1);
+  // Once before sending and once after the 409, so the page follows the new person (issue #236).
+  assert.equal(checks, 2);
+});
+
+// Issue #236: the page follows the new person after a 409, the message is shown
+// outside the panel, sign-in off sends a hash of the token, and the 409 sentence fits the mode.
+
+test("send step: after a 409 the message goes outside the panel, not inside it", async () => {
+  const shown: string[] = [];
+  const { state } = await drive({
+    check: async () => ({ kind: "viewer", viewer: "signed-in:a" }),
+    answer: json({ error: "x", viewerChanged: true }, 409),
+    onPageNotice: (message) => shown.push(message),
+  });
+  assert.deepEqual(shown, [VIEWER_CHANGED_AT_SEND_MESSAGE]);
+  assert.equal(state.notice, null, "not shown twice");
+  assert.equal(state.sending, false);
+});
+
+test("send step: any other answer stays in the panel and does not check the session again", async () => {
+  const shown: string[] = [];
+  let checks = 0;
+  const { state } = await drive({
+    check: async () => {
+      checks += 1;
+      return { kind: "viewer", viewer: "signed-in:a" };
+    },
+    answer: json({ status: "executed", outcome: "executed" }),
+    onPageNotice: (message) => shown.push(message),
+  });
+  assert.deepEqual(shown, []);
+  assert.match(state.notice ?? "", /has run for the customer/);
+  assert.equal(checks, 1);
+});
+
+test("sign-in off: the header carries the token's SHA-256 hash, the same value the web server makes, never the token", async () => {
+  const value = await openedByHeaderValue("token:demo-reviewer-001");
+  assert.equal(value, tokenOpenedBy("demo-reviewer-001"));
+  assert.match(value, /^token-sha256:[0-9a-f]{64}$/);
+  // Non-ASCII tokens hash the same on both sides (UTF-8).
+  assert.equal(await openedByHeaderValue("token:é/1"), tokenOpenedBy("é/1"));
+  // The signed-in form is unchanged.
+  assert.equal(await openedByHeaderValue("signed-in:person-1"), "signed-in:person-1");
+
+  const { calls } = await drive({
+    viewer: "token:demo-reviewer-001",
+    answer: json({ status: "executed", outcome: "executed" }),
+  });
+  const headers = calls[0]!.init.headers as Record<string, string>;
+  assert.equal(decodeURIComponent(headers[OPENED_BY_HEADER]!), tokenOpenedBy("demo-reviewer-001"));
+  assert.equal(headers[OPENED_BY_HEADER]!.includes("demo-reviewer-001"), false);
+});
+
+test("sign-in off: without Web Crypto nothing is sent, and the message says so plainly", async () => {
+  const crypto = Object.getOwnPropertyDescriptor(globalThis, "crypto")!;
+  Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true });
+  try {
+    const { fetch, calls } = answering(json({}));
+    assert.equal(
+      await sendReviewDecision(APPROVE, "demo-reviewer-001", {
+        fetch,
+        openedBy: "token:demo-reviewer-001",
+      }),
+      OPENED_BY_UNHASHABLE_MESSAGE,
+    );
+    assert.equal(calls.length, 0);
+  } finally {
+    Object.defineProperty(globalThis, "crypto", crypto);
+  }
+});
+
+test("a 409 with sign-in off says the token changed; with sign-in on it keeps its sentence", async () => {
+  const off = answering(json({ error: "x", viewerChanged: true }, 409));
+  assert.equal(
+    await sendReviewDecision(APPROVE, "demo-reviewer-001", {
+      fetch: off.fetch,
+      openedBy: "token:demo-reviewer-001",
+    }),
+    TOKEN_CHANGED_AT_SEND_MESSAGE,
+  );
+  assert.equal(
+    TOKEN_CHANGED_AT_SEND_MESSAGE,
+    "The token changed before this was sent. Nothing was sent; choose again.",
+  );
+  // The page's sentences match the web server's own, in each mode.
+  assert.equal(TOKEN_CHANGED_AT_SEND_MESSAGE, OPENED_BY_TOKEN_CHANGED_ERROR);
+  assert.equal(VIEWER_CHANGED_AT_SEND_MESSAGE, OPENED_BY_CHANGED_ERROR);
+  const on = answering(json({ error: "x", viewerChanged: true }, 409));
+  assert.equal(
+    await sendReviewDecision(APPROVE, "session", { fetch: on.fetch, openedBy: "signed-in:a" }),
+    VIEWER_CHANGED_AT_SEND_MESSAGE,
+  );
 });

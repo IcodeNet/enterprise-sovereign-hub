@@ -39,6 +39,13 @@ export interface ApprovalRecord {
    * the action ran. It is not run again by itself.
    */
   executionStartedAt?: string;
+  /**
+   * A random id the claiming server writes with "executing". The result is
+   * written only while the stored claim id is still this one, so a server
+   * can only finish a run it claimed itself. Records claimed before this
+   * field existed have none.
+   */
+  executionClaimId?: string;
   executionResult?: string;
   /** What the customer sees once an approved action has run. */
   result?: ExecutionResult;
@@ -75,9 +82,24 @@ export interface ApprovalRepository {
   /**
    * Saves `updated` if the record's status is still `expected`, as one step
    * (no other write to the record can come between the check and the save);
-   * returns what is stored and whether this call's write applied.
+   * returns what is stored and whether this call's write applied. With
+   * `expectedClaimId`, the stored `executionClaimId` must also be that id
+   * (the result of a run is written only by the server that claimed it).
    */
-  update(updated: ApprovalRecord, expected: ApprovalStatus): Promise<ApprovalUpdate>;
+  update(
+    updated: ApprovalRecord,
+    expected: ApprovalStatus,
+    expectedClaimId?: string,
+  ): Promise<ApprovalUpdate>;
+}
+
+/**
+ * How many requests are still "executing" with a claim older than `beforeIso`
+ * (a request "executing" with no claim time counts too). Read only: used to
+ * warn about stuck requests (docs/runbooks/approval-stuck-executing.md).
+ */
+export interface StuckExecutingCount {
+  countExecutingBefore(beforeIso: string): Promise<number>;
 }
 
 /**
@@ -113,7 +135,9 @@ function writeQueueFor(store: ApprovalStore): SerialQueue {
  * update holds within one process only; several servers share approvals
  * only through PostgreSQL.
  */
-export class JsonApprovalRepository implements ApprovalRepository, PendingApprovalList {
+export class JsonApprovalRepository
+  implements ApprovalRepository, PendingApprovalList, StuckExecutingCount
+{
   private readonly writes: SerialQueue;
 
   public constructor(private readonly store: ApprovalStore) {
@@ -139,6 +163,14 @@ export class JsonApprovalRepository implements ApprovalRepository, PendingApprov
       .slice(0, limit);
   }
 
+  public async countExecutingBefore(beforeIso: string) {
+    return (await this.store.list()).filter(
+      (r) =>
+        r.status === "executing" &&
+        (r.executionStartedAt === undefined || r.executionStartedAt < beforeIso),
+    ).length;
+  }
+
   public async insert(record: ApprovalRecord) {
     return this.writes.run(async () => {
       await this.store.save([...(await this.store.list()), record]);
@@ -150,11 +182,19 @@ export class JsonApprovalRepository implements ApprovalRepository, PendingApprov
     return (await this.store.list()).find((r) => r.approvalId === approvalId) ?? null;
   }
 
-  public async update(updated: ApprovalRecord, expected: ApprovalStatus): Promise<ApprovalUpdate> {
+  public async update(
+    updated: ApprovalRecord,
+    expected: ApprovalStatus,
+    expectedClaimId?: string,
+  ): Promise<ApprovalUpdate> {
     return this.writes.run(async () => {
       const records = await this.store.list();
       const index = records.findIndex((r) => r.approvalId === updated.approvalId);
-      if (index < 0 || records[index]!.status !== expected) {
+      if (
+        index < 0 ||
+        records[index]!.status !== expected ||
+        (expectedClaimId !== undefined && records[index]!.executionClaimId !== expectedClaimId)
+      ) {
         return { record: records[index] ?? updated, applied: false };
       }
       records[index] = updated;
