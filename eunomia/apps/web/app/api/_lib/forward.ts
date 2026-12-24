@@ -110,6 +110,13 @@ export type ForwardOptions = {
 export const CHECKED_AS_HEADER = "x-eunomia-checked-as";
 
 /**
+ * Set on every answer passed back from the API: each one is for the person
+ * behind the call (the staff check above all, issue #243, item 2), so no
+ * browser or shared cache may keep it or hand it to someone else.
+ */
+export const FORWARDED_CACHE_CONTROL = "private, no-store";
+
+/**
  * Sends the browser's call on to the API and hands back the API's status and
  * body. With sign-in off, the browser's own Authorization header (the demo
  * token) is passed on unchanged. With sign-in on, the token comes from the
@@ -182,6 +189,7 @@ async function forwardWithAuth(
     const responseHeaders = new Headers();
     const contentType = upstream.headers.get("content-type");
     if (contentType) responseHeaders.set("content-type", contentType);
+    responseHeaders.set("cache-control", FORWARDED_CACHE_CONTROL);
     if (options.reportViewer && auth.viewer)
       responseHeaders.set(CHECKED_AS_HEADER, encodeURIComponent(auth.viewer));
     // A 204 or 304 answer must not carry a body.

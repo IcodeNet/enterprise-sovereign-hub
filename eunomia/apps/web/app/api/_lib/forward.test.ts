@@ -6,7 +6,13 @@ import { GET as profilesGet } from "../profiles/route";
 import { GET as installationGet } from "../installation/route";
 import { POST as feedbackPost } from "../feedback/route";
 import { POST as confirmPost } from "../writes/[writeId]/confirm/route";
-import { forwardToApi, resolveUpstreamTimeoutMs, safePathId } from "./forward";
+import { GET as policyGet } from "../dev/policy/route";
+import {
+  FORWARDED_CACHE_CONTROL,
+  forwardToApi,
+  resolveUpstreamTimeoutMs,
+  safePathId,
+} from "./forward";
 
 const ORIGINAL_FETCH = globalThis.fetch;
 const WRITE_ID = "6f1d3c1e-8a7b-4c55-9a39-2f9d2c1b7e01";
@@ -108,6 +114,25 @@ test("status and JSON body of the API come back unchanged, errors included", asy
   const response = await modelsGet(call("models"));
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { error: "Forbidden" });
+});
+
+test("every forwarded answer, the staff check included, is marked private, no-store (issue #243)", async () => {
+  assert.equal(FORWARDED_CACHE_CONTROL, "private, no-store");
+  const cases: Array<[string, () => Promise<Response>]> = [
+    ["staff check", () => policyGet(call("dev/policy"))],
+    ["profiles", () => profilesGet(call("profiles"))],
+    ["goal DELETE", () => goalDelete(call("goal", { method: "DELETE" }))],
+  ];
+  for (const [name, run] of cases) {
+    stubFetch();
+    const response = await run();
+    assert.equal(response.status, 200, name);
+    assert.equal(response.headers.get("cache-control"), "private, no-store", name);
+  }
+  stubFetch(403, { error: "forbidden" });
+  const refused = await policyGet(call("dev/policy"));
+  assert.equal(refused.status, 403);
+  assert.equal(refused.headers.get("cache-control"), "private, no-store");
 });
 
 test("an empty 204 answer stays empty", async () => {

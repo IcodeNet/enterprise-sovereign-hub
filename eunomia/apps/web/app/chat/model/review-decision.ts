@@ -332,7 +332,7 @@ export type DecisionEvent =
 
 /** Said when the signed-in person changed between opening a decision and confirming it. */
 export const SESSION_CHANGED_MESSAGE =
-  "Who is signed in on this page changed since this decision was opened (someone signed in or out), so it was not sent and nothing was changed. Read the list and choose again.";
+  "Who is signed in on this page changed since this decision was opened (someone signed in or out), so it was not sent and nothing was changed. If you are a reviewer, choose again from the list; if not, there is nothing here for you to decide.";
 /** Said when the session could not be read just before sending. */
 export const SESSION_UNCHECKED_MESSAGE =
   'Nothing was sent: the page could not check who is signed in (the request for your session failed, or took longer than 5 seconds). Choose "Yes, send it" to try again, or "Cancel".';
