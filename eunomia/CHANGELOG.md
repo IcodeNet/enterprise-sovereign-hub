@@ -48,8 +48,14 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   progress, like `approved`. Replace every API server at once (no rolling deploy, as
   [`docs/upgrading.md`](docs/upgrading.md) already says): a server on the older version
   does not claim before running, so beside a new one an action could still run twice.
-  After upgrading, have any chat page that was open during the upgrade reloaded: an
-  older page reads `executing` as finished and stops watching the request.
+  A server's claim is stored on the record as `executionStartedAt` (when it was claimed)
+  and `executionClaimId` (a random id for that claim); neither is sent in any answer.
+  After upgrading, reload open chat and staff pages (ask customers and staff to): an
+  older page reads `executing` as finished and stops watching the request. A reload
+  does not bring back the outcome of an approval that was still waiting: the reloaded
+  page no longer follows that request. Staff can check it in the reviewer queue on
+  `/admin` while it waits for a decision, and with the
+  [runbook](docs/runbooks/approval-stuck-executing.md) if it stays `executing`.
 - **The sign-in token list must be a JSON object.** The sign-in token list
   (`EUNOMIA_AUTH_TOKENS_JSON`) must be a JSON object of token entries; a list in any
   other shape now stops start-up, as a missing list does. An entry whose role is
@@ -292,6 +298,21 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Fixed
 
+- **Staff page and approvals: follow-ups from the reviews of #235, #237 and #238**
+  ([#239](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/239),
+  [#240](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/240)). On `/admin`,
+  a session check that ran out of time is cancelled and its late answer is dropped, as
+  is any session read overtaken by a newer one, so neither can overwrite newer state. A
+  decision stopped before sending because the session changed now shows its message
+  above the staff panels, like the 409 message. With sign-in on, the staff check's
+  answer names who it checked (the `x-eunomia-checked-as` header, set by the web
+  server's `/api/dev/policy` pass-through only), and the page keeps the answer under
+  that person; the API is unchanged. The 409 messages now say what to do whether or
+  not the new person is a reviewer, and the message for a browser that cannot prepare
+  the request is plainer. Two tests that could fail at random now use fixed times and
+  compare counts. The upgrade notes say to reload open chat and staff pages, and that a
+  reload does not bring back a waiting approval's outcome; the runbook and doc 23 are
+  reworded.
 - **Staff page: follow-ups to the decision checks**
   ([#236](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/236)). With
   sign-in on, a decision from the reviewer queue on `/admin` now has its session's
@@ -317,7 +338,6 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   [runbook](docs/runbooks/approval-stuck-executing.md) now lists the fourth log line
   ("…no longer holds this server's claim"), and its query, like the warning, includes
   `executing` requests that have no claim time.
-
 - **Staff page: a decision is sent only for the reviewer who opened it, and a new
   person is checked before they see the staff panels**
   ([#227](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/227),

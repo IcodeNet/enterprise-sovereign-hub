@@ -45,14 +45,60 @@ export type SessionState = SessionInfo | null | typeof SESSION_FAILED;
  */
 export async function readSession(
   fetch: typeof globalThis.fetch = globalThis.fetch,
+  signal?: AbortSignal,
 ): Promise<SessionInfo | typeof SESSION_FAILED> {
   try {
-    const response = await fetch(SESSION_PATH, { cache: "no-store" });
+    const response = await fetch(SESSION_PATH, { cache: "no-store", signal });
     if (!response.ok) return SESSION_FAILED;
-    return parseSessionInfo(await response.json());
+    const info = parseSessionInfo(await response.json());
+    // Cancelled while the body was read: the caller has given up on this answer.
+    return signal?.aborted ? SESSION_FAILED : info;
   } catch {
     return SESSION_FAILED;
   }
+}
+
+/**
+ * Numbers each session read, so only the newest may change what the page
+ * holds: an older read that answers late is dropped, and can never put back a
+ * session that a newer read has replaced (issue #240, item 2).
+ */
+export function sessionReads(): { begin: () => number; isLatest: (read: number) => boolean } {
+  let latest = 0;
+  return { begin: () => ++latest, isLatest: (read) => read === latest };
+}
+
+/**
+ * The session check made just before a decision is sent (the staff page's
+ * `checkViewer`; model/review-decision.ts, `stopBeforeSend`). It reads the
+ * session again and says who is signed in now. It changes the page's session
+ * (`commit`) only when the person changed, and only when this read is still
+ * the newest and was not cancelled (`signal`: the check's time limit ran
+ * out); otherwise it answers "failed" and changes nothing, so a check that
+ * timed out cannot overwrite newer state (issue #240, item 2).
+ */
+export async function checkSessionViewer(step: {
+  /** The session the page holds now; null while it loads. */
+  current: SessionInfo | null;
+  typedToken: string;
+  reads: ReturnType<typeof sessionReads>;
+  commit: (session: SessionInfo) => void;
+  signal?: AbortSignal;
+  read?: (signal?: AbortSignal) => Promise<SessionInfo | typeof SESSION_FAILED>;
+}): Promise<{ kind: "viewer"; viewer: string | null } | { kind: "failed" }> {
+  const { current, typedToken, reads, commit, signal } = step;
+  if (current && !current.signInEnabled) {
+    return { kind: "viewer", viewer: viewerOf(current, typedToken) };
+  }
+  const read = reads.begin();
+  const fresh = await (step.read ?? ((s) => readSession(globalThis.fetch, s)))(signal);
+  // Cancelled, or overtaken by a newer read: this answer is dropped.
+  if (signal?.aborted || !reads.isLatest(read)) return { kind: "failed" };
+  if (fresh === SESSION_FAILED) return { kind: "failed" };
+  const now = viewerOf(fresh, typedToken);
+  // Someone else signed in, or the person signed out: the page follows the new session.
+  if (current === null || now !== viewerOf(current, typedToken)) commit(fresh);
+  return { kind: "viewer", viewer: now };
 }
 
 /**
@@ -79,6 +125,40 @@ export function viewerOf(session: SessionInfo, typedToken: string): string | nul
  * (issues #227 and #231).
  */
 export type StaffCheck = { viewer: string; status: number } | { viewer: string; failed: true };
+
+/**
+ * The answer header in which the web server names who the staff check was
+ * made for, with sign-in on (`signed-in:<subject>`, encodeURIComponent'd).
+ * The same name as CHECKED_AS_HEADER in apps/web/app/api/_lib/forward.ts (a
+ * test checks that they match).
+ */
+export const CHECKED_AS_HEADER = "x-eunomia-checked-as";
+
+/**
+ * The staff check's answer, kept under the person it was made for (issue
+ * #240, item 4). With sign-in on, the web server checks whoever the session
+ * cookie belongs to at that moment, which may not be the person the page read
+ * earlier (`asked`), so the answer is kept under the person the server names
+ * in CHECKED_AS_HEADER. A 200 that names nobody is not trusted as "staff" for
+ * anyone. With sign-in off the page sends the token itself, so the answer
+ * belongs to `asked`.
+ */
+export function staffCheckFrom(
+  asked: string,
+  signInEnabled: boolean,
+  status: number,
+  checkedAs: string | null,
+): StaffCheck {
+  if (!signInEnabled) return { viewer: asked, status };
+  let named: string | null = null;
+  try {
+    named = checkedAs === null || checkedAs === "" ? null : decodeURIComponent(checkedAs);
+  } catch {
+    named = null;
+  }
+  if (named !== null) return { viewer: named, status };
+  return status === 200 ? { viewer: asked, failed: true } : { viewer: asked, status };
+}
 
 export type AdminAccess =
   /** Still finding out (the session or the staff check is on its way). */

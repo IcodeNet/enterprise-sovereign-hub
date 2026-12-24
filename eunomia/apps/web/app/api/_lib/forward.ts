@@ -92,7 +92,22 @@ export type ForwardOptions = {
    * is the one who opened the decision (upstream-auth.ts, `openedByRefusal`).
    */
   requireOpenedBy?: boolean;
+  /**
+   * For the staff page's staff check: with sign-in on, the answer names who
+   * the call was made for in CHECKED_AS_HEADER, so the page keeps the answer
+   * under that person, not under the person it believed was signed in
+   * (issue #240, item 4).
+   */
+  reportViewer?: boolean;
 };
+
+/**
+ * The answer header that names who a call was made for (`signed-in:<subject>`,
+ * encodeURIComponent'd), set only by routes with `reportViewer`. The same name
+ * as CHECKED_AS_HEADER in apps/web/app/admin/model/admin-access.ts (a test
+ * checks that they match).
+ */
+export const CHECKED_AS_HEADER = "x-eunomia-checked-as";
 
 /**
  * Sends the browser's call on to the API and hands back the API's status and
@@ -167,6 +182,8 @@ async function forwardWithAuth(
     const responseHeaders = new Headers();
     const contentType = upstream.headers.get("content-type");
     if (contentType) responseHeaders.set("content-type", contentType);
+    if (options.reportViewer && auth.viewer)
+      responseHeaders.set(CHECKED_AS_HEADER, encodeURIComponent(auth.viewer));
     // A 204 or 304 answer must not carry a body.
     const noBody = upstream.status === 204 || upstream.status === 304;
     return new Response(noBody ? null : payload, {

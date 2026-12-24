@@ -330,7 +330,7 @@ test("a 409 from the web server's own check says another person signed in and no
   );
   assert.equal(
     VIEWER_CHANGED_AT_SEND_MESSAGE,
-    "Another person signed in before this was sent. Nothing was sent; choose again.",
+    "Another person signed in before this was sent, so nothing was sent. If you are a reviewer, choose again from the list; if not, there is nothing here for you to decide.",
   );
   // Any other 409 is an ordinary refusal.
   const other = answering(json({ error: "conflict" }, 409));
@@ -361,6 +361,23 @@ test("a session check that stalls is treated as failed after the time limit", as
   });
 });
 
+test("a session check that runs out of time is cancelled, so its late answer cannot change the page (issue #240)", async () => {
+  let seen: AbortSignal | undefined;
+  const stalls = (signal?: AbortSignal) => {
+    seen = signal;
+    return new Promise<ViewerCheck>(() => undefined);
+  };
+  assert.deepEqual(await checkViewerWithin(stalls, 20), { kind: "failed" });
+  assert.equal(seen?.aborted, true);
+  // A check that answers in time is not cancelled.
+  let quickSignal: AbortSignal | undefined;
+  await checkViewerWithin(async (signal) => {
+    quickSignal = signal;
+    return { kind: "viewer", viewer: "signed-in:a" };
+  }, 1_000);
+  assert.equal(quickSignal?.aborted, false);
+});
+
 /**
  * Drives the panel's send step as components/ReviewQueuePanel.tsx wires it:
  * the real reducer, a session check and a fake `fetch`. The repo's component
@@ -368,7 +385,7 @@ test("a session check that stalls is treated as failed after the time limit", as
  * the smallest unit that holds the wiring.
  */
 async function drive(options: {
-  check?: () => Promise<ViewerCheck>;
+  check?: (signal?: AbortSignal) => Promise<ViewerCheck>;
   answer: Response | Error;
   timeoutMs?: number;
   viewer?: string;
@@ -471,6 +488,21 @@ test("send step: after a 409 the message goes outside the panel, not inside it",
   assert.equal(state.sending, false);
 });
 
+test("send step: stopped because the session changed, the message goes outside the panel (issue #240)", async () => {
+  const shown: string[] = [];
+  const { state, calls, rereads } = await drive({
+    check: async () => ({ kind: "viewer", viewer: "signed-in:b" }),
+    answer: json({}),
+    onPageNotice: (message) => shown.push(message),
+  });
+  assert.equal(calls.length, 0, "nothing is sent");
+  assert.deepEqual(shown, [SESSION_CHANGED_MESSAGE]);
+  assert.equal(state.notice, null, "not shown twice");
+  assert.equal(state.viewer, "signed-in:b");
+  assert.equal(state.asking, null);
+  assert.equal(rereads, 1);
+});
+
 test("send step: any other answer stays in the panel and does not check the session again", async () => {
   const shown: string[] = [];
   let checks = 0;
@@ -534,7 +566,7 @@ test("a 409 with sign-in off says the token changed; with sign-in on it keeps it
   );
   assert.equal(
     TOKEN_CHANGED_AT_SEND_MESSAGE,
-    "The token changed before this was sent. Nothing was sent; choose again.",
+    "The token changed before this was sent, so nothing was sent. If the new token is a reviewer's, choose again from the list; if not, there is nothing here for you to decide.",
   );
   // The page's sentences match the web server's own, in each mode.
   assert.equal(TOKEN_CHANGED_AT_SEND_MESSAGE, OPENED_BY_TOKEN_CHANGED_ERROR);

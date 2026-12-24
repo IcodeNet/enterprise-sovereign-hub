@@ -8,6 +8,8 @@ import { PUT as goalPut } from "../goal/route";
 import { GET as streamGet } from "../realtime/stream/route";
 import { GET as traceGet } from "../traces/[traceId]/route";
 import { GET as approvalGet } from "../approvals/[approvalId]/route";
+import { GET as policyGet } from "../dev/policy/route";
+import { CHECKED_AS_HEADER } from "./forward";
 import { refuseCrossSiteChange } from "./origin";
 import { sessionCookieHeaders, type Session } from "./session";
 import { cookieHeaderFrom } from "./test-provider";
@@ -199,4 +201,26 @@ test("half-configured sign-in makes the forwarding routes answer a clear 500, wi
   assert.equal(response.status, 500);
   assert.match((await response.json()).error, /half configured/);
   assert.equal(seen.length, 0);
+});
+
+test("sign-in on: the staff check's answer names who it checked; other routes and sign-in off do not (issue #240)", async () => {
+  switchOn();
+  stubFetch();
+  const checked = await policyGet(call("dev/policy", { cookie: signedInCookie() }));
+  assert.equal(checked.status, 200);
+  assert.equal(
+    decodeURIComponent(checked.headers.get(CHECKED_AS_HEADER) ?? ""),
+    "signed-in:person-123",
+  );
+  const other = await profilesGet(call("profiles", { cookie: signedInCookie() }));
+  assert.equal(other.headers.get(CHECKED_AS_HEADER), null);
+  // No session: 401 from the web server itself, naming nobody.
+  const none = await policyGet(call("dev/policy"));
+  assert.equal(none.status, 401);
+  assert.equal(none.headers.get(CHECKED_AS_HEADER), null);
+
+  for (const name of Object.keys(ON)) delete process.env[name];
+  const off = await policyGet(call("dev/policy"));
+  assert.equal(off.status, 200);
+  assert.equal(off.headers.get(CHECKED_AS_HEADER), null);
 });
