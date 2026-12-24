@@ -280,14 +280,15 @@ test("a failed read answers 503 with a fixed sentence, never the error's own tex
   });
 });
 
-test("with developer tools off the route is not served: 404 to a reviewer and a customer", async () => {
+test("with developer tools off the route is still served for the staff page (/admin): a reviewer reads it, a customer is refused 403", async () => {
   await withApp(
     { keys: new MemoryPlatformKeyStore(), customerGrants: new MemoryCustomerGrantStore() },
     async (app) => {
-      for (const headers of [REVIEWER, CUSTOMER]) {
-        const response = await app.inject({ method: "GET", url: URL_PATH, headers });
-        assert.equal(response.statusCode, 404);
-      }
+      const reviewer = await app.inject({ method: "GET", url: URL_PATH, headers: REVIEWER });
+      assert.equal(reviewer.statusCode, 200);
+      const customer = await app.inject({ method: "GET", url: URL_PATH, headers: CUSTOMER });
+      assert.equal(customer.statusCode, 403);
+      assert.equal(customer.body, JSON.stringify({ error: "reviewer role required" }));
     },
     { devTools: false },
   );

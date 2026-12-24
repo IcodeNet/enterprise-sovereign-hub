@@ -6,6 +6,7 @@ import type { ApprovalRecord } from "../approval/store.js";
 import { authenticateRequest } from "../auth/auth.js";
 import { realtimeEventBus } from "../realtime/event-bus.js";
 import { canSeeRecord, roleCheck } from "../auth/permissions.js";
+import { SerialQueue } from "../shared/serial-queue.js";
 
 const RequestApprovalBody = z.object({
   actionType: z.enum(["run_projection_simulation", "portfolio_spread"]),
@@ -38,30 +39,83 @@ export type DecisionOutcome =
   | "expired"
   | "already_decided";
 
+/** What one decision call asked for, and what it saw just before deciding. */
+export interface DecisionCall {
+  /** The signed-in reviewer's id, as the decision route records it in `decidedBy`. */
+  reviewerId: string;
+  /** What this call asked for. */
+  decision: "approved" | "rejected";
+  /** When this call started (milliseconds since 1970, this server's clock). */
+  askedAt: number;
+  /**
+   * Whether the request was still waiting ("pending") when this call read it,
+   * inside the route's one-at-a-time decision step, just before deciding. A
+   * call that found it already decided (or expired) changed nothing.
+   */
+  wasPending: boolean;
+}
+
+/** The statuses a decision can leave a request in, by what was asked for. */
+const STATUSES_AFTER: Record<DecisionCall["decision"], readonly ApprovalRecord["status"][]> = {
+  rejected: ["rejected"],
+  // Approved, then run: it may already read executed or failed when the answer is built.
+  approved: ["approved", "executed", "failed"],
+};
+
 /**
- * The outcome of one decision call. `askedAt` is when the call started: the
- * decision is this call's only if the record names this reviewer as the one
- * who decided, at or after that time. An earlier decision (another reviewer's,
- * or this reviewer's from a list read before) is `already_decided`.
+ * The outcome of one decision call, and whether this call made the change.
+ * `madeByThisCall` decides whether the customer's live feed is told: exactly
+ * one call is credited with a decision, so the feed gets one line.
+ *
+ * A decision is this call's only when all of these hold (review of PR #213,
+ * points B2 and N2):
+ * - the request was still waiting when this call read it, inside the route's
+ *   one-at-a-time decision step (`wasPending`): a second call from the same
+ *   reviewer, sent while the first was still being decided, finds it decided;
+ * - the record names this reviewer as the decider, at or after the moment the
+ *   call started (another reviewer's decision, or an older one, is not this
+ *   call's);
+ * - the stored status is one this call's own decision leads to (`rejected`
+ *   for a reject; `approved`, `executed` or `failed` for an approve), so an
+ *   answer never claims a decision this call did not ask for.
+ * Anything else is `already_decided`, with the record saying how it stands.
+ * `expired` is told to every caller (it is too late either way), but only the
+ * call that found it waiting and marked it expired is credited.
  */
-export function decisionOutcome(
+export function decisionResult(
   record: ApprovalRecord,
-  reviewerId: string,
-  askedAt: number,
-): DecisionOutcome {
-  if (record.status === "expired") return "expired";
-  const decidedNow =
-    record.decidedBy === reviewerId &&
+  call: DecisionCall,
+): { outcome: DecisionOutcome; madeByThisCall: boolean } {
+  if (record.status === "expired") return { outcome: "expired", madeByThisCall: call.wasPending };
+  const madeByThisCall =
+    call.wasPending &&
+    record.decidedBy === call.reviewerId &&
     record.decidedAt !== undefined &&
-    Date.parse(record.decidedAt) >= askedAt;
-  if (!decidedNow || record.status === "pending") return "already_decided";
-  return record.status;
+    Date.parse(record.decidedAt) >= call.askedAt &&
+    STATUSES_AFTER[call.decision].includes(record.status);
+  if (!madeByThisCall || record.status === "pending") {
+    return { outcome: "already_decided", madeByThisCall: false };
+  }
+  return { outcome: record.status, madeByThisCall: true };
+}
+
+/** The outcome alone; see decisionResult. */
+export function decisionOutcome(record: ApprovalRecord, call: DecisionCall): DecisionOutcome {
+  return decisionResult(record, call).outcome;
 }
 
 export function registerApprovalRoutes(
   app: FastifyInstance,
   approvalService: ApprovalService,
 ): void {
+  /**
+   * The decision step (read, then decide) runs one call at a time in this
+   * server, so a call can tell whether the request was still waiting just
+   * before it decided (`wasPending`). Running it happens afterwards, outside
+   * this step. The approval service keeps its own queue and rules unchanged.
+   */
+  const decisionStep = new SerialQueue();
+
   app.post("/v1/approvals/request", { preHandler: authenticateRequest }, async (request, reply) => {
     const parsed = RequestApprovalBody.safeParse(request.body);
     if (parsed.success === false) {
@@ -94,10 +148,18 @@ export function registerApprovalRoutes(
       }
 
       const askedAt = Date.now();
-      const decided = await approvalService.decide({
-        approvalId: params.data.approvalId,
-        decision: parsed.data.decision,
-        decidedBy: request.user.customerId,
+      const reviewerId = request.user.customerId;
+      const { decided, wasPending } = await decisionStep.run(async () => {
+        const before = await approvalService.get(params.data.approvalId);
+        if (before === null) return { decided: null, wasPending: false };
+        return {
+          decided: await approvalService.decide({
+            approvalId: params.data.approvalId,
+            decision: parsed.data.decision,
+            decidedBy: reviewerId,
+          }),
+          wasPending: before.status === "pending",
+        };
       });
 
       if (decided === null) {
@@ -109,11 +171,16 @@ export function registerApprovalRoutes(
           ? await approvalService.executeIfApproved(decided.approvalId)
           : decided;
       if (!final) return reply.status(404).send({ error: "approval not found" });
-      const outcome = decisionOutcome(final, request.user.customerId, askedAt);
+      const { outcome, madeByThisCall } = decisionResult(final, {
+        reviewerId,
+        decision: parsed.data.decision,
+        askedAt,
+        wasPending,
+      });
       // The customer's observability feed shows the reviewer's decision and its
-      // outcome, only when this call made one: a late second click must not read
-      // "Reviewer rejected … (executed)".
-      if (outcome !== "already_decided") {
+      // outcome, only from the one call that made it: a second click, even one sent
+      // at the same time by the same reviewer, sends no "Reviewer … decided" line.
+      if (madeByThisCall) {
         realtimeEventBus.publish({
           type: "approval_decided",
           customerId: final.customerId,

@@ -95,13 +95,15 @@ test("the strict audit outcomes shown are the ones the server parsed at start", 
   );
 });
 
-test("with developer tools off the route is not served: 404 to a reviewer and a customer", async () => {
+test("with developer tools off the route is still served for the staff page (/admin): a reviewer reads it, a customer is refused 403", async () => {
   await withRouteTableApp(
     async (app) => {
-      for (const headers of [REVIEWER, CUSTOMER]) {
-        const response = await app.inject({ method: "GET", url: URL_PATH, headers });
-        assert.equal(response.statusCode, 404);
-      }
+      const reviewer = await app.inject({ method: "GET", url: URL_PATH, headers: REVIEWER });
+      assert.equal(reviewer.statusCode, 200);
+      assert.deepEqual(Object.keys(reviewer.json() as SettingsView), [...SETTINGS_FIELDS]);
+      const customer = await app.inject({ method: "GET", url: URL_PATH, headers: CUSTOMER });
+      assert.equal(customer.statusCode, 403);
+      assert.deepEqual(customer.json(), { error: "reviewer role required" });
     },
     { devTools: false },
   );

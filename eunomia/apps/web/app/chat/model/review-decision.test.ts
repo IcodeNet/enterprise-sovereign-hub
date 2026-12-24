@@ -118,6 +118,8 @@ test("timeout: the result is unknown and the message says how to check; never 'n
     /cannot tell whether request reference 11111111 was decided: it may have been/,
   );
   assert.match(message, /if request reference 11111111 is no longer in it, it was decided/);
+  // Optional point O1 of the second review: "still there" is not "not decided" for sure.
+  assert.match(message, /the server may still be working on it, so read the list again/);
   assert.doesNotMatch(message, SAYS_UNCHANGED);
 });
 
@@ -139,11 +141,23 @@ test("network error: the result is unknown, never 'nothing was changed'", async 
   assert.doesNotMatch(message, SAYS_UNCHANGED);
 });
 
-test("refusals before anything changed (403, 404, 400) do say nothing was changed", async () => {
-  for (const status of [403, 404, 400]) {
+test("refusals before anything changed (every answer below 500 that is not a success) do say nothing was changed", async () => {
+  for (const status of [400, 401, 403, 404, 413]) {
     const { fetch } = answering(json({ error: "x" }, status));
     assert.match(await sendReviewDecision(APPROVE, "reviewer-a", { fetch }), /nothing was changed/);
   }
+});
+
+test("a challenge answer of 200 that cannot be read is an unknown result, never 'undefined'", async () => {
+  // Optional point O2 of the second review.
+  const notJson = answering(new Response("not json", { status: 200 }));
+  const message = await sendReviewDecision(CLOSE, "reviewer-a", { fetch: notJson.fetch });
+  assert.match(
+    message,
+    /its answer could not be read, so we cannot tell whether challenge 55555555 changed/,
+  );
+  assert.doesNotMatch(message, /undefined/);
+  assert.doesNotMatch(message, SAYS_UNCHANGED);
 });
 
 test("a challenge closed from the page: PATCH with the status only; the note is said to be kept", async () => {

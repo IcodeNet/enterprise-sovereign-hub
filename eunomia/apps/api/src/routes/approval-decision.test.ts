@@ -17,7 +17,8 @@ import type { ChallengeRecord } from "../challenge/store.js";
 import { buildApp } from "../server.js";
 import { withoutEnv } from "../shared/test-env.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
-import { decisionOutcome } from "./approval.js";
+import { realtimeEventBus } from "../realtime/event-bus.js";
+import { decisionOutcome, decisionResult } from "./approval.js";
 
 /** The one demo reviewer; its person id is "reviewer-001" (auth/demo-tokens.ts). */
 const REVIEWER = { authorization: "Bearer demo-reviewer-001" };
@@ -140,21 +141,110 @@ test("a fresh reject reads rejected", async () => {
   });
 });
 
-test("decisionOutcome: only a decision by this reviewer at or after the call is this call's", () => {
+test("decisionOutcome: only a decision by this reviewer, at or after the call, of the kind asked for, on a waiting request, is this call's", () => {
   const askedAt = Date.parse("2026-12-24T10:00:00.000Z");
   const record = approval(PENDING, {
     status: "executed",
     decidedBy: "reviewer-001",
     decidedAt: "2026-12-24T10:00:00.000Z",
   });
-  assert.equal(decisionOutcome(record, "reviewer-001", askedAt), "executed");
-  assert.equal(decisionOutcome(record, "reviewer-002", askedAt), "already_decided");
-  assert.equal(decisionOutcome(record, "reviewer-001", askedAt + 1), "already_decided");
-  assert.equal(
-    decisionOutcome({ ...record, decidedAt: undefined }, "reviewer-001", askedAt),
-    "already_decided",
+  const call = {
+    reviewerId: "reviewer-001",
+    decision: "approved" as const,
+    askedAt,
+    wasPending: true,
+  };
+  assert.equal(decisionOutcome(record, call), "executed");
+  assert.equal(decisionOutcome(record, { ...call, reviewerId: "reviewer-002" }), "already_decided");
+  assert.equal(decisionOutcome(record, { ...call, askedAt: askedAt + 1 }), "already_decided");
+  assert.equal(decisionOutcome({ ...record, decidedAt: undefined }, call), "already_decided");
+  // N2: a reject never claims an approve's result, and the reverse.
+  assert.equal(decisionOutcome(record, { ...call, decision: "rejected" }), "already_decided");
+  assert.equal(decisionOutcome({ ...record, status: "rejected" }, call), "already_decided");
+  // N2: a call that found the request already decided changed nothing.
+  assert.equal(decisionOutcome(record, { ...call, wasPending: false }), "already_decided");
+  assert.equal(decisionOutcome({ ...record, status: "expired" }, call), "expired");
+  const expired = decisionResult({ ...record, status: "expired" }, { ...call, wasPending: false });
+  assert.deepEqual(expired, { outcome: "expired", madeByThisCall: false });
+});
+
+/** The lines the customer's live feed receives while `run` runs. */
+async function feedDuring(customerId: string, run: () => Promise<void>): Promise<string[]> {
+  const lines: string[] = [];
+  const stop = realtimeEventBus.subscribe(customerId, (event) => {
+    if (event.type === "approval_decided") lines.push(event.message);
+  });
+  try {
+    await run();
+  } finally {
+    stop();
+  }
+  return lines;
+}
+
+/**
+ * Two decisions sent at the same time by the same reviewer on one waiting
+ * request (review of PR #213, point N2: one reviewer with two tabs, or the
+ * demo, where every reviewer shares one token). Exactly one call is credited
+ * with the decision; the other is told `already_decided`, and the customer's
+ * feed gets one line, from the decision that stands.
+ */
+for (const [first, second] of [
+  ["rejected", "approved"],
+  ["approved", "rejected"],
+  ["approved", "approved"],
+] as const) {
+  test(`the same reviewer sending ${first} then ${second} at once: one is credited, the feed gets one line`, async () => {
+    await withApp({ approvals: [approval(PENDING)] }, async (app) => {
+      let answers: { status: string; outcome: string }[] = [];
+      const feed = await feedDuring("customer-001", async () => {
+        answers = await Promise.all([decide(app, PENDING, first), decide(app, PENDING, second)]);
+      });
+      // The request is decided once, by whichever call reached the decision step first.
+      const final = answers[1]!.status;
+      assert.equal(answers[0]!.status, final);
+      const credited = answers.filter((answer) => answer.outcome !== "already_decided");
+      assert.equal(credited.length, 1, JSON.stringify(answers));
+      assert.equal(credited[0]!.outcome, final);
+      const winner = answers[0]!.outcome === "already_decided" ? second : first;
+      assert.equal(final, winner === "rejected" ? "rejected" : "failed");
+      assert.deepEqual(feed, [`Reviewer ${winner} run_projection_simulation (${final})`]);
+    });
+  });
+}
+
+test("the customer's feed is told only by the call that decided (point N3)", async () => {
+  await withApp(
+    {
+      approvals: [
+        approval(PENDING),
+        approval(RAN_BY_OTHER, {
+          actionType: "portfolio_spread",
+          status: "executed",
+          decidedBy: "reviewer-009",
+          decidedAt: iso(-60_000),
+        }),
+        approval(EXPIRED, { expiresAt: iso(-1) }),
+      ],
+    },
+    async (app) => {
+      const feed = await feedDuring("customer-001", async () => {
+        assert.equal((await decide(app, PENDING, "rejected")).outcome, "rejected");
+        // Clicked again, one after the other: no second line.
+        assert.equal((await decide(app, PENDING, "rejected")).outcome, "already_decided");
+        assert.equal((await decide(app, PENDING, "approved")).outcome, "already_decided");
+        // Decided by someone else before: no line.
+        assert.equal((await decide(app, RAN_BY_OTHER, "rejected")).outcome, "already_decided");
+        // Too late: the first click marks it expired and says so once; the next adds nothing.
+        assert.equal((await decide(app, EXPIRED, "approved")).outcome, "expired");
+        assert.equal((await decide(app, EXPIRED, "approved")).outcome, "expired");
+      });
+      assert.deepEqual(feed, [
+        "Reviewer rejected run_projection_simulation (rejected)",
+        "Reviewer approved run_projection_simulation (expired)",
+      ]);
+    },
   );
-  assert.equal(decisionOutcome({ ...record, status: "expired" }, "x", askedAt), "expired");
 });
 
 test("a status change without a note keeps the reviewer note already written", async () => {
@@ -190,5 +280,21 @@ test("a status change without a note keeps the reviewer note already written", a
       payload: { status: "in_review", reviewerNote: "Bank replied" },
     });
     assert.equal((noted.json() as ChallengeRecord).reviewerNote, "Bank replied");
+    // Optional point O3: a note of only spaces is refused, and cannot erase the note.
+    for (const reviewerNote of ["   ", "  a  ", ""]) {
+      const blank = await app.inject({
+        method: "PATCH",
+        url: `/v1/challenges/${CHALLENGE}/status`,
+        headers: REVIEWER,
+        payload: { status: "closed", reviewerNote },
+      });
+      assert.equal(blank.statusCode, 400, JSON.stringify(reviewerNote));
+    }
+    const kept = await app.inject({
+      method: "GET",
+      url: `/v1/challenges/${CHALLENGE}`,
+      headers: REVIEWER,
+    });
+    assert.equal((kept.json() as ChallengeRecord).reviewerNote, "Bank replied");
   });
 });

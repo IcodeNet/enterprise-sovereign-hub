@@ -6,9 +6,10 @@
  *
  * Reviewers only, through the existing action `approval.decide` (the same
  * check as deciding an approval; `challenge.setStatus` names the same role),
- * so no role rule changed. The route exists only while developer tools are
- * on, like the other staff panels' routes (routes/dev-partners.ts); switched
- * off it is not registered, so everyone gets 404.
+ * so no role rule changed. Since 24 December 2026 (the owner's decision) the
+ * route is served with developer tools on or off, for the staff page `/admin`
+ * (doc 23, section 3, items 5 and 9), like the other staff panels' routes
+ * (routes/dev-partners.ts); the role check is unchanged.
  *
  * Deciding is not here: the panel uses the existing
  * POST /v1/approvals/:approvalId/decision and
@@ -24,6 +25,8 @@ export {
   CHALLENGE_FIELDS,
   QUEUE_LIMIT,
   REQUEST_TEXT_LIMIT,
+  APPROVAL_DECISION_ROUTE,
+  CHALLENGE_STATUS_ROUTE,
   REVIEW_QUEUE_ROUTE,
   reviewQueueView,
   type ReviewQueueSources,
@@ -31,16 +34,14 @@ export {
 } from "../admin/review-queue-view.js";
 
 /**
- * Registers GET /v1/dev/review-queue only while developer tools are on. A
+ * Registers GET /v1/dev/review-queue, with developer tools on or off. A
  * signed-in customer is refused 403 by the role check, before anything is
  * read, so a customer's reply holds the refusal and nothing else.
  */
 export function registerDevReviewQueueRoutes(
   app: FastifyInstance,
-  enabled: boolean,
   sources: ReviewQueueSources,
 ): void {
-  if (!enabled) return;
   app.get(
     "/v1/dev/review-queue",
     { preHandler: [authenticateRequest, roleCheck("approval.decide")] },

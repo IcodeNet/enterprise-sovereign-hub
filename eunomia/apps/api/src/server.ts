@@ -1257,13 +1257,15 @@ export function buildApp(options: BuildAppOptions = {}) {
     options.devTools ?? devToolsEnabled(),
     options.labelStore ? { labels: options.labelStore } : {},
   );
-  // The Policy Studio: today's rules, read only, reviewers only, developer view only (E04, issue #5).
+  // The Policy Studio: today's rules, read only, reviewers only (E04, issue #5). Served with
+  // developer tools on or off, for the staff page /admin (E09, doc 23 item 9).
   registerDevPolicyRoutes(app, options.devTools ?? devToolsEnabled(), {
     platformKeyRoutes: () => platformKeyRoutes,
     keyLimitPerMinute,
   });
   // The Settings panel: the settings in force, read only, values never secrets (E09, doc 23 item 3).
-  registerDevSettingsRoutes(app, options.devTools ?? devToolsEnabled(), {
+  // Reviewers only; served with developer tools on or off, for the staff page /admin (item 9).
+  registerDevSettingsRoutes(app, {
     databaseConfigured: pool !== null,
     // The value parsed at start above; policy-audit/ is only read, never changed.
     strictAuditOutcomes: policyAuditStrictOutcomes,
@@ -1293,15 +1295,16 @@ export function buildApp(options: BuildAppOptions = {}) {
   });
   // The partner and key list: the public API's own stores, read only, never a key's secret
   // or hash (E09, doc 23 item 4). No public API (no database) means no partners to list.
+  // Reviewers only; served with developer tools on or off, for the staff page /admin (item 9).
   registerDevPartnersRoutes(
     app,
-    options.devTools ?? devToolsEnabled(),
     publicStores ? { keys: publicStores.keys, customerGrants: publicStores.customerGrants } : null,
   );
   // The reviewer queue: approvals waiting for a decision and open challenges, read only,
-  // reviewers only, developer view only (E09, doc 23 item 5). It reads the same stores as
-  // the approval and challenge services (Postgres with a database, else the record files).
-  registerDevReviewQueueRoutes(app, options.devTools ?? devToolsEnabled(), {
+  // reviewers only (E09, doc 23 item 5). Served with developer tools on or off, for the
+  // staff page /admin (item 9; the owner's decision, 24 December 2026). It reads the same stores
+  // as the approval and challenge services (Postgres with a database, else the record files).
+  registerDevReviewQueueRoutes(app, {
     approvals:
       approvalRepository ?? new JsonApprovalRepository(new FileApprovalStore(approvalStorePath)),
     challenges: {

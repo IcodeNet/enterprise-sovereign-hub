@@ -253,7 +253,7 @@ test("each list stops at QUEUE_LIMIT and says there are more", async () => {
   assert.equal(view.approvals.items[0]!.approvalId, "id-0000");
 });
 
-test("with developer tools off the route is not served", async () => {
+test("with developer tools off the route is still served for the staff page: reviewer 200, customer 403, signed out 401", async () => {
   await withoutEnv(["EUNOMIA_DATABASE_URL"], () =>
     withTempDir("eunomia-dev-review-queue-off-", async (dir) => {
       const app = buildApp({
@@ -266,8 +266,14 @@ test("with developer tools off the route is not served", async () => {
       });
       try {
         await app.ready();
-        const response = await app.inject({ method: "GET", url: URL_PATH, headers: REVIEWER });
-        assert.equal(response.statusCode, 404);
+        // the owner's decision, 24 December 2026: the queue moved to /admin, served in production.
+        const reviewer = await app.inject({ method: "GET", url: URL_PATH, headers: REVIEWER });
+        assert.equal(reviewer.statusCode, 200);
+        const customer = await app.inject({ method: "GET", url: URL_PATH, headers: CUSTOMER });
+        assert.equal(customer.statusCode, 403);
+        assert.deepEqual(Object.keys(customer.json()), ["error"]);
+        const signedOut = await app.inject({ method: "GET", url: URL_PATH });
+        assert.equal(signedOut.statusCode, 401);
       } finally {
         await app.close();
       }

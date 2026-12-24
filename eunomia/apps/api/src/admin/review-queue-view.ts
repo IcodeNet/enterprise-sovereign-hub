@@ -24,8 +24,18 @@
 import type { ApprovalRecord, PendingApprovalList } from "../approval/store.js";
 import type { ChallengeRecord } from "../challenge/store.js";
 
-/** The route that serves this answer; developer tools only. */
+/**
+ * The route that serves this answer. Served with developer tools on or off, for
+ * the staff page /admin (the owner's decision, 24 December 2026; doc 23, section 3,
+ * items 5 and 9); reviewers only either way.
+ */
 export const REVIEW_QUEUE_ROUTE = "GET /v1/dev/review-queue";
+
+/** The decision route the queue's approval buttons call (`approval.decide`); always registered. */
+export const APPROVAL_DECISION_ROUTE = "POST /v1/approvals/:approvalId/decision";
+
+/** The route the queue's challenge status buttons call (`challenge.setStatus`); always registered. */
+export const CHALLENGE_STATUS_ROUTE = "PATCH /v1/challenges/:challengeId/status";
 
 /** At most this many entries in each list; the answer says when there are more. */
 export const QUEUE_LIMIT = 100;

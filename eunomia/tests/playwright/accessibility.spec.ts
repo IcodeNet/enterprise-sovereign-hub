@@ -9,8 +9,8 @@
  * rules, from version 2.0 and 2.1). For example: a button or field with no
  * name a screen reader can say, or text with too little colour contrast.
  *
- * It checks four views of the chat page, the only page the web app has (the
- * home page "/" sends you to "/chat"):
+ * It checks four views of the chat page (the home page "/" sends you to
+ * "/chat") and two of the staff page, "/admin" (doc 23, section 3, item 9):
  *  - the signed-out view, as a person sees it when web sign-in is on and they
  *    have not signed in (the "Sign in" link and the "Please sign in." notice).
  *    The sign-in screen itself belongs to the identity provider, not to this
@@ -19,10 +19,10 @@
  *  - the page as the demo customer, after one turn, in the developer view;
  *  - the same page in the "Customer view" (what a customer sees, with the
  *    developer tools hidden);
- *  - the page as the demo reviewer, with the staff panels open: the
- *    Observability pane, the Installation panel, the Policy Studio, the
- *    Settings panel and the partner and key list (its empty state: the test
- *    API has no database).
+ *  - the staff page as the demo reviewer, with the staff panels open: the
+ *    Installation panel, the Policy Studio, the Settings panel and the partner
+ *    and key list (its empty state: the test API has no database);
+ *  - the staff page as the demo customer: "Staff only", with no panel.
  *
  * One name is checked directly as well: the message box must be called
  * "Message" (see expectMessageBoxNamed).
@@ -35,15 +35,21 @@
  */
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { waitForLivePage } from "./page-ready.js";
+import { openStaffPage, waitForLivePage } from "./page-ready.js";
 
 /** WCAG 2.0 and 2.1, levels A and AA: the target in doc 23, item 2. */
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
 const REVIEWER_TOKEN = "demo-reviewer-001";
+const CUSTOMER_TOKEN = "demo-customer-001";
 
 /** The views checked below, as written in KNOWN_ISSUES. */
-type View = "signed-out" | "customer" | "customer-view" | "reviewer-staff-panels";
+type View =
+  | "signed-out"
+  | "customer"
+  | "customer-view"
+  | "reviewer-staff-panels"
+  | "customer-staff-only";
 
 /**
  * Faults that are known and not fixed yet, each with its reason. `target` is
@@ -149,19 +155,6 @@ async function sendTurnAndWait(page: Page, message: string): Promise<void> {
   await expect(page.getByRole("button", { name: "Request human review" }).last()).toBeVisible();
 }
 
-/** Signs in through the page's own profile and token picker (developer tools). */
-async function signInAs(page: Page, token: string): Promise<void> {
-  const input = page.getByLabel("Bearer token");
-  if (!(await input.isVisible())) {
-    await page.getByTestId("demo-access-control").locator("summary").click();
-  }
-  await input.fill(token);
-  await input.blur();
-  // Close the picker again: while open it covers the panels below it.
-  await page.getByTestId("demo-access-control").locator(":scope > summary").click();
-  await expect(input).toBeHidden();
-}
-
 async function openDisclosure(page: Page, testId: string): Promise<void> {
   const disclosure = page.getByTestId(testId);
   if ((await disclosure.getAttribute("open")) === null) {
@@ -216,22 +209,11 @@ test("the chat page as a customer, after one turn, has no new accessibility faul
   await expectMessageBoxNamed(page);
 });
 
-test("the chat page as a reviewer, with the staff panels open, has no new accessibility faults", async ({
+test("the staff page as a reviewer, with the staff panels open, has no new accessibility faults", async ({
   page,
 }) => {
-  await page.goto("/chat");
-  await waitForChat(page);
-  // Issue #166: this test once waited over 5 s for "installation-folders" and
-  // passed on retry. It used to type the token and open the panels as soon as
-  // the server's page was drawn, before React had taken over the page. A
-  // click or a token given then is lost: a panel opened then closes again or
-  // never reads its data, which matches what was seen. The panel's own data
-  // comes back well within 5 s, so the usual limit stays, and the test waits
-  // for the live page instead.
-  await waitForLivePage(page);
-  await signInAs(page, REVIEWER_TOKEN);
-
-  await openDisclosure(page, "observability-disclosure");
+  await openStaffPage(page, REVIEWER_TOKEN);
+  await expect(page.getByTestId("admin-page")).toHaveAttribute("data-access", "staff");
   await openDisclosure(page, "installation-panel");
   await expect(page.getByTestId("installation-folders")).toBeVisible();
   await openDisclosure(page, "policy-studio");
@@ -240,5 +222,16 @@ test("the chat page as a reviewer, with the staff panels open, has no new access
   await expect(page.getByTestId("settings-panel-values")).toBeVisible();
   await openDisclosure(page, "partners-panel");
   await expect(page.getByTestId("partners-panel-values")).toBeVisible();
+  await openDisclosure(page, "review-queue-panel");
+  await expect(page.getByTestId("review-queue-values")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Staff panels");
   await expectNoNewFaults(page, "reviewer-staff-panels");
+});
+
+test("the staff page as a customer ('Staff only') has no new accessibility faults", async ({
+  page,
+}) => {
+  await openStaffPage(page, CUSTOMER_TOKEN);
+  await expect(page.getByTestId("admin-page")).toHaveAttribute("data-access", "not-staff");
+  await expectNoNewFaults(page, "customer-staff-only");
 });

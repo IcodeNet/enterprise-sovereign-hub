@@ -149,5 +149,5 @@ test("approving warns that it runs at once; errors are in words", () => {
     /Close challenge 55555555 .* not told, and any reviewer note already written is kept/,
   );
   assert.match(reviewQueueErrorMessage(403), /is for reviewers/);
-  assert.match(reviewQueueErrorMessage(404), /developer tools are off/);
+  assert.match(reviewQueueErrorMessage(404), /not served by this server/);
 });

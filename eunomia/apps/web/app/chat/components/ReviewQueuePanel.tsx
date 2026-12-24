@@ -214,9 +214,10 @@ export function ReviewQueueList({
 }
 
 /**
- * The reviewer queue, developer view only (E09, issue #10; doc 23, section 3,
- * item 5). Reviewers only; a customer is told so and sees nothing of the
- * queue. Read each time it is opened, and again after each decision.
+ * The reviewer queue (E09, issue #10; doc 23, section 3, item 5), drawn on the
+ * staff page /admin, which production serves too (item 9; the owner's decision,
+ * 24 December 2026). Reviewers only; a customer is told so and sees nothing
+ * of the queue. Read each time it is opened, and again after each decision.
  */
 export function ReviewQueuePanel({ token }: Props) {
   const [open, setOpen] = useState(false);

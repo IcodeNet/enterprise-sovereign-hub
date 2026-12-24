@@ -104,7 +104,7 @@ test("the empty states say why the list is empty", () => {
 
 test("a refusal tells a customer the list is for reviewers", () => {
   assert.match(partnersErrorMessage(403), /^The partner and key list is for reviewers/);
-  assert.match(partnersErrorMessage(404), /developer tools are off/);
+  assert.match(partnersErrorMessage(404), /not served by this server/);
   assert.match(partnersErrorMessage(503), /Try again shortly/);
   assert.equal(partnersErrorMessage(500), "The partner list could not be read (HTTP 500).");
 });

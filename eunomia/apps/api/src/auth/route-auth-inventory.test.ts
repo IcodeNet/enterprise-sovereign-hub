@@ -23,7 +23,8 @@ import { concrete, routesFromTree, withRouteTableApp } from "./test-route-table.
 // panel's GET /v1/dev/settings (E09, doc 23, item 3); 52 since the partner and key list's
 // GET /v1/dev/partners (E09, doc 23, item 4); 53 since the reviewer queue's
 // GET /v1/dev/review-queue (E09, doc 23, item 5). All four reviewer only, behind a role
-// check and served only while developer tools are on (these options switch them on).
+// check, and served with developer tools on or off for the staff page /admin (item 9; the
+// queue since 24 December 2026). These options switch developer tools on.
 const EXPECTED_ROUTE_COUNT = 53;
 
 test("every route refuses a request with no credentials, except the listed open routes", async () => {

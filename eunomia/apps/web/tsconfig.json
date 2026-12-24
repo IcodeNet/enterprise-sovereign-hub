@@ -24,7 +24,11 @@
     "**/*.tsx",
     "next-env.d.ts",
     ".next/types/**/*.ts",
-    ".next/dev/types/**/*.ts"
+    ".next/dev/types/**/*.ts",
+    ".next-playwright-qa/types/**/*.ts",
+    ".next-playwright-qa/dev/types/**/*.ts",
+    ".next-playwright-qa-dev-tools-off/types/**/*.ts",
+    ".next-playwright-qa-dev-tools-off/dev/types/**/*.ts"
   ],
   "exclude": ["node_modules"]
 }

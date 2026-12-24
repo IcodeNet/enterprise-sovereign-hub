@@ -11,9 +11,11 @@
  * policy/policy-studio-view.ts; this file is the route.
  *
  * It decides nothing and changes nothing: no editing, no suggestions, no
- * scoring. Reviewers only (`policy.view`), and the route exists only while
- * developer tools are on; switched off it is not registered, so everyone
- * gets 404, as with the trace and live-stream routes.
+ * scoring. Reviewers only (`policy.view`). Since 23 December 2026 (E09,
+ * doc 23, section 3, item 9: the standalone staff page `/admin`) the route
+ * is served whether developer tools are on or off, so production's staff
+ * page can read it; the role check is unchanged, so a customer still gets
+ * 403 and a signed-out caller 401.
  *
  * The id numbers R1 to R9 are the rule sets of
  * docs/industrialisation/14-e04-policy-inventory.md, section 1.
@@ -61,19 +63,19 @@ export function collectPlatformKeyRoutes(
 }
 
 /**
- * Registers GET /v1/dev/policy only while developer tools are on: switched
- * off, the route does not exist (404 for everyone, reviewers included). A
- * signed-in customer is refused 403 by the role check (`policy.view`).
+ * Registers GET /v1/dev/policy for the staff page (`/admin`), with developer
+ * tools on or off. `devTools` is only what the answer reports for R9 (the
+ * developer-tools switch). A signed-in customer is refused 403 by the role
+ * check (`policy.view`), before the answer is built.
  */
 export function registerDevPolicyRoutes(
   app: FastifyInstance,
-  enabled: boolean,
+  devTools: boolean,
   deps: DevPolicyDeps = {},
 ): void {
-  if (!enabled) return;
   app.get(
     "/v1/dev/policy",
     { preHandler: [authenticateRequest, roleCheck("policy.view")] },
-    async () => policyStudioView(deps, enabled),
+    async () => policyStudioView(deps, devTools),
   );
 }

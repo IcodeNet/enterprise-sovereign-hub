@@ -177,7 +177,8 @@ export function challengesSummary(view: ReviewQueueView): string {
 export function reviewQueueErrorMessage(status: number): string {
   if (status === 403)
     return "The reviewer queue is for reviewers: sign in with a reviewer profile to see what waits for a decision.";
-  if (status === 404) return "The reviewer queue is not served here (developer tools are off).";
+  if (status === 404)
+    return "The reviewer queue is not served by this server (its API is older than the staff page's reviewer queue).";
   if (status === 503)
     return "The reviewer queue could not be read just now (HTTP 503). Try again shortly.";
   return `The reviewer queue could not be read (HTTP ${status}).`;

@@ -46,7 +46,7 @@ function approvalStanding(status: unknown): string {
 /** What to do when the result is not known: the list is read again after every decision. */
 function howToCheck(decision: Decision): string {
   return decision.kind === "approval"
-    ? `The list was read again: if request reference ${decision.reference} is no longer in it, it was decided (it may have run for the customer); if it is still there, it was not, and you can decide it again.`
+    ? `The list was read again: if request reference ${decision.reference} is no longer in it, it was decided (it may have run for the customer). If it is still there, it had not been decided when the list was read, but the server may still be working on it, so read the list again in a moment before deciding it again.`
     : `The list was read again: look at challenge ${decision.reference}'s status there to see whether it changed.`;
 }
 
@@ -97,6 +97,11 @@ export function decisionMessage(decision: Decision, answer: DecisionAnswer): str
     return `The server refused this (HTTP ${status}) before changing anything, so nothing was changed. The list was read again.`;
 
   if (decision.kind === "challenge") {
+    if (typeof fields.status !== "string")
+      return unknownResult(
+        decision,
+        `The server answered (HTTP ${status}), but its answer could not be read`,
+      );
     if (fields.status !== decision.status)
       return `The server answered, but challenge ${decision.reference} now reads "${String(fields.status)}", not what you chose. The list was read again.`;
     return decision.status === "closed"
@@ -117,7 +122,7 @@ export function decisionMessage(decision: Decision, answer: DecisionAnswer): str
     case "expired":
       return `${ref} had expired before your decision reached the server, so it was neither approved nor rejected. The customer is told it expired and can ask again.`;
     case "already_decided":
-      return `Your decision did not apply: ${ref} had already been decided before it arrived (by another reviewer, or by you from an older list). It stands as ${approvalStanding(fields.status)}.`;
+      return `Your decision did not apply: ${ref} had already been decided before it arrived (by another reviewer, by you from an older list, or by you in another tab or click at the same time). It stands as ${approvalStanding(fields.status)}.`;
     default:
       return `The server answered, but did not say whether your decision applied. ${ref} stands as ${approvalStanding(fields.status)}. The list was read again.`;
   }

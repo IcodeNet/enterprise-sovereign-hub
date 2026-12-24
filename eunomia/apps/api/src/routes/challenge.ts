@@ -21,7 +21,10 @@ const CreateChallengeBody = z.object({
 
 const UpdateChallengeStatusBody = z.object({
   status: z.enum(CHALLENGE_STATUS_OPTIONS),
-  reviewerNote: z.string().min(3).max(1000).optional(),
+  // Spaces at either end are dropped first, so a note of only spaces is refused (400), like
+  // a note under 3 characters. A note cannot be cleared through this route: leave it out to
+  // keep the one already written (challenge/service.ts), or give a new one to replace it.
+  reviewerNote: z.string().trim().min(3).max(1000).optional(),
 });
 
 /** "aa5a528b-7fcb-..." -> "AA5A528B": the first 8 characters, upper case. */
