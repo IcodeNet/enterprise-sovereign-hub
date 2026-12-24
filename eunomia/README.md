@@ -233,8 +233,10 @@ curl -X POST http://localhost:8787/v1/approvals/<approvalId>/decision \
 
 The answer is the approval record plus `outcome`, what this call did:
 `executed`, `failed` (approved but could not run), `rejected`, `approved` (not
-run yet), `expired` (too late; neither approved nor rejected) or
-`already_decided` (it was decided before this call, or by another call sent at the same time, so this call changed nothing). Exactly one call is credited with a decision.
+finished running yet; `status` reads `approved`, or `executing` while a server runs it),
+`expired` (too late; neither approved nor rejected) or
+`already_decided` (it was decided before this call, or by another call sent at the same time, so this call changed nothing). Exactly one call is credited with a decision: the one whose own write to the store applied, even with several API servers on one database.
+An approved action runs at most once, however many servers share the database: a server first claims it (status `executing`), and only the server whose claim was written runs it. A request left `executing` by a server that stopped is not run again by itself; see [`docs/runbooks/approval-stuck-executing.md`](docs/runbooks/approval-stuck-executing.md).
 A projection simulation cannot run yet, so approving it answers `failed`.
 
 ### Offline load test

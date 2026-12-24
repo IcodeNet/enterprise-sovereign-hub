@@ -96,6 +96,15 @@ test("approved but failed to run: said plainly that nothing was done", async () 
   assert.doesNotMatch(message, /has run/);
 });
 
+test("approved and still running: not told it ran, and how to read a run that stays executing", async () => {
+  const { fetch } = answering(json({ status: "executing", outcome: "approved" }));
+  const message = await sendReviewDecision(APPROVE, "reviewer-a", { fetch });
+  assert.match(message, /was approved; it has not finished running yet/);
+  assert.match(message, /executing \(approved, and a server is running it now/);
+  assert.match(message, /it is not run again by itself/);
+  assert.doesNotMatch(message, /has run/);
+});
+
 test("a 200 without an outcome is not read as success", async () => {
   const { fetch } = answering(json({ status: "executed" }));
   assert.match(

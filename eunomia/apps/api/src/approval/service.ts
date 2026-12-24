@@ -12,6 +12,27 @@ import { SerialQueue } from "../shared/serial-queue.js";
 
 export type ApprovalDecision = "approved" | "rejected";
 
+/**
+ * What one decide call did. `applied` is true only when this call's own
+ * conditional write took the request out of "pending": to the decision asked
+ * for, or to "expired" when it was past its expiry time. A call that found it
+ * already decided (or lost the write to another server) has `applied` false.
+ */
+export interface DecideResult {
+  record: ApprovalRecord | null;
+  applied: boolean;
+}
+
+/**
+ * What one execute call did. `completed` is true only when this call claimed
+ * the approved request, ran it (or found it could not run) and recorded the
+ * result: the one call, across every server, that finished the run.
+ */
+export interface ExecuteResult {
+  record: ApprovalRecord | null;
+  completed: boolean;
+}
+
 export interface ApprovalServiceOptions {
   approvalTtlSeconds?: number;
   /** What runs after approval, per action type (a port: tests and deployments pass their own). */
@@ -82,6 +103,15 @@ export class ApprovalService {
     decision: ApprovalDecision;
     decidedBy: string;
   }): Promise<ApprovalRecord | null> {
+    return (await this.decideWithResult(input)).record;
+  }
+
+  /** As `decide`, and says whether this call's own write applied (`applied`). */
+  public async decideWithResult(input: {
+    approvalId: string;
+    decision: ApprovalDecision;
+    decidedBy: string;
+  }): Promise<DecideResult> {
     return this.queue.run(async () => {
       const record = await this.store.get(input.approvalId);
       /**
@@ -89,7 +119,7 @@ export class ApprovalService {
        * still be flipped to rejected by a second reviewer until it ran (found
        * moving approvals to Postgres, 2026-11-06). A decision stands once made.
        */
-      if (record === null || record.status !== "pending") return record;
+      if (record === null || record.status !== "pending") return { record, applied: false };
 
       if (new Date(record.expiresAt).getTime() <= Date.now()) {
         const updated: ApprovalRecord = { ...record, status: "expired" };
@@ -108,37 +138,72 @@ export class ApprovalService {
   }
 
   public async executeIfApproved(approvalId: string): Promise<ApprovalRecord | null> {
+    return (await this.executeOnce(approvalId)).record;
+  }
+
+  /**
+   * Runs an approved action at most once, however many servers share the
+   * store (several API servers on one PostgreSQL database):
+   * 1. claim it: one conditional write, "approved" to "executing", with the
+   *    time (`executionStartedAt`). Of several servers trying at once, only
+   *    one write applies;
+   * 2. only the server whose claim applied runs the executor;
+   * 3. record the result with a second conditional write, "executing" to
+   *    "executed" or "failed".
+   * If the server stops (or the store fails) between 1 and 3, the request
+   * stays "executing" and is never run again by itself: the action may or may
+   * not have run, and only a person can tell. Such a request is found by its
+   * status and `executionStartedAt` (docs/runbooks/approval-stuck-executing.md).
+   */
+  public async executeOnce(approvalId: string): Promise<ExecuteResult> {
     return this.queue.run(async () => {
       const record = await this.store.get(approvalId);
-      if (record === null || record.status !== "approved") return record;
+      if (record === null || record.status !== "approved") return { record, completed: false };
 
-      const executor = this.executors[record.actionType];
+      const claim = await this.store.update(
+        { ...record, status: "executing", executionStartedAt: new Date().toISOString() },
+        "approved",
+      );
+      // Another server claimed it first: that one runs it, this one does not.
+      if (!claim.applied) return { record: claim.record, completed: false };
+      const claimed = claim.record;
+
+      const executor = this.executors[claimed.actionType];
       let updated: ApprovalRecord;
       if (executor === undefined) {
         // Fail closed: an approved action that cannot run is never reported as run.
         this.log.error(
-          { approvalId, actionType: record.actionType },
+          { approvalId, actionType: claimed.actionType },
           "approved action has no executor; not executed",
         );
         updated = {
-          ...record,
+          ...claimed,
           status: "failed",
-          executionResult: `not executed: no executor for ${record.actionType}`,
+          executionResult: `not executed: no executor for ${claimed.actionType}`,
         };
       } else {
         try {
-          const result = await executor(record);
-          updated = { ...record, status: "executed", executionResult: "executed", result };
+          const result = await executor(claimed);
+          updated = { ...claimed, status: "executed", executionResult: "executed", result };
         } catch (error) {
           // Fail closed: nothing half-run is shown to the customer.
           updated = {
-            ...record,
+            ...claimed,
             status: "failed",
             executionResult: `not executed: ${error instanceof Error ? error.message : String(error)}`,
           };
         }
       }
-      return this.store.update(updated, "approved");
+      try {
+        const done = await this.store.update(updated, "executing");
+        return { record: done.record, completed: done.applied };
+      } catch (error) {
+        this.log.error(
+          { approvalId, outcome: updated.status, error: String(error) },
+          "approved action's result could not be recorded; it stays executing and is not run again",
+        );
+        throw error;
+      }
     });
   }
 

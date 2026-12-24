@@ -77,6 +77,8 @@ test("the latest reviewer decision on the live stream is the nudge to re-check",
 test("approved but not yet run is still in progress: the watch waits for executed or failed", () => {
   assert.equal(approvalSettled("pending"), false);
   assert.equal(approvalSettled("approved"), false);
+  // Claimed by a server and running: still in progress.
+  assert.equal(approvalSettled("executing"), false);
   assert.equal(approvalSettled(undefined), false);
   for (const status of ["executed", "failed", "rejected", "expired"] as const) {
     assert.equal(approvalSettled(status), true, status);
