@@ -8,7 +8,7 @@
  * --dry-run, which only prints what would be sent). The files in git stay
  * the source of truth; held-out rows are never sent.
  */
-import { CLIENTS_DIR } from "../dev/labels.js";
+import { CLIENTS_DIR } from "../shared/installation-paths.js";
 import { ExperimentFileStore } from "../dev/experiments.js";
 import { mirrorPlan, sendMirror } from "../dev/langfuse-mirror.js";
 import { loadScoredSets } from "../scoring/scored-sets.js";

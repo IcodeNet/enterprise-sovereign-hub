@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { authHeaders, ROUTES } from "../model/api";
-import { rowPayload, type RowChoicesView } from "../model/scenario-player";
+import { rowPayload, type RowChoicesView } from "./scenario-player";
 import styles from "../page.module.css";
 
 type Props = {

@@ -161,7 +161,7 @@ already a `404` (another partner's conversation or write, another customer's wri
 Starting a conversation for a customer the partner _is_ allowed, under an id
 another partner already uses, still answers `409 already_exists`.
 
-**Upgrading.** The table is made the first time a server (or the key tool)
+**Upgrading.** (All upgrade steps in order: [`upgrading.md`](upgrading.md).) The table is made the first time a server (or the key tool)
 starts with this version. Only then, every partner is allowed every customer
 it already has a conversation with: `legacy`, and any partner already named
 (by `move-legacy`, or by keys made with `--partner`). So a partner that was
@@ -359,7 +359,11 @@ version running for a stated period (a contract term, owner to set).
 > support period).
 
 The specification is generated from the code's own schemas, and a test fails
-if a route is missing from it.
+if a route is missing from it. The reference page for partner developers,
+[`public-api-reference.md`](public-api-reference.md) (each route, its fields
+explained, an example and the error catalogue), is generated from the same code
+(`pnpm --filter @eunomia/api public-api-reference`); a test and "Eunomia
+checks" fail when it is out of date.
 
 **Compatibility with v1.** `pnpm api:compat` (in `eunomia/`, and a step of
 "Eunomia checks" on every pull request) compares the generated specification

@@ -255,19 +255,56 @@ export function signalGroup(pid, signal, kill = process.kill) {
 }
 
 /**
+ * Sends SIGKILL (the signal a program cannot ignore) to a command's process
+ * group as soon as the command itself exits, whether it finished on its own
+ * or was stopped: a program it started in the background, or one that ignores
+ * SIGTERM, could otherwise outlive it. A group already gone ("no such
+ * process", ESRCH) is not an error (issues #205 and #211's review).
+ */
+export function killGroupOnExit(child, kill = process.kill) {
+  child.once("exit", () => {
+    if (child.pid) signalGroup(child.pid, "SIGKILL", kill);
+  });
+}
+
+/**
  * Stops a running command's whole process tree: SIGTERM to its group, then
  * SIGKILL if it has not exited within `waitMs`. Resolves once the command has
  * exited, so the folder it runs in can then be removed.
+ *
+ * A group this function signalled gets one more SIGKILL once the command has
+ * exited, so nothing it started outlives the teardown. A command that had
+ * already exited is left alone: `killGroupOnExit` sent its group a SIGKILL
+ * when it exited. A group already gone (ESRCH) is not an error (issue #205).
  */
-export async function stopCommandTree(child, exited, waitMs = COMMAND_STOP_WAIT_MS) {
+export async function stopCommandTree(
+  child,
+  exited,
+  waitMs = COMMAND_STOP_WAIT_MS,
+  kill = process.kill,
+) {
   if (child.exitCode !== null || child.signalCode !== null) return;
-  signalGroup(child.pid, "SIGTERM");
-  const timer = setTimeout(() => signalGroup(child.pid, "SIGKILL"), waitMs);
+  signalGroup(child.pid, "SIGTERM", kill);
+  const timer = setTimeout(() => signalGroup(child.pid, "SIGKILL", kill), waitMs);
   await exited;
   clearTimeout(timer);
+  signalGroup(child.pid, "SIGKILL", kill);
 }
 
 const cleanups = createCleanups();
+
+/**
+ * Set once a Ctrl+C or a SIGTERM has started the teardown. The commands it
+ * stops then fail on their way out ("pnpm build failed (SIGTERM)"), which is
+ * expected, not the check failing, so that line is not printed (issue #205).
+ */
+const teardown = { started: false };
+
+/** The line printed when the check fails, or null once the teardown has started. */
+export function failureLine(error, teardownStarted) {
+  if (teardownStarted) return null;
+  return `\nClean-install check failed: ${error instanceof Error ? error.message : error}`;
+}
 
 /**
  * Runs a command to the end without blocking (so Ctrl+C still stops
@@ -278,10 +315,17 @@ const cleanups = createCleanups();
  * the script still waits for it), and is registered with the cleanups while
  * it runs: a Ctrl+C or a SIGTERM sent to this script alone then stops the
  * command and everything it started, and waits for it, before the fresh
- * checkout it runs in is removed. The worktree's cleanup was registered
- * first, so it runs last.
+ * checkout it runs in is removed. Whenever the command exits, its group gets
+ * a SIGKILL at once (`killGroupOnExit`), so nothing it started is left
+ * running. The worktree's cleanup was registered
+ * first, so it runs last. `cleanups` is this script's own list unless another
+ * script (scripts/upgrade-check.mjs) passes its own.
  */
-function runCommand(command, args, { cwd, env, capture = false }) {
+export function runCommand(
+  command,
+  args,
+  { cwd, env, capture = false, cleanups: list = cleanups },
+) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd,
@@ -289,9 +333,12 @@ function runCommand(command, args, { cwd, env, capture = false }) {
       detached: process.platform !== "win32",
       stdio: capture ? ["ignore", "pipe", "pipe"] : ["ignore", "inherit", "inherit"],
     });
+    // First listener on "exit", so the group is killed before anything else
+    // runs. Process groups are POSIX only (the command is not detached on Windows).
+    if (process.platform !== "win32") killGroupOnExit(child);
     const exited = new Promise((done) => child.once("exit", done));
     const label = `${command} ${args.join(" ")}`;
-    cleanups.add({
+    list.add({
       name: `the running command "${label}"`,
       sync: () => {
         if (child.exitCode === null && child.signalCode === null && child.pid) {
@@ -356,14 +403,13 @@ async function main() {
     return;
   }
 
-  let stopping = false;
   for (const signal of ["SIGINT", "SIGTERM"]) {
     process.on(signal, () => {
-      if (stopping) {
+      if (teardown.started) {
         cleanups.sync();
         process.exit(130);
       }
-      stopping = true;
+      teardown.started = true;
       console.error(
         `\n${signal}: stopping any running command, the API and the database, removing the checkout...`,
       );
@@ -375,6 +421,8 @@ async function main() {
 
   const steps = [];
   const timed = async (name, action) => {
+    // After a Ctrl+C or SIGTERM nothing new starts (cleanups.add() also refuses).
+    if (cleanups.stopping) throw new Error(`stopping: "${name}" was not started`);
     console.log(`\n== ${name}`);
     const startedAt = performance.now();
     const result = await action();
@@ -483,9 +531,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   main()
     .then(() => finish(true))
     .catch(async (error) => {
-      console.error(
-        `\nClean-install check failed: ${error instanceof Error ? error.message : error}`,
-      );
+      const line = failureLine(error, teardown.started);
+      if (line) console.error(line);
       await finish(false);
     });
 }

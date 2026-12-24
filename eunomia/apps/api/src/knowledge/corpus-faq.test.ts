@@ -3,7 +3,7 @@ import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { CLIENTS_DIR } from "../dev/labels.js";
+import { CLIENTS_DIR } from "../shared/installation-paths.js";
 import { corpusFaqSearch, defaultFaqSource, faqCorpusClient } from "./corpus-faq.js";
 
 test("the installation's corpus answers 'how do I open an account?' with its own unit, placeholders filled", async () => {

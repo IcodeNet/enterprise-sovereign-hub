@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import Fastify from "fastify";
 import { ExperimentFileStore } from "../dev/experiments.js";
-import { CLIENTS_DIR } from "../dev/labels.js";
+import { CLIENTS_DIR } from "../shared/installation-paths.js";
 import { playAndWait } from "../shared/test-play.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 import { JsonConversationStore, type Conversation } from "../conversation/store.js";
