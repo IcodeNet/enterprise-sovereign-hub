@@ -149,7 +149,8 @@ export function challengeRows(item: QueuedChallenge): Row[] {
     {
       id: "trace",
       label: "Turn id (trace)",
-      value: `${item.traceId}; open it in the Observability pane to see the reply`,
+      // The staff page has no trace viewer; the docs' route to a turn is the server's log (docs/partner-quick-start.md).
+      value: `${item.traceId}; to see the reply, give this trace id to whoever runs the server's traces: the API's log line for the turn ("chat turn served") carries the same id as traceId`,
     },
     {
       id: "id",

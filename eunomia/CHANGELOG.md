@@ -42,6 +42,10 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   `PATCH /v1/challenges/:challengeId/status` (always served; now listed with the
   staff page's routes). Role checks unchanged: reviewers only, a customer gets 403
   and nobody signed in 401. (E09, [doc 23](docs/industrialisation/23-e09-admin-portal-inventory.md), section 3, item 5) ([#213](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/213))
+- **The sign-in token list must be a JSON object.** The sign-in token list
+  (`EUNOMIA_AUTH_TOKENS_JSON`) must be a JSON object of token entries; a list in any
+  other shape now stops start-up, as a missing list does. An entry whose role is
+  missing or unknown counts as `customer` ([docs/auth-model.md](docs/auth-model.md)). ([#224](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/224))
 - **Production needs a database.** With `NODE_ENV=production` the API refuses to
   start unless `EUNOMIA_DATABASE_URL` (the PostgreSQL address) is set, so approvals,
   traces and the policy audit log are never kept only in files on one server's disk.
@@ -228,7 +232,7 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   Studio, the Settings panel or the partner and key list: it links to `/admin`
   instead. Its telemetry (turn progress, live events, trace export, Langfuse links)
   and the customer record stay. The Policy Studio's R9 line now counts 22 routes
-  that exist only while developer tools are on, and names the staff page's three
+  that exist only while developer tools are on, and names the staff page's six
   routes that are served with developer tools on or off. (E09, [doc 23](docs/industrialisation/23-e09-admin-portal-inventory.md), section 3, item 9) ([#208](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/208))
 
 - Eunomia is now proprietary to iCode.net Limited (owner decision, 20 Dec 2026):
@@ -279,6 +283,16 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   ([#46](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/46)).
 
 ### Fixed
+
+- The staff page `/admin`, after the review of
+  [#225](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/225): a decision
+  waiting for confirmation in the reviewer queue is dropped, not sent, if someone else
+  signs in or the person signs out before "Yes, send it"; when no answer comes, the
+  message says a request missing from the list may have been decided or may have
+  expired; a challenge's trace id says whom to give it to, not the Observability pane
+  `/admin` does not have; with sign-in off, a refused customer token offers "Change
+  token"; and a failed request for the session shows an error with "Retry" instead of
+  the token form. (E09, [doc 23](docs/industrialisation/23-e09-admin-portal-inventory.md), section 3, item 5)
 
 - The chat no longer logs "Encountered two children with the same key" when the
   assistant answers "What can you do?": that answer has one "Can" row (and one

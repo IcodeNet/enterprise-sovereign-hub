@@ -4,6 +4,8 @@ import {
   decisionReducer,
   initialDecisionState,
   sendReviewDecision,
+  stopBeforeSend,
+  type ViewerCheck,
 } from "../model/review-decision";
 import {
   approvalRows,
@@ -22,7 +24,14 @@ import {
 } from "../model/review-queue";
 import styles from "../page.module.css";
 
-type Props = { token: string };
+type Props = {
+  /** The token the panel sends with (on /admin with sign-in on, the fixed word the web server swaps for the session). */
+  token: string;
+  /** Who the panel acts for; a staged decision belongs to this person. Defaults to the token. */
+  viewer?: string;
+  /** Reads who is signed in now, just before a decision is sent. Without it, nothing is re-read. */
+  checkViewer?: () => Promise<ViewerCheck>;
+};
 
 type Actions = {
   /** Asks to make a decision; the panel then asks the reviewer to confirm it. */
@@ -219,23 +228,36 @@ export function ReviewQueueList({
  * 24 December 2026). Reviewers only; a customer is told so and sees nothing
  * of the queue. Read each time it is opened, and again after each decision.
  */
-export function ReviewQueuePanel({ token }: Props) {
+export function ReviewQueuePanel({ token, viewer = token, checkViewer }: Props) {
   const [open, setOpen] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [decision, dispatch] = useReducer(decisionReducer, token, initialDecisionState);
+  const [decision, dispatch] = useReducer(decisionReducer, viewer, initialDecisionState);
   const { view, error, loading } = useDevReviewQueue(token, open, refresh);
   const { asking, sending, notice } = decision;
 
-  // A changed token drops a half-made decision and its message: they were another person's.
-  useEffect(() => dispatch({ type: "token", token }), [token]);
+  // A changed viewer drops a half-made decision and its message: they were another person's.
+  useEffect(() => dispatch({ type: "viewer", viewer }), [viewer]);
 
   async function send() {
     if (!asking || !token || sending) return;
+    const openedBy = decision.viewer;
     dispatch({ type: "send" });
+    /*
+     * Read the session again first: if someone else signed in (or the person
+     * signed out) since the decision was opened, it is dropped, not sent.
+     */
+    if (checkViewer) {
+      const stop = stopBeforeSend(openedBy, await checkViewer());
+      if (stop) {
+        dispatch(stop);
+        setRefresh((n) => n + 1);
+        return;
+      }
+    }
     // Never throws: a time-out or a lost connection comes back as a message too.
     const message = await sendReviewDecision(asking, token);
-    // The reducer drops an answer meant for an earlier token, so the next person never sees it.
-    dispatch({ type: "answered", token, notice: message });
+    // The reducer drops an answer meant for an earlier viewer, so the next person never sees it.
+    dispatch({ type: "answered", viewer: openedBy, notice: message });
     setRefresh((n) => n + 1);
   }
 

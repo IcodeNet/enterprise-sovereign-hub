@@ -61,7 +61,7 @@ Auth startup rule
 - Outside tests, API requires `EUNOMIA_AUTH_TOKENS_JSON` (or legacy `EUNOMIA_DEMO_TOKENS`).
 - Missing/invalid token-map config stops startup (fail closed).
 - Demo-token fallback is allowed only in tests (`NODE_ENV=test`).
-- A bearer token is looked up only among the list's own entries (held in a `Map` in `apps/api/src/auth/auth.ts`), and an entry counts only with a non-empty `customerId` and the role `customer` or `reviewer`. Any other token answers `401`, whatever its name; `apps/api/src/auth/auth.test.ts` checks this with names such as `constructor` and `toString`.
+- A bearer token is looked up only among the list's own entries (held in a `Map` in `apps/api/src/auth/auth.ts`). An entry without a non-empty `customerId` is left out of the list. An entry whose `role` is missing or is anything other than `reviewer` (for example `"admin"`) is treated as `customer`: its token is accepted, with the customer's rights only. A token that is not in the list answers `401`, whatever its name; `apps/api/src/auth/auth.test.ts` checks this with names such as `constructor` and `toString`.
 
 Both use this JSON shape:
 
