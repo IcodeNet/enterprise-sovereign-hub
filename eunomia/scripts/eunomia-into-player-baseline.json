@@ -1,0 +1,23 @@
+{
+  "_note": "Imports from the rest of Eunomia into the Scenario Player's files (the other direction from scripts/scenario-player-baseline.json), recorded on the day the check began (issue #209). Checked by scripts/check-boundaries.mjs --check, which fails on any import not listed here and on any entry whose import has gone. Each pull request that cuts one deletes its entry; never add one.",
+  "imports": [
+    "apps/api/src/domain/domain-pack.ts -> apps/api/src/dev/labels.ts",
+    "apps/api/src/platform/tool-bindings.ts -> apps/api/src/dev/labels.ts",
+    "apps/api/src/routes/public-api.ts -> apps/api/src/dev/labels.ts",
+    "apps/api/src/server.ts -> apps/api/src/dev/labels.ts",
+    "apps/api/src/server.ts -> apps/api/src/routes/dev-error-analysis.ts",
+    "apps/api/src/server.ts -> apps/api/src/routes/dev-experiments.ts",
+    "apps/api/src/server.ts -> apps/api/src/routes/dev-labels.ts",
+    "apps/api/src/server.ts -> apps/api/src/routes/dev-questions.ts",
+    "apps/api/src/server.ts -> apps/api/src/routes/dev-rows.ts",
+    "apps/web/app/chat/page.tsx -> apps/web/app/chat/scenario-player/ScenarioPlayer.tsx",
+    "packages/evals/src/faq-turn-suite.ts -> apps/api/src/scoring/faq-row.ts",
+    "packages/evals/src/question-coverage-cli.ts -> apps/api/src/dev/question-library.ts",
+    "packages/evals/src/question-coverage.ts -> apps/api/src/dev/question-library.ts",
+    "packages/evals/src/record-turn-cli.ts -> apps/api/src/scoring/registry.ts",
+    "packages/evals/src/record-turn-suite.ts -> apps/api/src/scoring/record-row.ts",
+    "packages/evals/src/record-turn-suite.ts -> apps/api/src/scoring/registry.ts",
+    "packages/evals/src/rows-from-labels-cli.ts -> apps/api/src/dev/labels.ts",
+    "packages/evals/src/rows-from-labels.ts -> apps/api/src/dev/labels.ts"
+  ]
+}

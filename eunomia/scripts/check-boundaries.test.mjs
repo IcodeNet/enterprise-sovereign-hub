@@ -23,14 +23,23 @@ const SCRIPT = fileURLToPath(new URL("./check-boundaries.mjs", import.meta.url))
  * Writes `files` (path -> text) and the allow-list into a new temporary tree.
  * `playerBaseline`, when given, is written as the Scenario Player's list of
  * known imports into Eunomia; left out, the tree has no such file.
+ * `intoPlayerBaseline` is the same for the other direction (Eunomia's files
+ * importing the player).
  */
-function fakeTree(files, allowed = [], playerBaseline) {
+function fakeTree(files, allowed = [], playerBaseline, intoPlayerBaseline) {
   const root = mkdtempSync(join(tmpdir(), "boundaries-"));
   const all = {
     ...files,
     "scripts/boundary-allowlist.json": JSON.stringify({ allowed }),
     ...(playerBaseline
       ? { "scripts/scenario-player-baseline.json": JSON.stringify({ imports: playerBaseline }) }
+      : {}),
+    ...(intoPlayerBaseline
+      ? {
+          "scripts/eunomia-into-player-baseline.json": JSON.stringify({
+            imports: intoPlayerBaseline,
+          }),
+        }
       : {}),
   };
   for (const [rel, text] of Object.entries(all)) {
@@ -79,6 +88,28 @@ test("a new core->domain import fails and says not to grow the allow-list", () =
   );
   assert.match(run.stderr, /Do not add the pair to scripts\/boundary-allowlist\.json/);
   assert.match(run.stderr, /13-e01-extraction-plan\.md/);
+});
+
+test("a comment before the path does not hide an import, static or dynamic", () => {
+  const run = check(
+    fakeTree({
+      ...base,
+      [CORE_FILE]:
+        'const later = await import(/* chunk: "tools" */ "../../../packages/tools/src/index.js");\n',
+      [CORE_HELPER]:
+        'import { councilsRouter } from /* shared type */ "./domain/routers/councils.js";\n' +
+        "export const helper = 3;\n",
+    }),
+  );
+  assert.equal(run.status, 1);
+  assert.match(
+    run.stderr,
+    /NEW core->domain import \(not allowed\): apps\/api\/src\/server\.ts -> packages\/tools\/src\/index\.ts/,
+  );
+  assert.match(
+    run.stderr,
+    /NEW core->domain import \(not allowed\): apps\/api\/src\/core-helper\.ts -> apps\/api\/src\/domain\/routers\/councils\.ts/,
+  );
 });
 
 test("a core->domain import already on the allow-list passes", () => {
@@ -291,12 +322,13 @@ test("every file the web page loads by name from chat/features/ is listed as dom
   assert.equal(goals?.fromLayer, "savings", `${folder}/goals.tsx is not in the savings layer`);
 });
 
-// The Scenario Player: a separate check on imports from the player's files
-// into the rest of Eunomia. It fails only on a new one (not on a baseline
-// entry that is gone), and it does not change the core/domain check above.
+// The Scenario Player: a separate check on imports between the player's files
+// and the rest of Eunomia, in both directions, each with its own baseline. It
+// fails on a new import and on a baseline entry that is gone, and it does not
+// change the core/domain check above.
 const PLAYER_API = "apps/api/src/dev/labels.ts";
-const PLAYER_WEB = "apps/web/app/chat/components/ScenarioPlayer.tsx";
-const PLAYER_MODEL = "apps/web/app/chat/model/scenario-player.ts";
+const PLAYER_WEB = "apps/web/app/chat/scenario-player/ScenarioPlayer.tsx";
+const PLAYER_MODEL = "apps/web/app/chat/scenario-player/scenario-player.ts";
 const WEB_API = "apps/web/app/chat/model/api.ts";
 const playerBase = {
   ...base,
@@ -348,21 +380,104 @@ test("a baseline entry whose import is gone fails, so the list only shrinks", ()
   assert.equal(run.status, 1, run.stdout);
   assert.match(
     run.stderr,
-    /Scenario Player baseline entry whose import is gone \(delete it\): apps\/web\/app\/chat\/components\/ScenarioPlayer\.tsx -> apps\/web\/app\/chat\/model\/api\.ts/,
+    /Scenario Player baseline entry whose import is gone \(delete it\): apps\/web\/app\/chat\/scenario-player\/ScenarioPlayer\.tsx -> apps\/web\/app\/chat\/model\/api\.ts/,
   );
 });
 
-test("imports inside the Scenario Player, and from Eunomia into it, are not counted", () => {
+test("imports inside the Scenario Player are not counted", () => {
   const run = check(
     fakeTree({
       ...playerBase,
-      [PLAYER_WEB]: 'import { play } from "../model/scenario-player.js";\nexport const p = play;\n',
-      [CORE_FILE]:
-        'import { play } from "../../web/app/chat/model/scenario-player.js";\nexport const x = play;\n',
+      [PLAYER_WEB]: 'import { play } from "./scenario-player.js";\nexport const p = play;\n',
     }),
   );
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /scenario player ok: 0 known/);
+  assert.match(run.stdout, /eunomia into scenario player ok: 0 known/);
+});
+
+// The other direction (issue #209): Eunomia's own files importing the player.
+const CORE_INTO_PLAYER =
+  'import { play } from "../../web/app/chat/scenario-player/scenario-player.js";\nexport const x = play;\n';
+
+test("a new import from Eunomia into a Scenario Player file fails", () => {
+  const run = check(fakeTree({ ...playerBase, [CORE_FILE]: CORE_INTO_PLAYER }));
+  assert.equal(run.status, 1);
+  assert.match(
+    run.stderr,
+    /NEW Eunomia import of Scenario Player code \(not allowed\): apps\/api\/src\/server\.ts -> apps\/web\/app\/chat\/scenario-player\/scenario-player\.ts/,
+  );
+  assert.match(run.stderr, /Do not add the pair to scripts\/eunomia-into-player-baseline\.json/);
+  // Neither of the other checks is affected.
+  assert.doesNotMatch(run.stderr, /core->domain|NEW Scenario Player import into Eunomia/);
+});
+
+test("an import from Eunomia into the player already in its baseline passes", () => {
+  const run = check(
+    fakeTree({ ...playerBase, [CORE_FILE]: CORE_INTO_PLAYER }, [], undefined, [
+      `${CORE_FILE} -> ${PLAYER_MODEL}`,
+    ]),
+  );
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /eunomia into scenario player ok: 1 known imports of the player/);
+});
+
+test("an Eunomia-into-player baseline entry whose import is gone fails", () => {
+  const run = check(
+    fakeTree({ ...playerBase, [CORE_FILE]: "export const x = 1;\n" }, [], undefined, [
+      `${CORE_FILE} -> ${PLAYER_MODEL}`,
+    ]),
+  );
+  assert.equal(run.status, 1, run.stdout);
+  assert.match(
+    run.stderr,
+    /Eunomia-into-player baseline entry whose import is gone \(delete it\): apps\/api\/src\/server\.ts -> apps\/web\/app\/chat\/scenario-player\/scenario-player\.ts/,
+  );
+});
+
+/** A file at `rel` that imports the core helper by a relative path. */
+function helperFrom(rel) {
+  const depth = rel.split("/").length - 1;
+  return `import { helper } from "${"../".repeat(depth)}apps/api/src/core-helper.js";\nexport const y = helper;\n`;
+}
+
+test("any new file in the web player folder, the developer routes and the mirror script are player code", () => {
+  // The web folder is matched as a whole, so a new screen there is counted
+  // without editing the script's list.
+  const newScreen = "apps/web/app/chat/scenario-player/SomethingNew.tsx";
+  const players = [
+    newScreen,
+    "apps/api/src/routes/dev-labels.ts",
+    "apps/api/src/routes/dev-experiments.ts",
+    "apps/api/src/routes/dev-questions.ts",
+    "apps/api/src/routes/dev-rows.ts",
+    "apps/api/src/routes/dev-error-analysis.ts",
+    "apps/api/src/scripts/mirror-experiment.ts",
+  ];
+  const run = check(
+    fakeTree({ ...base, ...Object.fromEntries(players.map((p) => [p, helperFrom(p)])) }),
+  );
+  assert.equal(run.status, 1);
+  const lines = run.stderr
+    .split("\n")
+    .filter((l) => l.startsWith("NEW "))
+    .sort();
+  assert.deepEqual(
+    lines,
+    players
+      .map((p) => `NEW Scenario Player import into Eunomia (not allowed): ${p} -> ${CORE_HELPER}`)
+      .sort(),
+  );
+  // A developer route that is not the player (installation settings) is not counted.
+  const other = check(
+    fakeTree({
+      ...base,
+      "apps/api/src/routes/dev-installation.ts": helperFrom(
+        "apps/api/src/routes/dev-installation.ts",
+      ),
+    }),
+  );
+  assert.equal(other.status, 0, other.stderr);
 });
 
 test("the fictional records system and the domain files in dev/ are not Scenario Player code", () => {
@@ -383,21 +498,56 @@ test("the fictional records system and the domain files in dev/ are not Scenario
   ]);
 });
 
-test("the real tree's Scenario Player baseline holds every import it has today", () => {
-  // Recorded with --write-player-baseline. If this fails, a new tie to Eunomia
-  // was added: remove it rather than growing the list.
+test("the real tree's Scenario Player baselines hold every import it has today, both ways", () => {
+  // Recorded with --write-player-baseline. If this fails, a new tie between
+  // the player and Eunomia was added: remove it rather than growing a list.
   const repo = join(dirname(SCRIPT), "..");
   const inventory = JSON.parse(
     spawnSync(process.execPath, [SCRIPT, "--json"], { encoding: "utf8" }).stdout,
   );
-  const today = [...new Set(inventory.scenarioPlayerEdges.map((e) => `${e.from} -> ${e.to}`))];
-  const baseline = JSON.parse(
-    readFileSync(join(repo, "scripts/scenario-player-baseline.json"), "utf8"),
-  ).imports;
-  assert.ok(today.length > 0, "the real tree's Scenario Player files were not found");
-  assert.deepEqual(
-    today.filter((k) => !baseline.includes(k)),
-    [],
+  for (const [edges, file, count] of [
+    ["scenarioPlayerEdges", "scenario-player-baseline.json", "scenarioPlayerFilePairsIntoEunomia"],
+    [
+      "eunomiaIntoScenarioPlayerEdges",
+      "eunomia-into-player-baseline.json",
+      "eunomiaFilePairsIntoScenarioPlayer",
+    ],
+  ]) {
+    const today = [...new Set(inventory[edges].map((e) => `${e.from} -> ${e.to}`))];
+    const baseline = JSON.parse(readFileSync(join(repo, "scripts", file), "utf8")).imports;
+    assert.ok(today.length > 0, `${edges}: the real tree's Scenario Player files were not found`);
+    assert.deepEqual(
+      today.filter((k) => !baseline.includes(k)),
+      [],
+      file,
+    );
+    assert.equal(inventory.summary[count], today.length, count);
+  }
+});
+
+test("no Eunomia file outside the owner-review three imports the installation helpers from the player", () => {
+  // Issue #209: CLIENTS_DIR, installationId and shownPath moved to
+  // apps/api/src/shared/installation-paths.ts. dev/labels.ts re-exports them
+  // only for three files whose change needs the owner's review
+  // (.github/CODEOWNERS). Any other file must import them from shared/.
+  const repo = join(dirname(SCRIPT), "..");
+  const ownerFiles = new Set([
+    "apps/api/src/platform/tool-bindings.ts",
+    "apps/api/src/domain/domain-pack.ts",
+    "apps/api/src/routes/public-api.ts",
+  ]);
+  const inventory = JSON.parse(
+    spawnSync(process.execPath, [SCRIPT, "--json"], { encoding: "utf8" }).stdout,
   );
-  assert.equal(inventory.summary.scenarioPlayerFilePairsIntoEunomia, today.length);
+  const helperNames =
+    /\b(CLIENTS_DIR|installationId|shownPath|REPO_CLIENTS_DIR|clientsDirFromEnv)\b/;
+  const offenders = [];
+  for (const e of inventory.eunomiaIntoScenarioPlayerEdges) {
+    if (e.to !== "apps/api/src/dev/labels.ts" || ownerFiles.has(e.from)) continue;
+    const text = readFileSync(join(repo, e.from), "utf8");
+    const statement = text.split("\n").slice(0, e.line).join("\n");
+    const start = statement.lastIndexOf("import");
+    if (helperNames.test(statement.slice(start))) offenders.push(`${e.from}:${e.line}`);
+  }
+  assert.deepEqual(offenders, []);
 });

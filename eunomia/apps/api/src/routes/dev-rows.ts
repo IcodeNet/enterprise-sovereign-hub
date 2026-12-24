@@ -9,7 +9,8 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authenticateRequest } from "../auth/auth.js";
 import type { ConversationStore } from "../conversation/store.js";
-import { CLIENTS_DIR, findTurnSeen, installationId } from "../dev/labels.js";
+import { findTurnSeen } from "../dev/labels.js";
+import { CLIENTS_DIR, installationId } from "../shared/installation-paths.js";
 import {
   activateRow,
   addRowFromTurn,

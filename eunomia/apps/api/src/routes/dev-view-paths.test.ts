@@ -13,7 +13,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, existsSync, rmSync } fr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { REPO_CLIENTS_DIR } from "../dev/labels.js";
+import { REPO_CLIENTS_DIR } from "../shared/installation-paths.js";
 import { installationPanel, type InstallationPanelView } from "./dev-installation.js";
 
 const probes = async () => ({});

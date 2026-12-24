@@ -64,7 +64,29 @@ const KNOWN_ISSUES: Array<{ view: View; rule: string; target: string; reason: st
 /** One fault on one element: what axe found, where, and what it says to fix. */
 type Finding = { view: View; rule: string; target: string; summary: string };
 
+/**
+ * Waits until every one-off animation on the page has finished, so axe reads
+ * the colours the page ends with. A new line in the activity list fades in
+ * over 220 ms (`message-arrive` in page.module.css). If axe reads it halfway,
+ * the text is still pale and fails the colour-contrast rule although the
+ * finished line passes. This happened on the signed-out view, whose lines
+ * can arrive just before the check. Animations that repeat for ever (the
+ * "working" pulse) are left out, because they never finish.
+ */
+async function waitForAnimationsToFinish(page: Page): Promise<void> {
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          animation.playState !== "running" ||
+          animation.effect?.getComputedTiming().iterations === Infinity,
+      ),
+  );
+}
+
 async function findFaults(page: Page, view: View): Promise<Finding[]> {
+  await waitForAnimationsToFinish(page);
   const results = await new AxeBuilder({ page }).withTags(WCAG_21_AA).analyze();
   return results.violations.flatMap((violation) =>
     violation.nodes.map((node) => ({

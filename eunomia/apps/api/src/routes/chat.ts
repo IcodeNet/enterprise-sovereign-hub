@@ -18,7 +18,7 @@ import {
   type OnlineComposer,
 } from "../agent/online-composer.js";
 import type { LlmCall } from "../agent/llm-call.js";
-import { installationId } from "../dev/labels.js";
+import { installationId } from "../shared/installation-paths.js";
 import { defaultFaqSource, turnFaq, type FaqSource } from "../knowledge/corpus-faq.js";
 import { domainPack, installationBranding, installationSettings } from "../domain/domain-pack.js";
 import { turnContext } from "../trace/run-context.js";

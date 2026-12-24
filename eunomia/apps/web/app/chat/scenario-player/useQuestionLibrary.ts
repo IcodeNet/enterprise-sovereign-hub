@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { authHeaders, ROUTES } from "../model/api";
-import type { QuestionSetView } from "../model/scenario-player";
+import type { QuestionSetView } from "./scenario-player";
 
 export type QuestionLibrary = {
   sets: QuestionSetView[];

@@ -22,7 +22,7 @@ import {
 } from "../agent/action-policy.js";
 import type { Intent } from "../agent/intent-classifier.js";
 import { evaluateToolAuthority, getToolAuthorityRegistry } from "../agent/tool-authority-policy.js";
-import { CLIENTS_DIR } from "../dev/labels.js";
+import { CLIENTS_DIR } from "../shared/installation-paths.js";
 import { DOMAINS_DIR, domainPack, installationSettings } from "../domain/domain-pack.js";
 import { KNOWN_INTENTS } from "../domain/pack-shape.js";
 import { recordTools } from "../domain/records.js";
