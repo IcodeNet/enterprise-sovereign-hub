@@ -96,6 +96,32 @@ test("decision buttons: approve and reject, and only the status moves left", asy
   assert.equal((await render(SAMPLE, false)).includes("<button"), false);
 });
 
+test("a click only asks: the confirmation names the request and replaces its buttons", async () => {
+  const { ReviewQueueList } = await import("./ReviewQueuePanel");
+  const item = SAMPLE.approvals.items[0]!;
+  const html = renderToStaticMarkup(
+    createElement(ReviewQueueList, {
+      view: SAMPLE,
+      actions: {
+        onAsk: () => undefined,
+        asking: {
+          kind: "approval",
+          id: item.approvalId,
+          reference: item.reference,
+          customerId: item.customerId,
+          decision: "approved",
+        },
+      },
+    }),
+  );
+  assert.ok(html.includes('data-testid="review-queue-confirm"'));
+  assert.ok(html.includes("Approve request reference 11111111 for customer customer-001?"));
+  assert.ok(html.includes(">Yes, send it</button>"));
+  assert.equal(html.includes(">Approve</button>"), false);
+  // The challenge, not being asked about, keeps its own button.
+  assert.ok(html.includes(">Close</button>"));
+});
+
 test("an empty queue says so in both lists", async () => {
   const html = await render(
     { approvals: { items: [], more: false }, challenges: { items: [], more: false } },

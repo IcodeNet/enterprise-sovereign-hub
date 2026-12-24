@@ -14,7 +14,6 @@ import {
   challengeRows,
   challengesSummary,
   confirmQuestion,
-  decisionErrorMessage,
   decisionRequest,
   nextChallengeStatuses,
   QUEUE_LIMIT,
@@ -93,27 +92,62 @@ test("a challenge offers only the moves its status allows", () => {
 
 test("a decision goes to its web route with its method and body; ids are encoded", () => {
   assert.deepEqual(
-    decisionRequest({ kind: "approval", id: APPROVAL.approvalId, decision: "rejected" }, ROUTES),
+    decisionRequest(
+      {
+        kind: "approval",
+        id: APPROVAL.approvalId,
+        reference: "11111111",
+        customerId: "customer-001",
+        decision: "rejected",
+      },
+      ROUTES,
+    ),
     {
       url: `/api/approvals/${APPROVAL.approvalId}/decision`,
       method: "POST",
       body: '{"decision":"rejected"}',
     },
   );
-  assert.deepEqual(decisionRequest({ kind: "challenge", id: "a/b", status: "closed" }, ROUTES), {
-    url: "/api/challenges/a%2Fb/status",
-    method: "PATCH",
-    body: '{"status":"closed"}',
-  });
+  assert.deepEqual(
+    decisionRequest(
+      {
+        kind: "challenge",
+        id: "a/b",
+        reference: "a",
+        customerId: "customer-002",
+        status: "closed",
+      },
+      ROUTES,
+    ),
+    {
+      url: "/api/challenges/a%2Fb/status",
+      method: "PATCH",
+      body: '{"status":"closed"}',
+    },
+  );
 });
 
 test("approving warns that it runs at once; errors are in words", () => {
   assert.match(
-    confirmQuestion({ kind: "approval", id: "x", decision: "approved" }),
-    /runs for the customer straight away/,
+    confirmQuestion({
+      kind: "approval",
+      id: "x",
+      reference: "11111111",
+      customerId: "customer-001",
+      decision: "approved",
+    }),
+    /^Approve request reference 11111111 for customer customer-001\? It runs for the customer straight away/,
+  );
+  assert.match(
+    confirmQuestion({
+      kind: "challenge",
+      id: "y",
+      reference: "55555555",
+      customerId: "customer-002",
+      status: "closed",
+    }),
+    /Close challenge 55555555 .* not told, and any reviewer note already written is kept/,
   );
   assert.match(reviewQueueErrorMessage(403), /is for reviewers/);
   assert.match(reviewQueueErrorMessage(404), /developer tools are off/);
-  assert.match(decisionErrorMessage(404, "approval"), /another reviewer may have dealt with it/);
-  assert.match(decisionErrorMessage(0, "challenge"), /could not be reached/);
 });

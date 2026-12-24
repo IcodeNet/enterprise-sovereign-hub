@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { runTokenScopedRead } from "../model/run-token-scoped-read";
+import { runTokenScopedRead, tokenScopedReadDependencies } from "../model/run-token-scoped-read";
 import { EMPTY_READ, type ReadState, type ReadView, visibleRead } from "../model/token-scoped-read";
 
 /**
@@ -24,7 +24,7 @@ export function useTokenScopedRead<T>(
   useEffect(
     () => runTokenScopedRead<T>({ route, token, enabled, errorMessage, fallbackError, setState }),
     // errorMessage and fallbackError are fixed for each caller (a module function and a literal).
-    [route, token, enabled, errorMessage, fallbackError, refresh],
+    tokenScopedReadDependencies({ route, token, enabled, errorMessage, fallbackError, refresh }),
   );
 
   return visibleRead(state, token, enabled);

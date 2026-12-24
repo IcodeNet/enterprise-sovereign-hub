@@ -139,7 +139,12 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   challenge to "in review" or "closed", from the panel, after confirming; the page
   sends it through two new web pass-throughs to the API's existing decision
   routes, which keep their own reviewer-only checks (`approval.decide`,
-  `challenge.setStatus`). No new permission or rule
+  `challenge.setStatus`). No new permission or rule. After deciding, the panel
+  says what actually happened: ran, rejected, expired, approved but could not
+  run, or already decided by someone else (the approval decision's answer now
+  carries `outcome`); when no answer comes it says the result is unknown and how
+  to check. A challenge status change without a note keeps the reviewer note
+  already written
   ([#213](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/213)).
 - Traces and evaluation results record which version of the answer checks ran
   ([#68](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/68)).

@@ -230,6 +230,12 @@ curl -X POST http://localhost:8787/v1/approvals/<approvalId>/decision \
   -d '{"decision":"approved"}'
 ```
 
+The answer is the approval record plus `outcome`, what this call did:
+`executed`, `failed` (approved but could not run), `rejected`, `approved` (not
+run yet), `expired` (too late; neither approved nor rejected) or
+`already_decided` (it was decided before this call, which changed nothing).
+A projection simulation cannot run yet, so approving it answers `failed`.
+
 ### Offline load test
 
 ```sh

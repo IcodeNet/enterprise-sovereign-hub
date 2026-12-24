@@ -183,21 +183,23 @@ export function reviewQueueErrorMessage(status: number): string {
   return `The reviewer queue could not be read (HTTP ${status}).`;
 }
 
-/** A failed decision or status change, in words (0: no answer at all). */
-export function decisionErrorMessage(status: number, what: "approval" | "challenge"): string {
-  if (status === 0)
-    return `The server could not be reached, so the ${what} may not have changed. The list is read again.`;
-  if (status === 403) return `Only a reviewer may decide this ${what} (HTTP 403).`;
-  if (status === 404)
-    return `This ${what} was not found: another reviewer may have dealt with it. The list is read again.`;
-  return `The ${what} could not be changed (HTTP ${status}). Nothing was changed; try again.`;
-}
-
+/**
+ * A decision the reviewer is about to make. `reference` and `customerId` are
+ * only for the confirmation question, so it names the entry being decided.
+ */
 export type Decision =
-  | { kind: "approval"; id: string; decision: "approved" | "rejected" }
+  | {
+      kind: "approval";
+      id: string;
+      reference: string;
+      customerId: string;
+      decision: "approved" | "rejected";
+    }
   | {
       kind: "challenge";
       id: string;
+      reference: string;
+      customerId: string;
       status: "in_review" | "closed";
     };
 
@@ -224,11 +226,12 @@ export function decisionRequest(
 
 /** What the reviewer is asked before a decision is sent, so one click never decides. */
 export function confirmQuestion(decision: Decision): string {
+  const whose = `for customer ${decision.customerId}`;
   if (decision.kind === "approval")
     return decision.decision === "approved"
-      ? "Approve this request? It runs for the customer straight away, and cannot be undone here."
-      : "Reject this request? The customer is told it was not approved.";
+      ? `Approve request reference ${decision.reference} ${whose}? It runs for the customer straight away, and cannot be undone here.`
+      : `Reject request reference ${decision.reference} ${whose}? The customer is told it was not approved.`;
   return decision.status === "closed"
-    ? "Close this challenge? It leaves the queue."
-    : "Mark this challenge as in review?";
+    ? `Close challenge ${decision.reference} ${whose}? It leaves the queue. The customer is not told, and any reviewer note already written is kept (the page adds none).`
+    : `Mark challenge ${decision.reference} ${whose} as in review?`;
 }

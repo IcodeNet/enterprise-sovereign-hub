@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { useDevReviewQueue } from "../hooks/useDevReviewQueue";
-import { authHeaders, ROUTES } from "../model/api";
+import {
+  decisionReducer,
+  initialDecisionState,
+  sendReviewDecision,
+} from "../model/review-decision";
 import {
   approvalRows,
   approvalsSummary,
   challengeRows,
   challengesSummary,
   confirmQuestion,
-  decisionErrorMessage,
-  decisionRequest,
   nextChallengeStatuses,
   REVIEW_QUEUE_INVENTORY_URL,
   statusMoveLabel,
@@ -88,7 +90,13 @@ function ApprovalItem({ item, actions }: { item: QueuedApproval; actions: Action
               type="button"
               className="eu-button"
               onClick={() =>
-                actions.onAsk?.({ kind: "approval", id: item.approvalId, decision: "approved" })
+                actions.onAsk?.({
+                  kind: "approval",
+                  id: item.approvalId,
+                  reference: item.reference,
+                  customerId: item.customerId,
+                  decision: "approved",
+                })
               }
             >
               Approve
@@ -97,7 +105,13 @@ function ApprovalItem({ item, actions }: { item: QueuedApproval; actions: Action
               type="button"
               className="eu-button"
               onClick={() =>
-                actions.onAsk?.({ kind: "approval", id: item.approvalId, decision: "rejected" })
+                actions.onAsk?.({
+                  kind: "approval",
+                  id: item.approvalId,
+                  reference: item.reference,
+                  customerId: item.customerId,
+                  decision: "rejected",
+                })
               }
             >
               Reject
@@ -125,7 +139,15 @@ function ChallengeItem({ item, actions }: { item: QueuedChallenge; actions: Acti
                 key={status}
                 type="button"
                 className="eu-button"
-                onClick={() => actions.onAsk?.({ kind: "challenge", id: item.challengeId, status })}
+                onClick={() =>
+                  actions.onAsk?.({
+                    kind: "challenge",
+                    id: item.challengeId,
+                    reference: item.reference,
+                    customerId: item.customerId,
+                    status,
+                  })
+                }
               >
                 {statusMoveLabel(status)}
               </button>
@@ -199,45 +221,21 @@ export function ReviewQueueList({
 export function ReviewQueuePanel({ token }: Props) {
   const [open, setOpen] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [asking, setAsking] = useState<Decision | null>(null);
-  const [sending, setSending] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [decision, dispatch] = useReducer(decisionReducer, token, initialDecisionState);
   const { view, error, loading } = useDevReviewQueue(token, open, refresh);
-
-  const currentToken = useRef(token);
+  const { asking, sending, notice } = decision;
 
   // A changed token drops a half-made decision and its message: they were another person's.
-  useEffect(() => {
-    currentToken.current = token;
-    setAsking(null);
-    setNotice(null);
-  }, [token]);
+  useEffect(() => dispatch({ type: "token", token }), [token]);
 
   async function send() {
-    if (!asking || !token) return;
-    const decision = asking;
-    const request = decisionRequest(decision, ROUTES);
-    setSending(true);
-    try {
-      const response = await fetch(request.url, {
-        method: request.method,
-        headers: authHeaders(token, { "content-type": "application/json" }),
-        body: request.body,
-      });
-      // An answer that arrives after the token changed is not shown to the new person.
-      if (currentToken.current !== token) return;
-      setNotice(
-        response.ok
-          ? "Sent. The list was read again."
-          : decisionErrorMessage(response.status, decision.kind),
-      );
-    } catch {
-      if (currentToken.current === token) setNotice(decisionErrorMessage(0, decision.kind));
-    } finally {
-      setSending(false);
-      setAsking(null);
-      setRefresh((n) => n + 1);
-    }
+    if (!asking || !token || sending) return;
+    dispatch({ type: "send" });
+    // Never throws: a time-out or a lost connection comes back as a message too.
+    const message = await sendReviewDecision(asking, token);
+    // The reducer drops an answer meant for an earlier token, so the next person never sees it.
+    dispatch({ type: "answered", token, notice: message });
+    setRefresh((n) => n + 1);
   }
 
   return (
@@ -256,7 +254,7 @@ export function ReviewQueuePanel({ token }: Props) {
           {error}
         </p>
       ) : null}
-      {notice && view ? (
+      {notice ? (
         <p className={styles.metaText} role="status" data-testid="review-queue-notice">
           {notice}
         </p>
@@ -265,13 +263,10 @@ export function ReviewQueuePanel({ token }: Props) {
         <ReviewQueueList
           view={view}
           actions={{
-            onAsk: (decision) => {
-              setNotice(null);
-              setAsking(decision);
-            },
+            onAsk: (next) => dispatch({ type: "ask", decision: next }),
             asking,
             onConfirm: () => void send(),
-            onCancel: () => setAsking(null),
+            onCancel: () => dispatch({ type: "cancel" }),
             sending,
           }}
         />

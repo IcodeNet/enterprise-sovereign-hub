@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 251,
-    "combinedSha256": "15e26567363f04067e3828d05d80301f940003524756bc5252d9a7f37d5deb99",
+    "combinedSha256": "562475a58d1c6fed222a41a8378a5a9ed2184471541750a201a3cfef6200149d",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -212,7 +212,7 @@
       {
         "path": "apps/api/src/challenge/service.ts",
         "kind": "code",
-        "sha256": "478ac19aa6b5d49ed011d76f979887955c47e5de79ff2de1172efe0a59376a84"
+        "sha256": "a5a164070551382c54e23c6154ba48def3e317380ae84ff819c50b2ba859892f"
       },
       {
         "path": "apps/api/src/challenge/store.ts",
@@ -512,7 +512,7 @@
       {
         "path": "apps/api/src/routes/approval.ts",
         "kind": "code",
-        "sha256": "4ff78c767dbbaf2f644e8f662ab1ace3649c175836ab8caacf788af6435de631"
+        "sha256": "a8ac0f8707d6645c4a29e6587faae12ac32af543b7b878d830a6dd6ce0feb1aa"
       },
       {
         "path": "apps/api/src/routes/challenge.ts",

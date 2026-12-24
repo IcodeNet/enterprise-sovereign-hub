@@ -75,7 +75,9 @@ export class ChallengeService {
       const updated: ChallengeRecord = {
         ...existing,
         status: input.status,
-        reviewerNote: input.reviewerNote,
+        // No note given (the reviewer queue sends only the status): the note
+        // already written stays. Review of PR #213, point B4.
+        reviewerNote: input.reviewerNote ?? existing.reviewerNote,
         reviewedBy: input.reviewedBy,
         updatedAt: new Date().toISOString(),
       };
