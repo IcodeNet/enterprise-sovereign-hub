@@ -48,6 +48,8 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   progress, like `approved`. Replace every API server at once (no rolling deploy, as
   [`docs/upgrading.md`](docs/upgrading.md) already says): a server on the older version
   does not claim before running, so beside a new one an action could still run twice.
+  After upgrading, have any chat page that was open during the upgrade reloaded: an
+  older page reads `executing` as finished and stops watching the request.
 - **The sign-in token list must be a JSON object.** The sign-in token list
   (`EUNOMIA_AUTH_TOKENS_JSON`) must be a JSON object of token entries; a list in any
   other shape now stops start-up, as a missing list does. An entry whose role is
@@ -289,6 +291,22 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   ([#46](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/46)).
 
 ### Fixed
+
+- **Approvals: follow-ups from the reviews of the run-once change** (issues
+  [#230](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/230) and
+  [#231](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/231)). The
+  customer's live feed no longer gets two lines when another call finishes the run of
+  a request: the call that finished it sends the one line. The feed is described as
+  best effort across servers, since the event bus reaches only the same server. A
+  claim now carries a random claim id (`executionClaimId`), and the result is written
+  only while the request still holds it; records without one still read as before.
+  A recorded run logs one line with the approval id, action type and outcome (no
+  customer data). Every API server logs a warning at start and every 5 minutes while
+  any request has been `executing` for more than 10 minutes; it changes nothing. The
+  reviewer queue now shares the approval service's store object. The
+  [runbook](docs/runbooks/approval-stuck-executing.md) says what to tell the customer
+  when it is unknown whether an action ran, and notes that a partly run action is
+  recorded as `failed`. The upgrade guide asks for open chat pages to be reloaded.
 
 - **Approvals: an approved action runs once, even with several API servers.** Before,
   each server ran the action and only then wrote the result, so two servers sharing

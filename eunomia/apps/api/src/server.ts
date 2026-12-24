@@ -57,7 +57,11 @@ import { PostgresCustomerGrantStore } from "./platform/postgres-customer-grants.
 import type { GuardrailResult } from "./guardrails/guardrails.js";
 import type { Intent } from "./agent/intent-classifier.js";
 import type { IntentPolicyDecision } from "./agent/action-policy.js";
-import { ApprovalService } from "./approval/service.js";
+import { ApprovalService, type ApprovalLog } from "./approval/service.js";
+import {
+  STUCK_EXECUTING_CHECK_EVERY_MS,
+  warnAboutStuckExecuting,
+} from "./approval/stuck-executing.js";
 import {
   assertExecutorsCover,
   defaultApprovalExecutors,
@@ -409,11 +413,12 @@ function createServices(
   approvalRepository?: ApprovalRepository,
   challengeRepository?: ChallengeRepository,
   policyAuditStore?: PolicyAuditStore,
+  approvalLog?: ApprovalLog,
 ): AppServices {
   return {
     approvalService: new ApprovalService(
       approvalRepository ?? new FileApprovalStore(paths.approvalStorePath),
-      { executors },
+      { executors, ...(approvalLog ? { log: approvalLog } : {}) },
     ),
     challengeService: new ChallengeService(
       challengeRepository ?? new FileChallengeStore(paths.challengeStorePath),
@@ -902,6 +907,13 @@ export function buildApp(options: BuildAppOptions = {}) {
     pool && !options.traceStorePath ? new PostgresTraceRepository(pool) : undefined;
   const approvalRepository =
     pool && !options.approvalStorePath ? new PostgresApprovalRepository(pool) : undefined;
+  /**
+   * The one approvals object this server uses: the approval service, the
+   * reviewer queue and the stuck-request check all share it, so with the
+   * record file there is one store object and one write queue (issue #230).
+   */
+  const approvals =
+    approvalRepository ?? new JsonApprovalRepository(new FileApprovalStore(approvalStorePath));
   const policyAuditStore =
     pool && !options.policyAuditPath ? new PostgresPolicyAuditStore(pool) : undefined;
   const services = createServices(
@@ -913,10 +925,27 @@ export function buildApp(options: BuildAppOptions = {}) {
     },
     executors,
     traceRepository,
-    approvalRepository,
+    approvals,
     pool && !options.challengeStorePath ? new PostgresChallengeRepository(pool) : undefined,
     policyAuditStore,
+    app.log,
   );
+  /**
+   * A request whose result could not be recorded stays "executing" for ever
+   * and nothing runs it again (docs/runbooks/approval-stuck-executing.md).
+   * Each server counts such requests at start and every few minutes and logs
+   * a warning when there are any. It only reads.
+   */
+  let stuckTimer: ReturnType<typeof setInterval> | undefined;
+  app.addHook("onReady", async () => {
+    void warnAboutStuckExecuting(approvals, app.log);
+    stuckTimer = setInterval(
+      () => void warnAboutStuckExecuting(approvals, app.log),
+      STUCK_EXECUTING_CHECK_EVERY_MS,
+    );
+    stuckTimer.unref();
+  });
+  app.addHook("onClose", async () => clearInterval(stuckTimer));
   /**
    * Human review requests go to a Langfuse annotation queue through an outbox
    * file, so a Langfuse outage never loses one (roadmap 17b).
@@ -1305,8 +1334,7 @@ export function buildApp(options: BuildAppOptions = {}) {
   // staff page /admin (item 9; the owner's decision, 24 December 2026). It reads the same stores
   // as the approval and challenge services (Postgres with a database, else the record files).
   registerDevReviewQueueRoutes(app, {
-    approvals:
-      approvalRepository ?? new JsonApprovalRepository(new FileApprovalStore(approvalStorePath)),
+    approvals,
     challenges: {
       // A reviewer's list is everyone's challenges (listScope); the customer id is not used.
       listAll: () => services.challengeService.listForUser({ customerId: "", role: "reviewer" }),
