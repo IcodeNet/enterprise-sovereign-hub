@@ -87,6 +87,11 @@ export type ForwardOptions = {
    * sign-in on and nobody signed in, still call the API, without a token.
    */
   allowAnonymous?: boolean;
+  /**
+   * For a reviewer's decision: pass the call on only when the person behind it
+   * is the one who opened the decision (upstream-auth.ts, `openedByRefusal`).
+   */
+  requireOpenedBy?: boolean;
 };
 
 /**
@@ -98,8 +103,10 @@ export type ForwardOptions = {
  * `upstreamUnavailable: true`, like the other routes.
  */
 export function forwardToApi(request: Request, options: ForwardOptions): Promise<Response> {
-  return withUpstreamAuth(request, { allowAnonymous: options.allowAnonymous }, (auth) =>
-    forwardWithAuth(request, options, auth),
+  return withUpstreamAuth(
+    request,
+    { allowAnonymous: options.allowAnonymous, requireOpenedBy: options.requireOpenedBy },
+    (auth) => forwardWithAuth(request, options, auth),
   );
 }
 
