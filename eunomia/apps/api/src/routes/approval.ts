@@ -126,6 +126,23 @@ export function decisionAnnouncement(
   return `Reviewer ${decision} ${record.actionType} (${record.status})`;
 }
 
+/**
+ * The fields of a stored approval that only the server uses, so no answer
+ * sends them (issue #234): `executionClaimId` is the random id of the server
+ * running the action, and `executionStartedAt` the time it claimed it (both
+ * internal; the runbook reads them from the database, not from an answer).
+ */
+const INTERNAL_APPROVAL_FIELDS = ["executionClaimId", "executionStartedAt"] as const;
+
+/** An approval as the API sends it: the stored record without its internal claim fields. */
+export type PublicApprovalView = Omit<ApprovalRecord, (typeof INTERNAL_APPROVAL_FIELDS)[number]>;
+
+/** The record to send in an answer: a copy without the internal claim fields. */
+export function publicApprovalView(record: ApprovalRecord): PublicApprovalView {
+  const { executionClaimId: _claimId, executionStartedAt: _claimedAt, ...view } = record;
+  return view;
+}
+
 export function registerApprovalRoutes(
   app: FastifyInstance,
   approvalService: ApprovalService,
@@ -179,7 +196,10 @@ export function registerApprovalRoutes(
         const ran = await approvalService.executeOnce(final.approvalId);
         final = ran.record;
         completed = ran.completed;
-        // This call tried to run it and did not finish it: another call claimed it.
+        // This call tried to run it and did not record a finished run: either
+        // another call claimed it first, or this call claimed and ran it but
+        // its result write was refused (the request no longer held this
+        // call's claim). Either way this call does not tell the feed.
         runTakenElsewhere = !ran.completed;
       }
       if (!final) return reply.status(404).send({ error: "approval not found" });
@@ -206,7 +226,7 @@ export function registerApprovalRoutes(
           message,
         });
       }
-      return reply.send({ ...final, outcome });
+      return reply.send({ ...publicApprovalView(final), outcome });
     },
   );
 
@@ -228,7 +248,7 @@ export function registerApprovalRoutes(
         return reply.status(403).send({ error: "forbidden" });
       }
 
-      return reply.send(record);
+      return reply.send(publicApprovalView(record));
     },
   );
 }

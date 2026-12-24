@@ -29,6 +29,8 @@ create table if not exists approvals (
 );
 create unique index if not exists approvals_one_pending
   on approvals (customer_id, idempotency_key) where status = 'pending';
+create index if not exists approvals_executing
+  on approvals (approval_id) where status = 'executing';
 `;
 
 export class PostgresApprovalRepository
@@ -67,7 +69,13 @@ export class PostgresApprovalRepository
     return result.rows.map((row) => row.record);
   }
 
-  /** Requests still "executing" with a claim older than `beforeIso`. Read only. */
+  /**
+   * Requests still "executing" with a claim older than `beforeIso`, or with
+   * no claim time at all (claimed before that field existed). Read only.
+   * Every server runs this every few minutes, so it reads the small partial
+   * index `approvals_executing` (only the "executing" rows) instead of
+   * scanning the whole table (issue #234).
+   */
   public async countExecutingBefore(beforeIso: string) {
     await this.ready();
     const result = await this.pool.query<{ count: string }>(
