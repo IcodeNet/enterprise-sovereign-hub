@@ -66,7 +66,9 @@ test("every id is shown with what it means", () => {
   const challenge = Object.fromEntries(challengeRows(CHALLENGE).map((r) => [r.id, r.value]));
   assert.equal(challenge.details, "none given");
   assert.match(challenge.status!, /^open \(nobody has picked it up yet\)$/);
-  assert.match(challenge.trace!, /Observability pane/);
+  // /admin has no Observability pane, so the row says who can look the trace up instead.
+  assert.doesNotMatch(challenge.trace!, /Observability pane/);
+  assert.match(challenge.trace!, /give this trace id to whoever runs the server's traces/);
   for (const row of [...approvalRows(APPROVAL), ...challengeRows(CHALLENGE)])
     assert.ok(row.label.length > 0 && row.value.length > 0, row.id);
 });

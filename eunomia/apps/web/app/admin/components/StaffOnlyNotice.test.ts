@@ -28,12 +28,14 @@ async function render(access: AdminAccess): Promise<string> {
       access,
       signInHref: "/api/auth/sign-in?returnTo=%2Fadmin",
       onToken: () => undefined,
+      onChangeToken: () => undefined,
+      onRetry: () => undefined,
     }),
   );
 }
 
 test("a customer sees 'Staff only' and a way back, and no panel", async () => {
-  const html = await render({ kind: "not-staff" });
+  const html = await render({ kind: "not-staff", canChangeToken: false });
   assert.match(html, /<h2[^>]*>Staff only<\/h2>/);
   assert.match(html, /this page is for staff only/);
   assert.match(html, /href="\/chat"/);
@@ -54,4 +56,27 @@ test("sign-in off: a labelled password field for the staff token", async () => {
   assert.match(html, /<input[^>]*id="admin-staff-token"[^>]*type="password"/);
   assert.match(html, /aria-describedby="admin-staff-token-help"/);
   assert.match(html, /That token was not accepted/);
+});
+
+test("sign-in on, a customer signed in: no token field and no 'Change token'", async () => {
+  const html = await render({ kind: "not-staff", canChangeToken: false });
+  assert.equal(html.includes("<input"), false);
+  assert.equal(html.includes("admin-change-token"), false);
+});
+
+test("sign-in off, a customer's token refused: 'Change token' brings the token field back", async () => {
+  const html = await render({ kind: "not-staff", canChangeToken: true });
+  assert.match(
+    html,
+    /<button[^>]*type="button"[^>]*data-testid="admin-change-token"[^>]*>Change token<\/button>/,
+  );
+  assert.match(html, /href="\/chat"/);
+});
+
+test("the session could not be read: an alert and a Retry button, no token field", async () => {
+  const html = await render({ kind: "session-failed" });
+  assert.match(html, /role="alert"[^>]*>The staff page could not find out whether sign-in is on/);
+  assert.match(html, /<button[^>]*data-testid="admin-retry"[^>]*>Retry<\/button>/);
+  assert.equal(html.includes("<input"), false);
+  assert.equal(html.includes("admin-sign-in"), false);
 });

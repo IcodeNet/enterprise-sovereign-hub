@@ -37,7 +37,7 @@ import styles from "./admin.module.css";
 export function AdminPage() {
   const installation = useInstallation();
   const [typedToken, setTypedToken] = useState("");
-  const { access, session, token } = useAdminAccess(typedToken);
+  const { access, session, token, viewer, retrySession, checkViewer } = useAdminAccess(typedToken);
   /** Set once React runs in the page, so a browser test knows clicks and typing will be seen. */
   const [ready, setReady] = useState(false);
   const [path, setPath] = useState("/admin");
@@ -81,7 +81,11 @@ export function AdminPage() {
                   Approvals and challenges waiting for a decision. Each button asks you to confirm
                   first, and the server checks again that you are a reviewer.
                 </p>
-                <ReviewQueuePanel token={token} />
+                <ReviewQueuePanel
+                  token={token}
+                  viewer={viewer ?? token}
+                  checkViewer={checkViewer}
+                />
               </section>
               <section className={styles.card} aria-labelledby="reviewer-panels-heading">
                 <h2 id="reviewer-panels-heading" className={styles.cardTitle}>
@@ -117,6 +121,8 @@ export function AdminPage() {
               access={access}
               signInHref={signInHref(path)}
               onToken={setTypedToken}
+              onChangeToken={() => setTypedToken("")}
+              onRetry={retrySession}
             />
           )}
         </main>

@@ -17,7 +17,7 @@
  * the customer (apps/api/src/auth/identity.ts). Whether to add an
  * administrator role is doc 23, item 7, an owner decision.
  */
-import type { SessionInfo } from "../../chat/model/sign-in";
+import { parseSessionInfo, SESSION_PATH, type SessionInfo } from "../../chat/model/sign-in";
 
 /** The route the page asks to learn whether the person is staff: the Policy Studio, reviewers only. */
 export const STAFF_CHECK_ROUTE = "/api/dev/policy";
@@ -29,6 +29,48 @@ export const STAFF_CHECK_ROUTE = "/api/dev/policy";
  */
 export const SESSION_TOKEN = "signed-in-session";
 
+/**
+ * The session as the page knows it: null while it loads, the web server's
+ * answer once it came, or SESSION_FAILED when the request for it failed (no
+ * answer, or an answer that was not a success). A failed request is not "sign-in
+ * is off": with sign-in on, a token typed in would be ignored by the web server.
+ */
+export const SESSION_FAILED = "session-failed";
+export type SessionState = SessionInfo | null | typeof SESSION_FAILED;
+
+/**
+ * Asks the web server who is signed in (`GET /api/auth/session`). Never
+ * throws: no answer, or an answer that is not a success, comes back as
+ * SESSION_FAILED, so the page can offer to try again.
+ */
+export async function readSession(
+  fetch: typeof globalThis.fetch = globalThis.fetch,
+): Promise<SessionInfo | typeof SESSION_FAILED> {
+  try {
+    const response = await fetch(SESSION_PATH, { cache: "no-store" });
+    if (!response.ok) return SESSION_FAILED;
+    return parseSessionInfo(await response.json());
+  } catch {
+    return SESSION_FAILED;
+  }
+}
+
+/**
+ * Who the page is acting for, so a staged decision can be tied to that person
+ * (model/review-decision.ts). With sign-in on, the signed-in person's id from
+ * the provider (`subject`); with sign-in off, the typed token itself (the only
+ * thing that says who it is). Null when nobody is signed in or no token was
+ * given. The fixed SESSION_TOKEN cannot do this job: it is the same word for
+ * every signed-in person.
+ */
+export function viewerOf(session: SessionInfo, typedToken: string): string | null {
+  if (session.signInEnabled) {
+    return session.signedIn ? `signed-in:${session.subject ?? "unknown"}` : null;
+  }
+  const token = typedToken.trim();
+  return token === "" ? null : `token:${token}`;
+}
+
 /** What the staff check answered for one token: an HTTP status, or no answer at all. */
 export type StaffCheck = { token: string; status: number } | { token: string; failed: true };
 
@@ -39,12 +81,17 @@ export type AdminAccess =
   | { kind: "needs-token"; rejected: boolean }
   /** Sign-in is on and nobody is signed in (or the session has ended). */
   | { kind: "signed-out" }
-  /** Signed in, but not staff: a customer. */
-  | { kind: "not-staff" }
+  /**
+   * Signed in, but not staff: a customer. `canChangeToken`: sign-in is off, so
+   * the person typed that token and may give another one.
+   */
+  | { kind: "not-staff"; canChangeToken: boolean }
   /** Staff: the panels are drawn. */
   | { kind: "staff" }
   /** The check could not be made; `message` says why, in words. */
-  | { kind: "unavailable"; message: string };
+  | { kind: "unavailable"; message: string }
+  /** The request for the session failed, so the page cannot tell whether sign-in is on; it offers Retry. */
+  | { kind: "session-failed" };
 
 /**
  * The token the page checks and the panels read with: the session's fixed
@@ -59,11 +106,12 @@ export function tokenToCheck(session: SessionInfo, typedToken: string): string |
 
 /** What the page shows, from the session (null while it loads), the typed token and the last check. */
 export function adminAccess(
-  session: SessionInfo | null,
+  session: SessionState,
   typedToken: string,
   check: StaffCheck | null,
 ): AdminAccess {
   if (session === null) return { kind: "checking" };
+  if (session === SESSION_FAILED) return { kind: "session-failed" };
   if (session.signInEnabled && !session.signedIn) return { kind: "signed-out" };
   const token = tokenToCheck(session, typedToken);
   if (token === null) return { kind: "needs-token", rejected: false };
@@ -83,7 +131,7 @@ export function adminAccess(
         ? { kind: "signed-out" }
         : { kind: "needs-token", rejected: true };
     case 403:
-      return { kind: "not-staff" };
+      return { kind: "not-staff", canChangeToken: !session.signInEnabled };
     case 404:
       return {
         kind: "unavailable",
@@ -108,7 +156,11 @@ export function staffOnlyMessage(access: AdminAccess): string | null {
     case "signed-out":
       return "Sign in with a staff account to continue.";
     case "not-staff":
-      return "You are signed in, but this page is for staff only. Nothing here is shown to customers.";
+      return access.canChangeToken
+        ? "That token belongs to a customer, and this page is for staff only. Nothing here is shown to customers. To use a staff token, choose Change token."
+        : "You are signed in, but this page is for staff only. Nothing here is shown to customers.";
+    case "session-failed":
+      return "The staff page could not find out whether sign-in is on for this server (the request for your session failed). Try again.";
     case "unavailable":
       return access.message;
     case "checking":
