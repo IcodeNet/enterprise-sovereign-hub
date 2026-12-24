@@ -15,6 +15,12 @@
  * - B5: what the panel keeps between clicks (the question being asked, the
  *   send in progress, the message) is a reducer, so a half-made decision and a
  *   late answer are dropped when the signed-in person changes.
+ *
+ * From the review of PR #225: a staged decision is tied to the person who
+ * opened it (`viewer`, the signed-in person's id, not the fixed word sent in
+ * place of a session token), and the session is read again just before
+ * sending (`stopBeforeSend`), so a decision opened by one reviewer is never
+ * sent with another's session.
  */
 import { authHeaders, ROUTES } from "./api";
 import { type Decision, decisionRequest } from "./review-queue";
@@ -33,6 +39,8 @@ const APPROVAL_STANDING: Record<string, string> = {
   failed: "failed (approved, but it could not run, so nothing was done for the customer)",
   rejected: "rejected (it will not run)",
   approved: "approved (it has not run yet)",
+  executing:
+    "executing (approved, and a server is running it now; if it still reads executing after a few minutes, the server may have stopped while running it: it is not run again by itself, and whoever runs the server must check whether it ran)",
   expired: "expired (too late to approve or reject)",
   pending: "pending (still waiting for a decision)",
 };
@@ -43,10 +51,15 @@ function approvalStanding(status: unknown): string {
     : "unknown (the answer did not say)";
 }
 
-/** What to do when the result is not known: the list is read again after every decision. */
+/**
+ * What to do when the result is not known: the list is read again after
+ * every decision. An approval can leave the list without being decided: the
+ * list leaves out a request once its deadline has passed. So absence from the
+ * list says "decided or expired", never "decided" alone.
+ */
 function howToCheck(decision: Decision): string {
   return decision.kind === "approval"
-    ? `The list was read again: if request reference ${decision.reference} is no longer in it, it was decided (it may have run for the customer). If it is still there, it had not been decided when the list was read, but the server may still be working on it, so read the list again in a moment before deciding it again.`
+    ? `The list was read again: if request reference ${decision.reference} is no longer in it, it may have been decided (and may have run for the customer), or it may have expired (a request leaves the list once its deadline passes, without being decided). If it is still there, it had not been decided when the list was read, but the server may still be working on it, so read the list again in a moment before deciding it again.`
     : `The list was read again: look at challenge ${decision.reference}'s status there to see whether it changed.`;
 }
 
@@ -118,7 +131,7 @@ export function decisionMessage(decision: Decision, answer: DecisionAnswer): str
     case "rejected":
       return `${ref} was rejected. It will not run, and the customer is told it was not approved.`;
     case "approved":
-      return `${ref} was approved; it has not run yet. The list was read again.`;
+      return `${ref} was approved; it has not finished running yet. It stands as ${approvalStanding(fields.status)}. The list was read again.`;
     case "expired":
       return `${ref} had expired before your decision reached the server, so it was neither approved nor rejected. The customer is told it expired and can ask again.`;
     case "already_decided":
@@ -174,24 +187,55 @@ export async function sendReviewDecision(
   }
 }
 
-/** What the panel keeps between clicks, for the person signed in as `token`. */
+/** What the panel keeps between clicks, for the person it acts for (`viewer`). */
 export type DecisionState = {
-  token: string;
+  /**
+   * Who opened the decision: on /admin, the signed-in person or the typed
+   * token (admin/model/admin-access.ts, `viewerOf`), never the fixed word sent
+   * in place of a session token, which is the same for every signed-in person.
+   */
+  viewer: string;
   /** The decision waiting for the reviewer's confirmation, if any. */
   asking: Decision | null;
   sending: boolean;
   notice: string | null;
 };
 
+/** Who is signed in just before a decision is sent, or that the page could not find out. */
+export type ViewerCheck = { kind: "viewer"; viewer: string | null } | { kind: "failed" };
+
 export type DecisionEvent =
   | { type: "ask"; decision: Decision }
   | { type: "cancel" }
   | { type: "send" }
-  | { type: "answered"; token: string; notice: string }
-  | { type: "token"; token: string };
+  | { type: "answered"; viewer: string; notice: string }
+  | { type: "viewer"; viewer: string }
+  /** Someone else signed in, or the person signed out, after the decision was opened. */
+  | { type: "session-changed"; viewer: string | null; notice: string }
+  /** Nothing was sent (the session could not be read); the question stays open. */
+  | { type: "not-sent"; notice: string };
 
-export const initialDecisionState = (token: string): DecisionState => ({
-  token,
+/** Said when the signed-in person changed between opening a decision and confirming it. */
+export const SESSION_CHANGED_MESSAGE =
+  "Who is signed in on this page changed since this decision was opened (someone signed in or out), so it was not sent and nothing was changed. Read the list and choose again.";
+/** Said when the session could not be read just before sending. */
+export const SESSION_UNCHECKED_MESSAGE =
+  "Nothing was sent: the page could not check who is signed in (the request for your session failed). Choose Yes, send it to try again.";
+
+/**
+ * Just before a decision is sent, the page reads the session again. This says
+ * whether to go on (null) or what to do instead: drop the decision when the
+ * person differs from the one who opened it, or keep it unsent when the
+ * session could not be read.
+ */
+export function stopBeforeSend(openedBy: string, check: ViewerCheck): DecisionEvent | null {
+  if (check.kind === "failed") return { type: "not-sent", notice: SESSION_UNCHECKED_MESSAGE };
+  if (check.viewer === openedBy) return null;
+  return { type: "session-changed", viewer: check.viewer, notice: SESSION_CHANGED_MESSAGE };
+}
+
+export const initialDecisionState = (viewer: string): DecisionState => ({
+  viewer,
   asking: null,
   sending: false,
   notice: null,
@@ -199,9 +243,9 @@ export const initialDecisionState = (token: string): DecisionState => ({
 
 /**
  * The panel's decision steps. A click asks first (nothing is sent until the
- * reviewer confirms); a changed token drops the half-made decision and its
+ * reviewer confirms); a changed viewer drops the half-made decision and its
  * message, which were another person's; an answer that arrives for an earlier
- * token is not shown.
+ * viewer is not shown.
  */
 export function decisionReducer(state: DecisionState, event: DecisionEvent): DecisionState {
   switch (event.type) {
@@ -212,10 +256,15 @@ export function decisionReducer(state: DecisionState, event: DecisionEvent): Dec
     case "send":
       return state.asking ? { ...state, sending: true } : state;
     case "answered":
-      return event.token === state.token
+      return event.viewer === state.viewer
         ? { ...state, asking: null, sending: false, notice: event.notice }
         : state;
-    case "token":
-      return event.token === state.token ? state : initialDecisionState(event.token);
+    case "viewer":
+      return event.viewer === state.viewer ? state : initialDecisionState(event.viewer);
+    case "session-changed":
+      // Keyed to the new person at once, so the page's own update to them keeps this message.
+      return { ...initialDecisionState(event.viewer ?? state.viewer), notice: event.notice };
+    case "not-sent":
+      return { ...state, sending: false, notice: event.notice };
   }
 }

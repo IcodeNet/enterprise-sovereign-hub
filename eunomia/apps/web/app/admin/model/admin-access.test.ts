@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   adminAccess,
+  readSession,
+  SESSION_FAILED,
   SESSION_TOKEN,
   staffOnlyMessage,
   tokenToCheck,
+  viewerOf,
   type AdminAccess,
 } from "./admin-access";
 
@@ -28,6 +31,7 @@ test("sign-in on and signed in: the session is checked, never a typed token", ()
   });
   assert.deepEqual(adminAccess(SIGNED_IN, "", { token: SESSION_TOKEN, status: 403 }), {
     kind: "not-staff",
+    canChangeToken: false,
   });
   // The session ended between loading the page and the check.
   assert.deepEqual(adminAccess(SIGNED_IN, "", { token: SESSION_TOKEN, status: 401 }), {
@@ -44,7 +48,7 @@ test("sign-in off: a token must be typed; a refused one says so", () => {
   });
   assert.deepEqual(
     adminAccess(SIGN_IN_OFF, "demo-customer-001", { token: "demo-customer-001", status: 403 }),
-    { kind: "not-staff" },
+    { kind: "not-staff", canChangeToken: true },
   );
   assert.deepEqual(
     adminAccess(SIGN_IN_OFF, "demo-reviewer-001", { token: "demo-reviewer-001", status: 200 }),
@@ -76,9 +80,57 @@ test("only staff are shown no 'staff only' message; every other state has one", 
     { kind: "needs-token", rejected: false },
     { kind: "needs-token", rejected: true },
     { kind: "signed-out" },
-    { kind: "not-staff" },
+    { kind: "not-staff", canChangeToken: false },
+    { kind: "not-staff", canChangeToken: true },
     { kind: "unavailable", message: "x" },
+    { kind: "session-failed" },
   ];
   for (const state of states) assert.ok(staffOnlyMessage(state), state.kind);
   assert.equal(staffOnlyMessage({ kind: "staff" }), null);
+});
+
+test("a customer token refused with sign-in off says how to give another; with sign-in on it does not", () => {
+  assert.match(
+    staffOnlyMessage({ kind: "not-staff", canChangeToken: true }) ?? "",
+    /choose Change token/,
+  );
+  assert.doesNotMatch(
+    staffOnlyMessage({ kind: "not-staff", canChangeToken: false }) ?? "",
+    /Change token/,
+  );
+});
+
+test("a failed session request is not 'sign-in off': no token form, and the page says to try again", () => {
+  assert.deepEqual(adminAccess(SESSION_FAILED, "demo-reviewer-001", null), {
+    kind: "session-failed",
+  });
+  assert.match(staffOnlyMessage({ kind: "session-failed" }) ?? "", /Try again/);
+});
+
+/** A fake `fetch` that answers with `answer` (or throws it). */
+const answering = (answer: Response | Error) =>
+  (async () => {
+    if (answer instanceof Error) throw answer;
+    return answer;
+  }) as unknown as typeof globalThis.fetch;
+
+test("readSession: an answer is read; no answer or a failed answer is SESSION_FAILED, never sign-in off", async () => {
+  const ok = new Response(JSON.stringify({ signInEnabled: true, signedIn: true, subject: "p-1" }));
+  assert.deepEqual(await readSession(answering(ok)), {
+    signInEnabled: true,
+    signedIn: true,
+    subject: "p-1",
+  });
+  assert.equal(await readSession(answering(new TypeError("Failed to fetch"))), SESSION_FAILED);
+  assert.equal(await readSession(answering(new Response("{}", { status: 502 }))), SESSION_FAILED);
+  assert.equal(await readSession(answering(new Response("not json"))), SESSION_FAILED);
+});
+
+test("the viewer names the signed-in person, not the fixed session word, so two reviewers differ", () => {
+  const a = viewerOf(SIGNED_IN, "");
+  const b = viewerOf({ ...SIGNED_IN, subject: "person-2" }, "");
+  assert.ok(a && b && a !== b);
+  assert.equal(viewerOf(SIGNED_OUT, "demo-reviewer-001"), null);
+  assert.equal(viewerOf(SIGN_IN_OFF, "  demo-reviewer-001 "), "token:demo-reviewer-001");
+  assert.equal(viewerOf(SIGN_IN_OFF, " "), null);
 });

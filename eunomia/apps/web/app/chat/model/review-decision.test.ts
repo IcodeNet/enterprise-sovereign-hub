@@ -11,7 +11,10 @@ import {
   DECISION_TIMEOUT_MS,
   decisionReducer,
   initialDecisionState,
+  SESSION_CHANGED_MESSAGE,
+  SESSION_UNCHECKED_MESSAGE,
   sendReviewDecision,
+  stopBeforeSend,
 } from "./review-decision";
 import type { Decision } from "./review-queue";
 
@@ -93,6 +96,15 @@ test("approved but failed to run: said plainly that nothing was done", async () 
   assert.doesNotMatch(message, /has run/);
 });
 
+test("approved and still running: not told it ran, and how to read a run that stays executing", async () => {
+  const { fetch } = answering(json({ status: "executing", outcome: "approved" }));
+  const message = await sendReviewDecision(APPROVE, "reviewer-a", { fetch });
+  assert.match(message, /was approved; it has not finished running yet/);
+  assert.match(message, /executing \(approved, and a server is running it now/);
+  assert.match(message, /it is not run again by itself/);
+  assert.doesNotMatch(message, /has run/);
+});
+
 test("a 200 without an outcome is not read as success", async () => {
   const { fetch } = answering(json({ status: "executed" }));
   assert.match(
@@ -117,7 +129,12 @@ test("timeout: the result is unknown and the message says how to check; never 'n
     message,
     /cannot tell whether request reference 11111111 was decided: it may have been/,
   );
-  assert.match(message, /if request reference 11111111 is no longer in it, it was decided/);
+  // Review of PR #225: absence from the list is "decided or expired", never "decided" alone.
+  assert.match(
+    message,
+    /if request reference 11111111 is no longer in it, it may have been decided/,
+  );
+  assert.match(message, /or it may have expired/);
   // Optional point O1 of the second review: "still there" is not "not decided" for sure.
   assert.match(message, /the server may still be working on it, so read the list again/);
   assert.doesNotMatch(message, SAYS_UNCHANGED);
@@ -178,22 +195,97 @@ test("the panel's steps: ask first, send only after confirming, then the message
   assert.equal(decisionReducer(state, { type: "cancel" }).asking, null);
   state = decisionReducer(state, { type: "send" });
   assert.equal(state.sending, true);
-  state = decisionReducer(state, { type: "answered", token: "reviewer-a", notice: "done" });
-  assert.deepEqual(state, { token: "reviewer-a", asking: null, sending: false, notice: "done" });
+  state = decisionReducer(state, { type: "answered", viewer: "reviewer-a", notice: "done" });
+  assert.deepEqual(state, { viewer: "reviewer-a", asking: null, sending: false, notice: "done" });
 });
 
-test("a changed token drops the half-made decision, and a late answer is not shown to the next person", () => {
+test("a changed viewer drops the half-made decision, and a late answer is not shown to the next person", () => {
   let state = decisionReducer(initialDecisionState("reviewer-a"), {
     type: "ask",
     decision: APPROVE,
   });
   state = decisionReducer(state, { type: "send" });
-  state = decisionReducer(state, { type: "token", token: "customer-b" });
+  state = decisionReducer(state, { type: "viewer", viewer: "customer-b" });
   assert.deepEqual(state, initialDecisionState("customer-b"));
   // reviewer-a's answer arrives now: customer-b never sees it.
-  state = decisionReducer(state, { type: "answered", token: "reviewer-a", notice: "for a" });
+  state = decisionReducer(state, { type: "answered", viewer: "reviewer-a", notice: "for a" });
   assert.equal(state.notice, null);
-  // The same token again keeps what is there.
+  // The same viewer again keeps what is there.
   const asked = decisionReducer(state, { type: "ask", decision: CLOSE });
-  assert.equal(decisionReducer(asked, { type: "token", token: "customer-b" }), asked);
+  assert.equal(decisionReducer(asked, { type: "viewer", viewer: "customer-b" }), asked);
+});
+
+test("timeout, and the request expires before the list is read: no decision is claimed from its absence", async () => {
+  // The decision never reached the API, and the request's deadline then passed,
+  // so it leaves the list undecided. The message must allow for that.
+  const fetch = ((_url: string, init: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+    })) as unknown as typeof globalThis.fetch;
+  const message = await sendReviewDecision(REJECT, "reviewer-a", { fetch, timeoutMs: 5 });
+  assert.match(
+    message,
+    /it may have expired \(a request leaves the list once its deadline passes, without being decided\)/,
+  );
+  assert.doesNotMatch(message, /no longer in it, it was decided/);
+  assert.doesNotMatch(message, SAYS_UNCHANGED);
+  // The same allowance when the connection fails.
+  const lost = answering(new TypeError("Failed to fetch"));
+  assert.match(
+    await sendReviewDecision(REJECT, "reviewer-a", { fetch: lost.fetch }),
+    /may have expired/,
+  );
+});
+
+test("a staged decision belongs to the person who opened it: another sign-in before Confirm drops it", () => {
+  // Reviewer A opens a decision; reviewer B signs in in another tab; A's page presses Confirm.
+  let state = decisionReducer(initialDecisionState("signed-in:reviewer-a"), {
+    type: "ask",
+    decision: APPROVE,
+  });
+  state = decisionReducer(state, { type: "send" });
+  const stop = stopBeforeSend(state.viewer, { kind: "viewer", viewer: "signed-in:reviewer-b" });
+  assert.deepEqual(stop, {
+    type: "session-changed",
+    viewer: "signed-in:reviewer-b",
+    notice: SESSION_CHANGED_MESSAGE,
+  });
+  state = decisionReducer(state, stop!);
+  assert.equal(state.asking, null, "the decision is dropped, not sent");
+  assert.equal(state.sending, false);
+  assert.equal(state.viewer, "signed-in:reviewer-b");
+  assert.match(state.notice ?? "", /not sent and nothing was changed/);
+  // The page then follows the new session: the same viewer keeps the message.
+  assert.equal(decisionReducer(state, { type: "viewer", viewer: "signed-in:reviewer-b" }), state);
+  // Reviewer A's own late answer, if any, is never shown to B.
+  assert.equal(
+    decisionReducer(state, { type: "answered", viewer: "signed-in:reviewer-a", notice: "for a" }),
+    state,
+  );
+});
+
+test("signed out before Confirm: the decision is dropped too", () => {
+  const stop = stopBeforeSend("signed-in:reviewer-a", { kind: "viewer", viewer: null });
+  assert.equal(stop?.type, "session-changed");
+});
+
+test("the same person at Confirm: the decision goes ahead", () => {
+  assert.equal(
+    stopBeforeSend("signed-in:reviewer-a", { kind: "viewer", viewer: "signed-in:reviewer-a" }),
+    null,
+  );
+});
+
+test("the session could not be read at Confirm: nothing is sent, and the question stays open", () => {
+  let state = decisionReducer(initialDecisionState("signed-in:reviewer-a"), {
+    type: "ask",
+    decision: APPROVE,
+  });
+  state = decisionReducer(state, { type: "send" });
+  const stop = stopBeforeSend(state.viewer, { kind: "failed" });
+  assert.deepEqual(stop, { type: "not-sent", notice: SESSION_UNCHECKED_MESSAGE });
+  state = decisionReducer(state, stop!);
+  assert.equal(state.asking, APPROVE);
+  assert.equal(state.sending, false);
+  assert.match(state.notice ?? "", /Nothing was sent/);
 });

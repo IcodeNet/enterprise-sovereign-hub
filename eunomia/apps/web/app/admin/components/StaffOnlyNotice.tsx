@@ -8,14 +8,20 @@ type Props = {
   signInHref: string;
   /** Called with the typed token when sign-in is off and the person submits it. */
   onToken: (token: string) => void;
+  /** Called by "Change token" (sign-in off, a customer's token refused): the token field comes back. */
+  onChangeToken: () => void;
+  /** Called by "Retry" when the request for the session failed. */
+  onRetry: () => void;
 };
 
 /**
  * What everyone who is not staff sees on `/admin`: a plain "Staff only"
  * section, with no staff data at all. Depending on why, it offers a sign-in
- * link (sign-in on), a token field (sign-in off) or a way back to the chat.
+ * link (sign-in on), a token field (sign-in off), "Change token" after a
+ * customer's token was refused (sign-in off), "Retry" when the session could
+ * not be read, or a way back to the chat.
  */
-export function StaffOnlyNotice({ access, signInHref, onToken }: Props) {
+export function StaffOnlyNotice({ access, signInHref, onToken, onChangeToken, onRetry }: Props) {
   const [typed, setTyped] = useState("");
   const message = staffOnlyMessage(access);
 
@@ -34,9 +40,36 @@ export function StaffOnlyNotice({ access, signInHref, onToken }: Props) {
       <h2 id="staff-only-heading" className={styles.cardTitle}>
         Staff only
       </h2>
-      <p role={access.kind === "checking" ? "status" : undefined} data-testid="admin-message">
+      <p
+        role={
+          access.kind === "checking"
+            ? "status"
+            : access.kind === "session-failed"
+              ? "alert"
+              : undefined
+        }
+        data-testid="admin-message"
+      >
         {message}
       </p>
+      {access.kind === "session-failed" ? (
+        <button type="button" className="eu-button" onClick={onRetry} data-testid="admin-retry">
+          Retry
+        </button>
+      ) : null}
+      {access.kind === "not-staff" && access.canChangeToken ? (
+        <button
+          type="button"
+          className="eu-button"
+          onClick={() => {
+            setTyped("");
+            onChangeToken();
+          }}
+          data-testid="admin-change-token"
+        >
+          Change token
+        </button>
+      ) : null}
       {access.kind === "signed-out" ? (
         <a className="eu-button" href={signInHref} data-testid="admin-sign-in">
           Sign in

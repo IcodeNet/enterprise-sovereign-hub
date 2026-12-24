@@ -10,6 +10,7 @@ import type {
   ApprovalRecord,
   ApprovalRepository,
   ApprovalStatus,
+  ApprovalUpdate,
   PendingApprovalList,
 } from "./store.js";
 import { runMigration } from "../shared/postgres-migrate.js";
@@ -103,13 +104,23 @@ export class PostgresApprovalRepository implements ApprovalRepository, PendingAp
     return result.rows[0]?.record ?? null;
   }
 
-  public async update(updated: ApprovalRecord, expected: ApprovalStatus) {
+  /**
+   * One statement: the row changes only if its status is still `expected`, so
+   * of several servers making the same change, exactly one is told `applied`.
+   * This is how an approved request is claimed for running ("approved" to
+   * "executing") and how its result is recorded ("executing" to "executed" or
+   * "failed"). The status column is plain text, so "executing" needed no
+   * table change.
+   */
+  public async update(updated: ApprovalRecord, expected: ApprovalStatus): Promise<ApprovalUpdate> {
     await this.ready();
     const result = await this.pool.query<{ record: ApprovalRecord }>(
       `update approvals set status = $2, record = $3 where approval_id = $1 and status = $4
        returning record`,
       [updated.approvalId, updated.status, JSON.stringify(updated), expected],
     );
-    return result.rows[0]?.record ?? (await this.get(updated.approvalId)) ?? updated;
+    const stored = result.rows[0]?.record;
+    if (stored !== undefined) return { record: stored, applied: true };
+    return { record: (await this.get(updated.approvalId)) ?? updated, applied: false };
   }
 }

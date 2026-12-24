@@ -18,7 +18,8 @@ import { buildApp } from "../server.js";
 import { withoutEnv } from "../shared/test-env.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
 import { realtimeEventBus } from "../realtime/event-bus.js";
-import { decisionOutcome, decisionResult } from "./approval.js";
+import { decisionAnnouncement, decisionOutcome, decisionResult } from "./approval.js";
+import { ApprovalService } from "../approval/service.js";
 
 /** The one demo reviewer; its person id is "reviewer-001" (auth/demo-tokens.ts). */
 const REVIEWER = { authorization: "Bearer demo-reviewer-001" };
@@ -141,31 +142,59 @@ test("a fresh reject reads rejected", async () => {
   });
 });
 
-test("decisionOutcome: only a decision by this reviewer, at or after the call, of the kind asked for, on a waiting request, is this call's", () => {
-  const askedAt = Date.parse("2026-12-24T10:00:00.000Z");
+test("decisionResult: a decision is this call's only when its own write applied (review of PR #225)", () => {
   const record = approval(PENDING, {
     status: "executed",
     decidedBy: "reviewer-001",
     decidedAt: "2026-12-24T10:00:00.000Z",
   });
-  const call = {
-    reviewerId: "reviewer-001",
-    decision: "approved" as const,
-    askedAt,
-    wasPending: true,
-  };
-  assert.equal(decisionOutcome(record, call), "executed");
-  assert.equal(decisionOutcome(record, { ...call, reviewerId: "reviewer-002" }), "already_decided");
-  assert.equal(decisionOutcome(record, { ...call, askedAt: askedAt + 1 }), "already_decided");
-  assert.equal(decisionOutcome({ ...record, decidedAt: undefined }, call), "already_decided");
-  // N2: a reject never claims an approve's result, and the reverse.
-  assert.equal(decisionOutcome(record, { ...call, decision: "rejected" }), "already_decided");
-  assert.equal(decisionOutcome({ ...record, status: "rejected" }, call), "already_decided");
-  // N2: a call that found the request already decided changed nothing.
-  assert.equal(decisionOutcome(record, { ...call, wasPending: false }), "already_decided");
-  assert.equal(decisionOutcome({ ...record, status: "expired" }, call), "expired");
-  const expired = decisionResult({ ...record, status: "expired" }, { ...call, wasPending: false });
-  assert.deepEqual(expired, { outcome: "expired", madeByThisCall: false });
+  const call = { decision: "approved" as const, applied: true };
+  assert.deepEqual(decisionResult(record, call), { outcome: "executed", madeByThisCall: true });
+  // The same reviewer, the same decision and timestamps, but its write did not apply
+  // (another server's call wrote first): not this call's.
+  assert.deepEqual(decisionResult(record, { ...call, applied: false }), {
+    outcome: "already_decided",
+    madeByThisCall: false,
+  });
+  const rejected = { ...record, status: "rejected" as const };
+  assert.deepEqual(decisionResult(rejected, { decision: "rejected", applied: true }), {
+    outcome: "rejected",
+    madeByThisCall: true,
+  });
+  assert.equal(
+    decisionOutcome(rejected, { decision: "rejected", applied: false }),
+    "already_decided",
+  );
+  // A reject never claims an approve's result, and the reverse.
+  assert.equal(decisionOutcome(record, { decision: "rejected", applied: true }), "already_decided");
+  assert.equal(decisionOutcome(rejected, call), "already_decided");
+  // Approved and still running on a server: approved, not yet run.
+  assert.equal(decisionOutcome({ ...record, status: "executing" }, call), "approved");
+  assert.equal(decisionOutcome({ ...record, status: "approved" }, call), "approved");
+  assert.equal(decisionOutcome({ ...record, status: "pending" }, call), "already_decided");
+  // Expiry: told to every caller, credited only to the call whose write marked it expired.
+  const expired = { ...record, status: "expired" as const };
+  assert.deepEqual(decisionResult(expired, call), { outcome: "expired", madeByThisCall: true });
+  assert.deepEqual(decisionResult(expired, { ...call, applied: false }), {
+    outcome: "expired",
+    madeByThisCall: false,
+  });
+});
+
+test("decisionAnnouncement: the decision once, a run finished on a retry once, a repeat never", () => {
+  const ran = approval(PENDING, { status: "executed" });
+  const announce = (over: { madeByThisCall: boolean; completed: boolean }) =>
+    decisionAnnouncement(ran, { decision: "rejected", ...over });
+  // A retry whose decision did not apply but which finished the run: told, as approved.
+  assert.equal(
+    announce({ madeByThisCall: false, completed: true }),
+    "Reviewer approved run_projection_simulation (executed)",
+  );
+  assert.equal(announce({ madeByThisCall: false, completed: false }), null);
+  assert.equal(
+    decisionAnnouncement(ran, { decision: "approved", madeByThisCall: true, completed: true }),
+    "Reviewer approved run_projection_simulation (executed)",
+  );
 });
 
 /** The lines the customer's live feed receives while `run` runs. */
@@ -296,5 +325,52 @@ test("a status change without a note keeps the reviewer note already written", a
       headers: REVIEWER,
     });
     assert.equal((kept.json() as ChallengeRecord).reviewerNote, "Bank replied");
+  });
+});
+
+/**
+ * Review of PR #225: the approve applies, then the store fails before the run
+ * (the read in executeOnce), so that call answers 500 and tells the feed
+ * nothing. A retry finds the request approved and finishes the run: it is not
+ * the decision's call, but it is the run's, so the feed is told once. A third
+ * click changes nothing and tells nothing.
+ */
+test("a run finished by a retry after a store failure is told once; a repeat tells nothing", async () => {
+  await withApp({ approvals: [approval(PENDING)] }, async (app) => {
+    const original = ApprovalService.prototype.executeOnce;
+    let failures = 1;
+    ApprovalService.prototype.executeOnce = async function (this: ApprovalService, id: string) {
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error("approval store unavailable");
+      }
+      return original.call(this, id);
+    };
+    try {
+      const answers: { statusCode: number; outcome?: string; status?: string }[] = [];
+      const feed = await feedDuring("customer-001", async () => {
+        for (let n = 0; n < 3; n += 1) {
+          const response = await app.inject({
+            method: "POST",
+            url: `/v1/approvals/${PENDING}/decision`,
+            headers: REVIEWER,
+            payload: { decision: "approved" },
+          });
+          const body = response.json() as { outcome?: string; status?: string };
+          answers.push({ statusCode: response.statusCode, ...body });
+        }
+      });
+      assert.equal(answers[0]!.statusCode, 500);
+      assert.deepEqual(
+        answers.slice(1).map((a) => [a.statusCode, a.status, a.outcome]),
+        [
+          [200, "failed", "already_decided"],
+          [200, "failed", "already_decided"],
+        ],
+      );
+      assert.deepEqual(feed, ["Reviewer approved run_projection_simulation (failed)"]);
+    } finally {
+      ApprovalService.prototype.executeOnce = original;
+    }
   });
 });
