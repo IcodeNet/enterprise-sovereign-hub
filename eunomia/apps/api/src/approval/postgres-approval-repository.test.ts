@@ -201,3 +201,43 @@ test(
     }
   },
 );
+
+test(
+  "approvals in Postgres: the stuck count reads the partial index on executing rows (issue #234)",
+  { skip: databaseUrl ? false : "EUNOMIA_DATABASE_URL not set (pnpm db:up, then set it)" },
+  async () => {
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    try {
+      const repository = new PostgresApprovalRepository(pool);
+      await repository.ready();
+      const index = await pool.query<{ indexdef: string }>(
+        "select indexdef from pg_indexes where tablename = 'approvals' and indexname = 'approvals_executing'",
+      );
+      assert.equal(index.rows.length, 1, "the migration creates approvals_executing");
+      assert.match(index.rows[0]!.indexdef, /WHERE \(status = 'executing'::text\)/);
+      // Running the migration again (a server restart, or an older server) changes nothing.
+      await new PostgresApprovalRepository(pool).ready();
+
+      // The planner may use the index for the count. A tiny test table would
+      // be scanned anyway, so sequential scans are switched off for this one
+      // transaction only: the plan then shows whether the index can serve it.
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        await client.query("set local enable_seqscan = off");
+        const plan = await client.query<{ "QUERY PLAN": string }>(
+          `explain select count(*) from approvals where status = 'executing'
+             and (record->>'executionStartedAt' is null
+                  or (record->>'executionStartedAt')::timestamptz < now())`,
+        );
+        const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+        assert.match(text, /approvals_executing/, text);
+      } finally {
+        await client.query("rollback");
+        client.release();
+      }
+    } finally {
+      await pool.end();
+    }
+  },
+);

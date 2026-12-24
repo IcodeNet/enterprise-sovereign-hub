@@ -305,6 +305,19 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   change does not hide it. With sign-in off the 409 says "The token changed before this
   was sent. Nothing was sent; choose again." The test counts in doc 23, item 5, are
   brought up to date.
+- **Approvals: follow-ups from the security review of the claim id change** (issue
+  [#234](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/234)).
+  `GET /v1/approvals/:approvalId` and `POST /v1/approvals/:approvalId/decision` no
+  longer send the internal claim fields `executionClaimId` and `executionStartedAt`;
+  the stored record keeps them. No route accepts a claim id, so this changes no
+  behaviour. A new partial index, `approvals_executing` (only the `executing` rows), is
+  created with `create index if not exists` when a server starts, so the stuck count
+  every server runs every 5 minutes no longer scans the whole `approvals` table; older
+  versions run unchanged alongside it. The
+  [runbook](docs/runbooks/approval-stuck-executing.md) now lists the fourth log line
+  ("…no longer holds this server's claim"), and its query, like the warning, includes
+  `executing` requests that have no claim time.
+
 - **Staff page: a decision is sent only for the reviewer who opened it, and a new
   person is checked before they see the staff panels**
   ([#227](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/227),
