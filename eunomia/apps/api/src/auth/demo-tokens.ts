@@ -20,5 +20,5 @@ export const DEMO_AUTH_TOKENS_JSON = JSON.stringify(DEMO_AUTH_TOKEN_MAP);
 export const DEFAULT_DEMO_BEARER_TOKEN = "demo-customer-001";
 
 export function customerIdForDemoToken(token: string): string | null {
-  return DEMO_AUTH_TOKEN_MAP[token]?.customerId ?? null;
+  return Object.hasOwn(DEMO_AUTH_TOKEN_MAP, token) ? DEMO_AUTH_TOKEN_MAP[token].customerId : null;
 }
