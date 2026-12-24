@@ -125,6 +125,7 @@ export function statusAfterApproval(
 ): TurnProgressStatus {
   switch (approvalStatus) {
     case "approved":
+    case "executing":
     case "executed":
       return "approved";
     case "rejected":

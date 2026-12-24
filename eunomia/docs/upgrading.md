@@ -32,6 +32,7 @@ Words used here:
 - A server from before partners owned their data ignores which partner owns a conversation, and would let one partner's key reach another's until it is replaced ([`docs/public-api.md`, the last "Upgrading" note](public-api.md#customers-a-partner-may-act-for)).
 - A server from before [issue #47](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/47) ("Scope partner write requests to the partner's key") records new write cards with no partner, so the partner whose conversation showed the card would then get `404` for it ("Upgrading (#47)" in the same section).
 - Servers from before the server lock (a PostgreSQL advisory lock each API server holds while it runs) hold no lock, so `move-legacy` (section 4) cannot see them.
+- A server from before approved actions were claimed (the "approvals: an approved action runs once" change in [`CHANGELOG.md`](../CHANGELOG.md)) runs an approved action before it writes anything, so beside a new server the same action could still run twice. A new server leaves a request it has claimed as `executing`, which an old server does not run.
 
 Then start the new servers. The first one to start makes the database changes once, while holding a lock, so two servers starting together do not collide.
 

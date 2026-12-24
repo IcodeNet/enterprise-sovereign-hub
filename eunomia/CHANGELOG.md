@@ -42,6 +42,12 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   `PATCH /v1/challenges/:challengeId/status` (always served; now listed with the
   staff page's routes). Role checks unchanged: reviewers only, a customer gets 403
   and nobody signed in 401. (E09, [doc 23](docs/industrialisation/23-e09-admin-portal-inventory.md), section 3, item 5) ([#213](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/213))
+- **Approvals have a new status, `executing`.** `GET /v1/approvals/:approvalId` and the
+  decision route can now answer `status: "executing"`: approved, and a server is
+  running it. Anything that reads approval statuses should treat it as still in
+  progress, like `approved`. Replace every API server at once (no rolling deploy, as
+  [`docs/upgrading.md`](docs/upgrading.md) already says): a server on the older version
+  does not claim before running, so beside a new one an action could still run twice.
 - **The sign-in token list must be a JSON object.** The sign-in token list
   (`EUNOMIA_AUTH_TOKENS_JSON`) must be a JSON object of token entries; a list in any
   other shape now stops start-up, as a missing list does. An entry whose role is
@@ -283,6 +289,24 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   ([#46](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/46)).
 
 ### Fixed
+
+- **Approvals: an approved action runs once, even with several API servers.** Before,
+  each server ran the action and only then wrote the result, so two servers sharing
+  one database that both saw an approved request could both run it. Now a server first
+  claims the request with one conditional write (status `approved` to the new status
+  `executing`, with the time in `executionStartedAt`); only the server whose claim was
+  written runs the action, and it then records `executed` or `failed`. The record file
+  store (used without a database) behaves the same way within one process. If a server
+  stops after claiming, the request stays `executing` and is never run again by itself:
+  [`docs/runbooks/approval-stuck-executing.md`](docs/runbooks/approval-stuck-executing.md)
+  says how to find it and what to check. No table change: the status column is plain
+  text. A decision call is now credited from whether its own write applied (for an
+  expiry too), not from timestamps, so two servers can no longer both credit the same
+  reviewer's decision; and a retry that finishes a run after a store failure still
+  tells the customer's live feed once, while a repeated decision tells nothing. The
+  web chat keeps watching an `executing` request, and the reviewer queue says what it
+  means. Changes to the owner-reviewed approval files, approved by the owner on
+  24 December 2026. (E09, [doc 23](docs/industrialisation/23-e09-admin-portal-inventory.md), section 3, item 5)
 
 - The staff page `/admin`, after the review of
   [#225](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/225): a decision

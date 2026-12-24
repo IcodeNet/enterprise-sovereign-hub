@@ -87,6 +87,7 @@ test("an approval checkpoint is awaiting, not blocked", () => {
 test("a reviewer's decision moves an approval checkpoint card on from awaiting", () => {
   assert.equal(statusAfterApproval("executed"), "approved");
   assert.equal(statusAfterApproval("approved"), "approved");
+  assert.equal(statusAfterApproval("executing"), "approved");
   assert.equal(statusAfterApproval("rejected"), "not_approved");
   assert.equal(statusAfterApproval("expired"), "approval_expired");
   assert.equal(statusAfterApproval("failed"), "failed");

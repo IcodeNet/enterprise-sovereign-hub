@@ -3,7 +3,7 @@ import type { RealtimeEvent, ToolResult } from "./types";
 /** What GET /v1/approvals/:id returns, as far as the chat needs it. */
 export type ApprovalView = {
   approvalId: string;
-  status: "pending" | "approved" | "rejected" | "expired" | "executed" | "failed";
+  status: "pending" | "approved" | "rejected" | "expired" | "executing" | "executed" | "failed";
   actionType: string;
   result?: { reply: string; title: string; rows: Array<{ label: string; value: string }> };
 };
@@ -14,9 +14,13 @@ export type ApprovalView = {
  * records "executed" or "failed". A check that landed between the two used
  * to stop the watch with no outcome, so the customer never saw the spread
  * (the e2e test that failed about one run in five, open since 4 Nov).
+ * "executing" (a server has claimed the approved action and is running it) is
+ * not final either.
  */
 export function approvalSettled(status: ApprovalView["status"] | undefined): boolean {
-  return status !== undefined && status !== "pending" && status !== "approved";
+  return (
+    status !== undefined && status !== "pending" && status !== "approved" && status !== "executing"
+  );
 }
 
 /**

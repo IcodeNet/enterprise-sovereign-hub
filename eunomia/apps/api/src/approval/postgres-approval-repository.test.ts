@@ -100,3 +100,56 @@ test(
     }
   },
 );
+
+test(
+  "approvals in Postgres: two servers running one approved action at once run it exactly once",
+  { skip: databaseUrl ? false : "EUNOMIA_DATABASE_URL not set (pnpm db:up, then set it)" },
+  async () => {
+    // Two pools: two servers, each with its own connections to the one database.
+    const pools = [
+      new pg.Pool({ connectionString: databaseUrl }),
+      new pg.Pool({ connectionString: databaseUrl }),
+    ];
+    const customerId = `customer-${randomUUID()}`;
+    try {
+      let runs = 0;
+      const executors = {
+        run_projection_simulation: async () => {
+          runs += 1;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return { kind: "text", text: "ran" } as never;
+        },
+      };
+      const services = pools.map(
+        (pool) => new ApprovalService(new PostgresApprovalRepository(pool), { executors }),
+      );
+      const pending = await services[0]!.createPending({
+        customerId,
+        actionType: "run_projection_simulation",
+        payload: {},
+        idempotencyKey: "key-run-once-1",
+      });
+      const decided = await Promise.all(
+        [0, 1].map((n) =>
+          services[n]!.decideWithResult({
+            approvalId: pending.approvalId,
+            decision: "approved",
+            decidedBy: `reviewer-${n}`,
+          }),
+        ),
+      );
+      assert.equal(decided.filter((d) => d.applied).length, 1, "one decision applied");
+      const results = await Promise.all(
+        [0, 1, 0, 1].map((n) => services[n]!.executeOnce(pending.approvalId)),
+      );
+      assert.equal(runs, 1, "the executor ran once");
+      assert.equal(results.filter((r) => r.completed).length, 1);
+      const final = await services[1]!.get(pending.approvalId);
+      assert.equal(final?.status, "executed");
+      assert.ok(final?.executionStartedAt);
+    } finally {
+      await pools[0]!.query("delete from approvals where customer_id = $1", [customerId]);
+      await Promise.all(pools.map((pool) => pool.end()));
+    }
+  },
+);

@@ -39,6 +39,8 @@ const APPROVAL_STANDING: Record<string, string> = {
   failed: "failed (approved, but it could not run, so nothing was done for the customer)",
   rejected: "rejected (it will not run)",
   approved: "approved (it has not run yet)",
+  executing:
+    "executing (approved, and a server is running it now; if it still reads executing after a few minutes, the server may have stopped while running it: it is not run again by itself, and whoever runs the server must check whether it ran)",
   expired: "expired (too late to approve or reject)",
   pending: "pending (still waiting for a decision)",
 };
@@ -129,7 +131,7 @@ export function decisionMessage(decision: Decision, answer: DecisionAnswer): str
     case "rejected":
       return `${ref} was rejected. It will not run, and the customer is told it was not approved.`;
     case "approved":
-      return `${ref} was approved; it has not run yet. The list was read again.`;
+      return `${ref} was approved; it has not finished running yet. It stands as ${approvalStanding(fields.status)}. The list was read again.`;
     case "expired":
       return `${ref} had expired before your decision reached the server, so it was neither approved nor rejected. The customer is told it expired and can ask again.`;
     case "already_decided":

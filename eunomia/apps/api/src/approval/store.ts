@@ -2,13 +2,22 @@ import type { ExecutionResult } from "./executors.js";
 import type { ApprovalActionType } from "../agent/action-policy.js";
 import { FileJsonRecordStore } from "../shared/file-json-record-store.js";
 import type { JsonRecordStore } from "../shared/json-record-store.js";
+import { SerialQueue } from "../shared/serial-queue.js";
 
-/** "failed": approved, but execution could not run safely (e.g. no recorded consent). */
+/**
+ * - "executing": approved, and one server has claimed it and is running it
+ *   now. Only the server whose claim was written runs the action, so it runs
+ *   at most once however many servers share the store. If that server stops
+ *   before it records the result, the request stays "executing": it is never
+ *   run again by itself (see `executionStartedAt`).
+ * - "failed": approved, but execution could not run safely (e.g. no recorded consent).
+ */
 export type ApprovalStatus =
   | "pending"
   | "approved"
   | "rejected"
   | "expired"
+  | "executing"
   | "executed"
   | "failed";
 
@@ -23,12 +32,31 @@ export interface ApprovalRecord {
   status: ApprovalStatus;
   decidedAt?: string;
   decidedBy?: string;
+  /**
+   * When a server claimed the approved request to run it (status "executing").
+   * A request still "executing" long after this time was claimed by a server
+   * that stopped before it recorded the result: someone must check whether
+   * the action ran. It is not run again by itself.
+   */
+  executionStartedAt?: string;
   executionResult?: string;
   /** What the customer sees once an approved action has run. */
   result?: ExecutionResult;
 }
 
 export type ApprovalStore = JsonRecordStore<ApprovalRecord>;
+
+/**
+ * What a conditional update did: `applied` is true only when this call's
+ * write was the one stored (the status was still the one expected). Callers
+ * use it, not timestamps or a read made earlier, to tell whether a change
+ * was theirs.
+ */
+export interface ApprovalUpdate {
+  /** What is stored now: this call's record if applied, otherwise the one that stands. */
+  record: ApprovalRecord;
+  applied: boolean;
+}
 
 /**
  * What the approval service needs from wherever approvals are kept
@@ -44,8 +72,12 @@ export interface ApprovalRepository {
   ): Promise<ApprovalRecord | null>;
   insert(record: ApprovalRecord): Promise<ApprovalRecord>;
   get(approvalId: string): Promise<ApprovalRecord | null>;
-  /** Saves `updated` if the record's status is still `expected`; returns what is stored. */
-  update(updated: ApprovalRecord, expected: ApprovalStatus): Promise<ApprovalRecord>;
+  /**
+   * Saves `updated` if the record's status is still `expected`, as one step
+   * (no other write to the record can come between the check and the save);
+   * returns what is stored and whether this call's write applied.
+   */
+  update(updated: ApprovalRecord, expected: ApprovalStatus): Promise<ApprovalUpdate>;
 }
 
 /**
@@ -58,9 +90,35 @@ export interface PendingApprovalList {
   listPending(nowIso: string, limit: number): Promise<ApprovalRecord[]>;
 }
 
-/** Approvals in a record file (before 11a; still used without a database). */
+/**
+ * One queue per store object, shared by every repository made on it, so two
+ * approval services given the same store (two servers in a test, or in one
+ * process) cannot both pass the same status check: each read, check and save
+ * runs whole before the next.
+ */
+const writeQueues = new WeakMap<ApprovalStore, SerialQueue>();
+
+function writeQueueFor(store: ApprovalStore): SerialQueue {
+  let queue = writeQueues.get(store);
+  if (queue === undefined) {
+    queue = new SerialQueue();
+    writeQueues.set(store, queue);
+  }
+  return queue;
+}
+
+/**
+ * Approvals in a record file or any other JsonRecordStore, such as one kept
+ * in memory (before 11a; still used without a database). The conditional
+ * update holds within one process only; several servers share approvals
+ * only through PostgreSQL.
+ */
 export class JsonApprovalRepository implements ApprovalRepository, PendingApprovalList {
-  public constructor(private readonly store: ApprovalStore) {}
+  private readonly writes: SerialQueue;
+
+  public constructor(private readonly store: ApprovalStore) {
+    this.writes = writeQueueFor(store);
+  }
 
   public async findPending(customerId: string, idempotencyKey: string, nowIso: string) {
     return (
@@ -82,21 +140,27 @@ export class JsonApprovalRepository implements ApprovalRepository, PendingApprov
   }
 
   public async insert(record: ApprovalRecord) {
-    await this.store.save([...(await this.store.list()), record]);
-    return record;
+    return this.writes.run(async () => {
+      await this.store.save([...(await this.store.list()), record]);
+      return record;
+    });
   }
 
   public async get(approvalId: string) {
     return (await this.store.list()).find((r) => r.approvalId === approvalId) ?? null;
   }
 
-  public async update(updated: ApprovalRecord, expected: ApprovalStatus) {
-    const records = await this.store.list();
-    const index = records.findIndex((r) => r.approvalId === updated.approvalId);
-    if (index < 0 || records[index]!.status !== expected) return records[index] ?? updated;
-    records[index] = updated;
-    await this.store.save(records);
-    return updated;
+  public async update(updated: ApprovalRecord, expected: ApprovalStatus): Promise<ApprovalUpdate> {
+    return this.writes.run(async () => {
+      const records = await this.store.list();
+      const index = records.findIndex((r) => r.approvalId === updated.approvalId);
+      if (index < 0 || records[index]!.status !== expected) {
+        return { record: records[index] ?? updated, applied: false };
+      }
+      records[index] = updated;
+      await this.store.save(records);
+      return { record: updated, applied: true };
+    });
   }
 }
 
