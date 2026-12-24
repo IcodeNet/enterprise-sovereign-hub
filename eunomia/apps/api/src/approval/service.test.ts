@@ -228,3 +228,81 @@ test("a claim whose result was never recorded stays executing and is not run aga
   assert.ok(again.record?.executionStartedAt);
   assert.equal(counter.runs, 1, "not run again");
 });
+
+/**
+ * Issue #230, item 5: the result is written only while the stored claim is
+ * this call's own. Here another claim replaces it while the action runs (as
+ * a "release a stuck claim" tool would): the result is not written, and the
+ * call says so in the log and does not report the run as completed.
+ */
+test("the result is not written when the claim is no longer this call's own", async () => {
+  const store = memoryApprovalStore();
+  const errors: string[] = [];
+  const service = new ApprovalService(store, {
+    executors: {
+      run_projection_simulation: async () => {
+        store.records = store.records.map((r) => ({ ...r, executionClaimId: "someone-else" }));
+        return { reply: "ran", title: "ran", rows: [] };
+      },
+    },
+    log: { error: (_obj, msg) => errors.push(msg) },
+  });
+  const pending = await service.createPending(input);
+  await service.decide({ approvalId: pending.approvalId, decision: "approved", decidedBy: "r" });
+  const ran = await service.executeOnce(pending.approvalId);
+  assert.equal(ran.completed, false);
+  assert.equal(ran.record?.status, "executing");
+  assert.equal(ran.record?.executionClaimId, "someone-else");
+  assert.match(errors.join("\n"), /no longer holds this server's claim/);
+});
+
+/**
+ * Issue #230, item 4: a recorded run logs one line with the approval id, the
+ * action type and the outcome, and nothing from the customer's request.
+ */
+test("a recorded run logs its approval id, action type and outcome only", async () => {
+  const store = memoryApprovalStore();
+  const { executors } = countingExecutors();
+  const lines: { obj: object; msg: string }[] = [];
+  const service = new ApprovalService(store, {
+    executors,
+    log: { error: () => undefined, info: (obj, msg) => lines.push({ obj, msg }) },
+  });
+  const pending = await service.createPending(input);
+  await service.decide({ approvalId: pending.approvalId, decision: "approved", decidedBy: "r" });
+  const ran = await service.executeOnce(pending.approvalId);
+  assert.equal(ran.completed, true);
+  assert.ok(ran.record?.executionClaimId, "the claim id is kept with the record");
+  assert.deepEqual(lines, [
+    {
+      obj: {
+        approvalId: pending.approvalId,
+        actionType: "run_projection_simulation",
+        outcome: "executed",
+      },
+      msg: "approved action's result recorded",
+    },
+  ]);
+});
+
+/** Records claimed before the claim id existed still update as before (no claim id asked). */
+test("a record without a claim id still takes a write that asks for none", async () => {
+  const store = memoryApprovalStore();
+  const repository = new JsonApprovalRepository(store);
+  const old: ApprovalRecord = {
+    approvalId: "old-1",
+    customerId: "customer-001",
+    actionType: "run_projection_simulation",
+    payload: {},
+    idempotencyKey: "old-key-1",
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    status: "executing",
+    executionStartedAt: new Date().toISOString(),
+  };
+  await repository.insert(old);
+  const refused = await repository.update({ ...old, status: "executed" }, "executing", "mine");
+  assert.equal(refused.applied, false);
+  const applied = await repository.update({ ...old, status: "executed" }, "executing");
+  assert.equal(applied.applied, true);
+});

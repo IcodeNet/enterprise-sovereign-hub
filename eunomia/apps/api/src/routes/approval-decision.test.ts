@@ -195,7 +195,80 @@ test("decisionAnnouncement: the decision once, a run finished on a retry once, a
     decisionAnnouncement(ran, { decision: "approved", madeByThisCall: true, completed: true }),
     "Reviewer approved run_projection_simulation (executed)",
   );
+  // Issue #230: the call that decided but lost the run to another call tells nothing;
+  // the call that finished the run tells it.
+  assert.equal(
+    decisionAnnouncement(ran, {
+      decision: "approved",
+      madeByThisCall: true,
+      completed: false,
+      runTakenElsewhere: true,
+    }),
+    null,
+  );
+  // A rejection or an expiry runs nothing, so the deciding call still tells it.
+  assert.equal(
+    decisionAnnouncement(approval(PENDING, { status: "rejected" }), {
+      decision: "rejected",
+      madeByThisCall: true,
+      completed: false,
+    }),
+    "Reviewer rejected run_projection_simulation (rejected)",
+  );
 });
+
+/**
+ * Issue #230, item 2: the approve applies, but before that call runs the
+ * request a retry (another click, or another server) finds it approved,
+ * claims it and finishes the run. Before, the deciding call also sent
+ * "approved … (executing)" or a second "(failed)" line; now only the call
+ * that finished the run tells the feed, so it gets one line.
+ */
+test("a decision whose run another call finished: the feed gets one line, from the run", async () => {
+  await withApp({ approvals: [approval(PENDING)] }, async (app) => {
+    const original = ApprovalService.prototype.executeOnce;
+    let retry: Promise<{ statusCode: number; body: { outcome?: string } }> | null = null;
+    ApprovalService.prototype.executeOnce = async function (this: ApprovalService, id: string) {
+      if (retry === null) {
+        // The deciding call: another click arrives and runs the request first.
+        retry = app
+          .inject({
+            method: "POST",
+            url: `/v1/approvals/${PENDING}/decision`,
+            headers: REVIEWER,
+            payload: { decision: "approved" },
+          })
+          .then((r) => ({ statusCode: r.statusCode, body: r.json() as { outcome?: string } }));
+        await retry;
+      }
+      return original.call(this, id);
+    };
+    try {
+      let first: { statusCode: number; body: { outcome?: string; status?: string } } | null = null;
+      const feed = await feedDuring("customer-001", async () => {
+        const response = await decideRaw(app);
+        first = { statusCode: response.statusCode, body: response.json() };
+      });
+      const second = await retry!;
+      assert.equal(first!.statusCode, 200);
+      assert.equal(first!.body.outcome, "failed");
+      assert.equal(second.statusCode, 200);
+      assert.equal(second.body.outcome, "already_decided");
+      assert.deepEqual(feed, ["Reviewer approved run_projection_simulation (failed)"]);
+    } finally {
+      ApprovalService.prototype.executeOnce = original;
+    }
+  });
+});
+
+function decideRaw(app: App) {
+  return app.inject({
+    method: "POST",
+    url: `/v1/approvals/${PENDING}/decision`,
+    headers: REVIEWER,
+    payload: { decision: "approved" },
+  });
+}
 
 /** The lines the customer's live feed receives while `run` runs. */
 async function feedDuring(customerId: string, run: () => Promise<void>): Promise<string[]> {
