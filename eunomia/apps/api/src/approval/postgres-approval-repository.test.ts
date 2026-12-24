@@ -153,3 +153,51 @@ test(
     }
   },
 );
+
+test(
+  "approvals in Postgres: the result write needs the claim id; stuck requests are counted",
+  { skip: databaseUrl ? false : "EUNOMIA_DATABASE_URL not set (pnpm db:up, then set it)" },
+  async () => {
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    const customerId = `customer-${randomUUID()}`;
+    try {
+      const repository = new PostgresApprovalRepository(pool);
+      const claimedAt = "2000-01-01T00:00:00.000Z";
+      const record = {
+        approvalId: randomUUID(),
+        customerId,
+        actionType: "run_projection_simulation" as const,
+        payload: {},
+        idempotencyKey: "key-claim-12345",
+        createdAt: claimedAt,
+        expiresAt: "2999-01-01T00:00:00.000Z",
+        status: "executing" as const,
+        executionStartedAt: claimedAt,
+        executionClaimId: "claim-a",
+      };
+      const before = await repository.countExecutingBefore("2000-01-01T00:10:00.000Z");
+      await repository.insert(record);
+      // Counted as stuck before a time after its claim, not before its claim.
+      assert.equal(await repository.countExecutingBefore("2000-01-01T00:10:00.000Z"), before + 1);
+      assert.equal(await repository.countExecutingBefore("1999-12-31T23:59:00.000Z"), 0);
+
+      const wrong = await repository.update(
+        { ...record, status: "executed" },
+        "executing",
+        "claim-b",
+      );
+      assert.equal(wrong.applied, false);
+      assert.equal(wrong.record.status, "executing");
+      const right = await repository.update(
+        { ...record, status: "executed" },
+        "executing",
+        "claim-a",
+      );
+      assert.equal(right.applied, true);
+      assert.equal((await repository.get(record.approvalId))?.status, "executed");
+    } finally {
+      await pool.query("delete from approvals where customer_id = $1", [customerId]);
+      await pool.end();
+    }
+  },
+);

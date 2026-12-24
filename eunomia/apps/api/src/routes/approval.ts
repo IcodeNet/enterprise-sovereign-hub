@@ -98,15 +98,30 @@ export function decisionOutcome(record: ApprovalRecord, call: DecisionCall): Dec
  *   that too, even if its decision did not apply: after a store failure, a
  *   retry finds the request approved, runs it, and is the only call that
  *   can say so;
- * - a repeated decision that changed nothing and ran nothing tells nothing.
+ * - a repeated decision that changed nothing and ran nothing tells nothing;
+ * - the call that made an approve but lost the run to another call
+ *   (`runTakenElsewhere`: it tried to run the request and another call had
+ *   claimed it) tells nothing, because the call that finishes the run tells
+ *   it (issue #230: before, the feed could get "approved … (executing)" and
+ *   then "approved … (executed)").
  * A finished run was approved, so its line says "approved" whatever the
  * retrying call asked for. Returns null when nothing is told.
+ *
+ * The feed is best effort: the event bus reaches only the customer's
+ * connection to the same server, so a line sent by another server is not
+ * seen there, and a run whose result could not be recorded tells nothing.
  */
 export function decisionAnnouncement(
   record: ApprovalRecord,
-  call: { decision: "approved" | "rejected"; madeByThisCall: boolean; completed: boolean },
+  call: {
+    decision: "approved" | "rejected";
+    madeByThisCall: boolean;
+    completed: boolean;
+    runTakenElsewhere?: boolean;
+  },
 ): string | null {
   if (!call.madeByThisCall && !call.completed) return null;
+  if (call.runTakenElsewhere === true && !call.completed) return null;
   const decision = call.madeByThisCall ? call.decision : "approved";
   return `Reviewer ${decision} ${record.actionType} (${record.status})`;
 }
@@ -159,10 +174,13 @@ export function registerApprovalRoutes(
       // after a store failure finishes the run); the service lets one run it.
       let final: ApprovalRecord | null = decided.record;
       let completed = false;
+      let runTakenElsewhere = false;
       if (final.status === "approved") {
         const ran = await approvalService.executeOnce(final.approvalId);
         final = ran.record;
         completed = ran.completed;
+        // This call tried to run it and did not finish it: another call claimed it.
+        runTakenElsewhere = !ran.completed;
       }
       if (!final) return reply.status(404).send({ error: "approval not found" });
       const { outcome, madeByThisCall } = decisionResult(final, {
@@ -170,13 +188,15 @@ export function registerApprovalRoutes(
         applied: decided.applied,
       });
       // The customer's observability feed shows the reviewer's decision and its
-      // outcome once, from the call that made it, and a run's result once, from
-      // the call that finished it; a repeated click that changed nothing sends
-      // nothing (decisionAnnouncement).
+      // outcome once: from the call that made it, or, when another call took
+      // the run, from the call that finished it; a repeated click that changed
+      // nothing sends nothing (decisionAnnouncement). Best effort: the event
+      // bus reaches only this server's subscribers.
       const message = decisionAnnouncement(final, {
         decision: parsed.data.decision,
         madeByThisCall,
         completed,
+        runTakenElsewhere,
       });
       if (message !== null) {
         realtimeEventBus.publish({

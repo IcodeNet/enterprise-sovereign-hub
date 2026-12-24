@@ -37,7 +37,13 @@ export interface ApprovalServiceOptions {
   approvalTtlSeconds?: number;
   /** What runs after approval, per action type (a port: tests and deployments pass their own). */
   executors?: ApprovalExecutors;
-  log?: { error(obj: object, msg: string): void };
+  log?: ApprovalLog;
+}
+
+/** Where the approval service writes its log lines (the server passes its own logger). */
+export interface ApprovalLog {
+  error(obj: object, msg: string): void;
+  info?(obj: object, msg: string): void;
 }
 
 const DEFAULT_APPROVAL_TTL_SECONDS = 3600;
@@ -45,7 +51,7 @@ const DEFAULT_APPROVAL_TTL_SECONDS = 3600;
 export class ApprovalService {
   private readonly approvalTtlSeconds: number;
   private readonly executors: ApprovalExecutors;
-  private readonly log: { error(obj: object, msg: string): void };
+  private readonly log: ApprovalLog;
   private readonly queue = new SerialQueue();
 
   private readonly store: ApprovalRepository;
@@ -145,11 +151,14 @@ export class ApprovalService {
    * Runs an approved action at most once, however many servers share the
    * store (several API servers on one PostgreSQL database):
    * 1. claim it: one conditional write, "approved" to "executing", with the
-   *    time (`executionStartedAt`). Of several servers trying at once, only
-   *    one write applies;
+   *    time (`executionStartedAt`) and a random claim id (`executionClaimId`).
+   *    Of several servers trying at once, only one write applies;
    * 2. only the server whose claim applied runs the executor;
    * 3. record the result with a second conditional write, "executing" to
-   *    "executed" or "failed".
+   *    "executed" or "failed", applied only while the stored claim id is
+   *    still this call's own;
+   * 4. log one line with the approval id, the action type and the outcome
+   *    (no customer data), so whoever runs the server can see it ran.
    * If the server stops (or the store fails) between 1 and 3, the request
    * stays "executing" and is never run again by itself: the action may or may
    * not have run, and only a person can tell. Such a request is found by its
@@ -160,8 +169,14 @@ export class ApprovalService {
       const record = await this.store.get(approvalId);
       if (record === null || record.status !== "approved") return { record, completed: false };
 
+      const claimId = randomUUID();
       const claim = await this.store.update(
-        { ...record, status: "executing", executionStartedAt: new Date().toISOString() },
+        {
+          ...record,
+          status: "executing",
+          executionStartedAt: new Date().toISOString(),
+          executionClaimId: claimId,
+        },
         "approved",
       );
       // Another server claimed it first: that one runs it, this one does not.
@@ -195,7 +210,18 @@ export class ApprovalService {
         }
       }
       try {
-        const done = await this.store.update(updated, "executing");
+        const done = await this.store.update(updated, "executing", claimId);
+        if (done.applied) {
+          this.log.info?.(
+            { approvalId, actionType: claimed.actionType, outcome: updated.status },
+            "approved action's result recorded",
+          );
+        } else {
+          this.log.error(
+            { approvalId, actionType: claimed.actionType, outcome: updated.status },
+            "approved action's result was not recorded: the request no longer holds this server's claim",
+          );
+        }
         return { record: done.record, completed: done.applied };
       } catch (error) {
         this.log.error(

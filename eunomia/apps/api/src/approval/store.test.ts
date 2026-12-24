@@ -93,3 +93,45 @@ test("the reviewer queue's read lists live pending requests only, oldest first, 
     );
   });
 });
+
+test("countExecutingBefore counts only requests executing since before the given time", async () => {
+  await withTempDir("eunomia-approval-store-", async (dir) => {
+    const repository = new JsonApprovalRepository(new FileApprovalStore(join(dir, "a.json")));
+    const base = {
+      customerId: "customer-001",
+      actionType: "run_projection_simulation" as const,
+      payload: {},
+      createdAt: "2026-12-24T09:00:00.000Z",
+      expiresAt: "2026-12-24T11:00:00.000Z",
+    };
+    await repository.insert({
+      ...base,
+      approvalId: "old",
+      idempotencyKey: "k-old-1",
+      status: "executing",
+      executionStartedAt: "2026-12-24T09:30:00.000Z",
+    });
+    await repository.insert({
+      ...base,
+      approvalId: "recent",
+      idempotencyKey: "k-recent-1",
+      status: "executing",
+      executionStartedAt: "2026-12-24T09:55:00.000Z",
+    });
+    // "executing" without a claim time counts as old.
+    await repository.insert({
+      ...base,
+      approvalId: "no-time",
+      idempotencyKey: "k-none-1",
+      status: "executing",
+    });
+    await repository.insert({
+      ...base,
+      approvalId: "done",
+      idempotencyKey: "k-done-1",
+      status: "executed",
+      executionStartedAt: "2026-12-24T09:30:00.000Z",
+    });
+    assert.equal(await repository.countExecutingBefore("2026-12-24T09:50:00.000Z"), 2);
+  });
+});
