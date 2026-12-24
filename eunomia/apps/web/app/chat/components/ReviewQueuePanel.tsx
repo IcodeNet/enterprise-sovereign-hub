@@ -29,7 +29,7 @@ type Props = {
   /** Who the panel acts for; a staged decision belongs to this person. Defaults to the token. */
   viewer?: string;
   /** Reads who is signed in now, just before a decision is sent. Without it, nothing is re-read. */
-  checkViewer?: () => Promise<ViewerCheck>;
+  checkViewer?: (signal?: AbortSignal) => Promise<ViewerCheck>;
   /**
    * Shows a message outside the panel (null clears it). Given on /admin, where
    * a 409 "the person or token changed" is shown there: the page follows the

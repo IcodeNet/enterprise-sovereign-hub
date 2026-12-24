@@ -4,7 +4,7 @@ For whoever runs the API servers. It explains one state an approval can be left 
 
 ## What "executing" means
 
-When a reviewer approves a request, the API runs the approved action (for example `portfolio_spread`, which sketches how a customer's savings could be spread). Several API servers can share one PostgreSQL database, so the action is run in three steps, each a conditional write (a write that applies only if the request is still in the status it was read in), in [`apps/api/src/approval/service.ts`](../../apps/api/src/approval/service.ts), `executeOnce`:
+When a reviewer approves a request, the API runs the approved action (for example `portfolio_spread`, which sketches how a customer's savings could be spread). Several API servers can share one PostgreSQL database, so the action is run in the four steps below, in which the claim and the record are each a conditional write (a write that applies only if the request is still in the status it was read in), in [`apps/api/src/approval/service.ts`](../../apps/api/src/approval/service.ts), `executeOnce`:
 
 1. **Claim.** The server changes the status from `approved` to `executing` and stores the time in `executionStartedAt` and a random claim id in `executionClaimId`. If several servers try at once, only one write applies.
 2. **Run.** Only the server whose claim applied runs the action.
@@ -28,7 +28,7 @@ A normal run takes moments. A request still `executing` several minutes after `e
 
 Every API server checks by itself: at start, and then every 5 minutes, it counts the requests that have been `executing` for more than 10 minutes (and any `executing` request with no claim time, which is older still) and, when there are any, logs the warning "approvals stuck in executing: …" with the count (`stuckExecuting`). It only counts: it changes nothing and runs nothing ([`apps/api/src/approval/stuck-executing.ts`](../../apps/api/src/approval/stuck-executing.ts)). Point your log alerts at that warning. To list the requests themselves:
 
-With a database (`EUNOMIA_DATABASE_URL`), in `psql`. This lists the same requests the warning counts: every request claimed more than 10 minutes ago and not finished, oldest first, and every `executing` request with no claim time at all (claimed by a server older than the `executionStartedAt` field; those come last, with `claimed_at` empty):
+With a database (`EUNOMIA_DATABASE_URL`), in `psql`. This lists the same requests the warning counts: every request claimed more than 10 minutes ago and not finished, oldest first, and every `executing` request with no claim time at all (claimed by a server running a version from before the `executionStartedAt` field was added; those come last, with `claimed_at` empty):
 
 ```sql
 select approval_id,

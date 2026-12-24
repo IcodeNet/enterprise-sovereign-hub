@@ -62,15 +62,15 @@ export const OPENED_BY_HEADER = "x-eunomia-opened-by";
 
 /** Said when the web server found someone else signed in when the decision arrived (HTTP 409, sign-in on). */
 export const VIEWER_CHANGED_AT_SEND_MESSAGE =
-  "Another person signed in before this was sent. Nothing was sent; choose again.";
+  "Another person signed in before this was sent, so nothing was sent. If you are a reviewer, choose again from the list; if not, there is nothing here for you to decide.";
 
 /** Said for the same 409 with sign-in off, where nobody signs in: the token sent was not the one the decision was opened with. */
 export const TOKEN_CHANGED_AT_SEND_MESSAGE =
-  "The token changed before this was sent. Nothing was sent; choose again.";
+  "The token changed before this was sent, so nothing was sent. If the new token is a reviewer's, choose again from the list; if not, there is nothing here for you to decide.";
 
 /** Said when the browser could not hash the token (Web Crypto is missing, for example on a plain-http page that is not localhost). */
 export const OPENED_BY_UNHASHABLE_MESSAGE =
-  "Nothing was sent: this browser could not prepare the request (it hashes the token with Web Crypto, which it offers only on an https page or on localhost). Nothing was changed.";
+  "Nothing was sent, and nothing was changed. This browser can only prepare the request on a secure page: open the staff page with an https address (or on localhost) and try again.";
 
 /** The start of the page's viewer with sign-in off (apps/web/app/admin/model/admin-access.ts, `viewerOf`). */
 const TOKEN_VIEWER_PREFIX = "token:";
@@ -322,8 +322,11 @@ export type DecisionEvent =
   /** `notice` null: the message is shown outside the panel instead (`onPageNotice`). */
   | { type: "answered"; viewer: string; notice: string | null }
   | { type: "viewer"; viewer: string }
-  /** Someone else signed in, or the person signed out, after the decision was opened. */
-  | { type: "session-changed"; viewer: string | null; notice: string }
+  /**
+   * Someone else signed in, or the person signed out, after the decision was
+   * opened. `notice` null: the message is shown outside the panel instead (`onPageNotice`).
+   */
+  | { type: "session-changed"; viewer: string | null; notice: string | null }
   /** Nothing was sent (the session could not be read); the question stays open. */
   | { type: "not-sent"; notice: string };
 
@@ -385,19 +388,24 @@ export function decisionReducer(state: DecisionState, event: DecisionEvent): Dec
  * Runs a session check, but gives up after `timeoutMs` (5 seconds by
  * default), reading the body included: a check that stalls, fails or throws
  * comes back as "failed", so the decision is not sent and the buttons are
- * usable again.
+ * usable again. When it gives up it also cancels the check (`signal`), so a
+ * check that answers later cannot change the page (issue #240, item 2).
  */
 export function checkViewerWithin(
-  check: () => Promise<ViewerCheck>,
+  check: (signal?: AbortSignal) => Promise<ViewerCheck>,
   timeoutMs: number = SESSION_CHECK_TIMEOUT_MS,
 ): Promise<ViewerCheck> {
+  const controller = new AbortController();
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve({ kind: "failed" }), timeoutMs);
+    const timer = setTimeout(() => {
+      controller.abort();
+      resolve({ kind: "failed" });
+    }, timeoutMs);
     const settle = (result: ViewerCheck) => {
       clearTimeout(timer);
       resolve(result);
     };
-    check().then(settle, () => settle({ kind: "failed" }));
+    check(controller.signal).then(settle, () => settle({ kind: "failed" }));
   });
 }
 
@@ -413,14 +421,16 @@ export function checkViewerWithin(
  * follows the new person straight away rather than at the reviewer's next
  * choice (issue #236). That can hide this panel while the new person's staff
  * check runs, which would take its message with it, so the message goes to
- * `onPageNotice` when given: the page shows it outside the panel.
+ * `onPageNotice` when given: the page shows it outside the panel. The same
+ * goes for a decision stopped before sending because the session changed
+ * (issue #240, item 3).
  */
 export async function runDecisionSend(step: {
   asking: Decision;
   /** Who opened the decision (the reducer's `viewer`). */
   openedBy: string;
   token: string;
-  checkViewer?: () => Promise<ViewerCheck>;
+  checkViewer?: (signal?: AbortSignal) => Promise<ViewerCheck>;
   dispatch: (event: DecisionEvent) => void;
   /** Reads the list again. */
   reread: () => void;
@@ -441,7 +451,13 @@ export async function runDecisionSend(step: {
       await checkViewerWithin(checkViewer, step.sessionCheckTimeoutMs),
     );
     if (stop) {
-      dispatch(stop);
+      if (stop.type === "session-changed" && step.onPageNotice) {
+        // The page follows the new session, which can hide this panel: show the message outside it (issue #240, item 3).
+        step.onPageNotice(stop.notice ?? SESSION_CHANGED_MESSAGE);
+        dispatch({ ...stop, notice: null });
+      } else {
+        dispatch(stop);
+      }
       reread();
       return;
     }
