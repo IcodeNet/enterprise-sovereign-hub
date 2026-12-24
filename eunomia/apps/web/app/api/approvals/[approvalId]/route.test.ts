@@ -103,3 +103,23 @@ test("approval adapter returns upstream unavailable when upstream times out", as
   assert.equal(payload.error, "Approval upstream unavailable.");
   assert.equal(payload.upstreamUnavailable, true);
 });
+
+test("approval adapter answers are marked private, no-store, whatever the API says (issue #246)", async () => {
+  for (const status of [200, 404]) {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ status: "pending" }), {
+        status,
+        headers: { "content-type": "application/json", "cache-control": "public, max-age=60" },
+      })) as typeof fetch;
+
+    const response = await GET(
+      new Request("http://localhost:3000/api/approvals/ap-123", {
+        method: "GET",
+        headers: { authorization: "Bearer demo-customer-001" },
+      }),
+      { params: Promise.resolve({ approvalId: "ap-123" }) },
+    );
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "private, no-store", String(status));
+  }
+});
