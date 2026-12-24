@@ -7,28 +7,40 @@ import { markSignInCheck } from "./sign-in-check.js";
 
 export { AuthUnavailableError, type AuthenticatedUser, type IdentityResolver } from "./identity.js";
 
-type TokenMap = Record<string, { customerId: string; role: "customer" | "reviewer" }>;
+type TokenIdentity = { customerId: string; role: "customer" | "reviewer" };
+/**
+ * The configured tokens, held in a Map so a token is looked up only among the
+ * list's own entries, never among names every plain object has.
+ */
+type TokenMap = ReadonlyMap<string, TokenIdentity>;
 type BearerAuthenticationResult =
   | { ok: true; user: AuthenticatedUser }
   | { ok: false; error: "missing bearer token" | "invalid bearer token" }
   | { ok: false; error: "auth unavailable"; cause: unknown };
 
-const DEFAULT_TOKEN_MAP: TokenMap = DEMO_AUTH_TOKEN_MAP;
+const DEFAULT_TOKEN_MAP: TokenMap = new Map(Object.entries(DEMO_AUTH_TOKEN_MAP));
 
 function allowDemoFallbackForTests(env: NodeJS.ProcessEnv): boolean {
   return env.NODE_ENV === "test";
 }
 
+function isTokenEntry(value: unknown): value is { customerId: string; role?: unknown } {
+  if (typeof value !== "object" || value === null) return false;
+  const customerId: unknown = (value as { customerId?: unknown }).customerId;
+  return typeof customerId === "string" && customerId !== "";
+}
+
 function parseTokenMap(raw: string): TokenMap | null {
   try {
-    const parsed = JSON.parse(raw) as Record<string, { customerId: string; role?: string }>;
-    const output: TokenMap = {};
-    for (const [tokenId, value] of Object.entries(parsed)) {
-      if (typeof value?.customerId !== "string" || value.customerId === "") continue;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    const output = new Map<string, TokenIdentity>();
+    for (const [tokenId, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!isTokenEntry(value)) continue;
       const role = value.role === "reviewer" ? "reviewer" : "customer";
-      output[tokenId] = { customerId: value.customerId, role };
+      output.set(tokenId, { customerId: value.customerId, role });
     }
-    return Object.keys(output).length > 0 ? output : null;
+    return output.size > 0 ? output : null;
   } catch {
     return null;
   }
@@ -79,8 +91,11 @@ function loadTokenMap(env: NodeJS.ProcessEnv): TokenMap {
 function createTokenMapIdentityResolver(tokenMap: TokenMap): IdentityResolver {
   return {
     async resolve(tokenId) {
-      const identity = tokenMap[tokenId];
-      return identity !== undefined
+      // Only the list's own entries count, and only with a customer id and a known role.
+      const identity = tokenMap.get(tokenId);
+      return identity !== undefined &&
+        isTokenEntry(identity) &&
+        (identity.role === "customer" || identity.role === "reviewer")
         ? {
             customerId: identity.customerId,
             tokenId,
@@ -157,7 +172,9 @@ export function createAuthenticateRequest(identityResolver: IdentityResolver) {
  */
 function assertNoPublishedDemoTokensInProduction(tokenMap: TokenMap, env: NodeJS.ProcessEnv) {
   if (env.NODE_ENV !== "production") return;
-  const published = Object.keys(tokenMap).filter((token) => token in DEMO_AUTH_TOKEN_MAP);
+  const published = [...tokenMap.keys()].filter((token) =>
+    Object.hasOwn(DEMO_AUTH_TOKEN_MAP, token),
+  );
   if (published.length === 0) return;
   if (env.EUNOMIA_ALLOW_DEMO_SIGN_IN === "on") {
     console.warn(

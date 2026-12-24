@@ -6,10 +6,10 @@
  * admin/partners-view.ts from an explicit list of fields.
  *
  * Reviewers only, through the Policy Studio's own action `policy.view` (a
- * separate permission would be an owner decision, doc 23), and the route
- * exists only while developer tools are on; switched off it is not
- * registered, so everyone gets 404, as with the Settings panel
- * (routes/dev-settings.ts).
+ * separate permission would be an owner decision, doc 23). Since 23 December
+ * 2026 the route is served with developer tools on or off, for the staff page
+ * `/admin` (doc 23, section 3, item 9), as the Settings panel
+ * (routes/dev-settings.ts); the role check is unchanged.
  */
 import type { FastifyInstance } from "fastify";
 import { authenticateRequest } from "../auth/auth.js";
@@ -26,7 +26,7 @@ export {
 } from "../admin/partners-view.js";
 
 /**
- * Registers GET /v1/dev/partners only while developer tools are on. `sources`
+ * Registers GET /v1/dev/partners, with developer tools on or off. `sources`
  * is null when this server has no public API (no database): the answer then
  * says so and lists no partner. A signed-in customer is refused 403 by the
  * role check, before anything is read, so a customer's reply holds the
@@ -34,10 +34,8 @@ export {
  */
 export function registerDevPartnersRoutes(
   app: FastifyInstance,
-  enabled: boolean,
   sources: PartnersSources | null,
 ): void {
-  if (!enabled) return;
   app.get(
     "/v1/dev/partners",
     // Reuses the Policy Studio's reviewer-only `policy.view` on purpose: a permission of

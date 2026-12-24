@@ -42,15 +42,36 @@
  *  4. An open route needs nothing: it never answers 401.
  *  5. With developer tools switched off, the developer-tool routes answer
  *     404, even to a signed-in person.
+ *  6. The staff page's three routes (the Policy Studio, Settings and the
+ *     partner list under /v1/dev/*, served with developer tools on or off)
+ *     answer a platform key 401, while the same key is accepted on the
+ *     public API: a platform key is not a person's sign-in.
  *
  * No request here reaches a paid model: the chat route runs offline unless
  * a model key is configured, and the requests are empty anyway.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { MemoryPlatformKeyStore, newPlatformKey } from "../platform/keys.js";
 import { OPEN_ROUTES } from "./open-routes.js";
 import { ANY_SIGNED_IN_ROUTES } from "./role-routes.js";
 import { concrete, withRouteTableApp } from "./test-route-table.js";
+
+/**
+ * The staff page /admin's reviewer-only routes, served with developer tools on
+ * or off: the Policy Studio, Settings and partner list (item 9, 23 December
+ * 2026), then the reviewer queue and the two decision routes its buttons call
+ * (item 5, the owner's decision, 24 December 2026). The Policy Studio's R9 lists
+ * the same six as `staffPageRoutes` (routes/dev-policy.test.ts checks that).
+ */
+const STAFF_PAGE_ROUTES = [
+  "GET /v1/dev/policy",
+  "GET /v1/dev/settings",
+  "GET /v1/dev/partners",
+  "GET /v1/dev/review-queue",
+  "POST /v1/approvals/:approvalId/decision",
+  "PATCH /v1/challenges/:challengeId/status",
+];
 
 type Category =
   | "open"
@@ -90,19 +111,22 @@ const ROLE_MATRIX: Readonly<Record<string, Category>> = {
   // Reviewers only: the people who approve or reject what the assistant proposes.
   "POST /v1/approvals/:approvalId/decision": "reviewer only",
   "PATCH /v1/challenges/:challengeId/status": "reviewer only",
-  // The Policy Studio (E04, issue #5): today's rules, read only. A developer view
-  // too, but it checks a role (`policy.view`), so it is listed here, not in
-  // ANY_SIGNED_IN_ROUTES; it is registered only while developer tools are on
-  // (tested below).
+  // The Policy Studio (E04, issue #5): today's rules, read only. It checks a role
+  // (`policy.view`), so it is listed here, not in ANY_SIGNED_IN_ROUTES. Since the
+  // staff page /admin (E09, doc 23, item 9) it is served with developer tools on or
+  // off (tested below), as are the two panels after it.
   "GET /v1/dev/policy": "reviewer only",
   // The Settings panel (E09, doc 23, section 3, item 3): the settings in force, read
-  // only. Like the Policy Studio, a developer view behind a role check: it reuses
+  // only. Like the Policy Studio, a staff view behind a role check: it reuses
   // `policy.view`, as a permission of its own would be an owner decision.
   "GET /v1/dev/settings": "reviewer only",
   // The partner and key list (E09, doc 23, section 3, item 4): partners, their keys
   // (never a secret or its hash) and granted customers, read only. Reuses `policy.view`
   // for the same reason.
   "GET /v1/dev/partners": "reviewer only",
+  // The reviewer queue (E09, doc 23, section 3, item 5): approvals waiting for a decision
+  // and open challenges, read only. Uses `approval.decide`, the check on deciding itself.
+  "GET /v1/dev/review-queue": "reviewer only",
 
   // Customers only: the card asks the customer to confirm their own request,
   // so a reviewer may not confirm it for them (routes/writes.ts).
@@ -300,21 +324,74 @@ test("with developer tools off, the traces and realtime-stream routes answer 404
   });
 });
 
-test("with developer tools off, the Policy Studio, Settings and partner list routes answer 404 to a customer and a reviewer alike", async () => {
+test("with developer tools on or off, the staff page's routes are served: a reviewer gets past the role check, a customer 403, a signed-out caller 401", async () => {
   /**
-   * It is a reviewer-only route, so it is not among the "developer tool" rows
-   * above; it is registered only while developer tools are on
-   * (routes/dev-policy.ts), so switched off nobody learns it exists.
+   * They are reviewer-only routes, so they are not among the "developer tool"
+   * rows above. Since the staff page /admin (E09, doc 23, section 3, item 9)
+   * they are registered with developer tools on or off, so production's staff
+   * page can read them; the role check is the same either way. The reviewer
+   * queue and the two decision routes its buttons call joined them on
+   * 24 December 2026 (the owner's decision, item 5). A read answers a reviewer
+   * 200; a decision route is sent an empty body here, so a reviewer gets 400
+   * (the body check, after sign-in and the role check) and nothing is changed.
    */
-  await withRouteTableApp(
-    async (app, routes) => {
-      for (const route of ["GET /v1/dev/policy", "GET /v1/dev/settings", "GET /v1/dev/partners"]) {
-        assert.equal(routes.includes(route), false, `${route} served with developer tools off`);
-        for (const token of [CUSTOMER_TOKEN, REVIEWER_TOKEN]) {
-          assert.equal(await statusOf(app, route, token), 404, `${route} ${token}`);
+  for (const devTools of [true, false]) {
+    await withRouteTableApp(
+      async (app, routes) => {
+        const on = `developer tools ${devTools ? "on" : "off"}`;
+        for (const route of STAFF_PAGE_ROUTES) {
+          assert.equal(routes.includes(route), true, `${route} not served, ${on}`);
+          const reviewer = await statusOf(app, route, REVIEWER_TOKEN);
+          if (route.startsWith("GET ")) assert.equal(reviewer, 200, `${route} reviewer, ${on}`);
+          else assert.equal(reviewer, 400, `${route} reviewer, ${on}`);
+          assert.equal(await statusOf(app, route, CUSTOMER_TOKEN), 403, `${route} customer, ${on}`);
+          assert.equal(await statusOf(app, route, null), 401, `${route} signed out, ${on}`);
         }
-      }
-    },
-    { devTools: false },
-  );
+      },
+      { devTools },
+    );
+  }
+});
+
+test("the staff page's routes answer a platform key 401, with developer tools on or off", async () => {
+  /**
+   * A platform key is the secret a partner's server uses on the public API
+   * (/public/v1). It is not a person's sign-in, so it must never open the
+   * staff page's reviewer-only routes, which production now serves. One live
+   * key of each scope ("runtime" for conversations, "config" for settings) is
+   * tried; each is first shown to work on a public route, so a 401 below
+   * means the staff route refused it, not that the key was broken.
+   */
+  const staffRoutes = STAFF_PAGE_ROUTES;
+  const keys = new MemoryPlatformKeyStore();
+  const now = new Date().toISOString();
+  const secrets: string[] = [];
+  for (const scope of ["runtime", "config"] as const) {
+    const made = newPlatformKey({
+      name: `staff-check-${scope}`,
+      scope,
+      now,
+      partnerId: "partner-a",
+    });
+    await keys.insert(made.key);
+    secrets.push(made.secret);
+  }
+  for (const devTools of [true, false]) {
+    await withRouteTableApp(
+      async (app) => {
+        const runtime = await statusOf(app, "GET /public/v1/conversations/:id", secrets[0]!);
+        assert.notEqual(runtime, 401, "the runtime key was not accepted on the public API");
+        const problems: string[] = [];
+        for (const route of staffRoutes) {
+          for (const secret of secrets) {
+            const status = await statusOf(app, route, secret);
+            if (status !== 401)
+              problems.push(`${route} answered a platform key ${status}, not 401`);
+          }
+        }
+        assert.deepEqual(problems, [], `developer tools ${devTools ? "on" : "off"}`);
+      },
+      { devTools, platformKeys: keys },
+    );
+  }
 });

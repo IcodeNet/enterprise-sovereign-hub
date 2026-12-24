@@ -28,6 +28,20 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   An installation that ran without `EUNOMIA_DATABASE_URL` kept approvals, traces and the
   policy audit log in files under `apps/api/data/`; the new version does not import
   those files into the database.
+- **The staff panels' routes are now served in production.** `GET /v1/dev/policy`,
+  `GET /v1/dev/settings` and `GET /v1/dev/partners` used to exist only while
+  developer tools were on; they are now served with developer tools on or off, for
+  the new staff page `/admin`. Their role check is unchanged: reviewers only
+  (`policy.view`), a customer gets 403 and nobody signed in 401. Nothing they answer
+  is new, and none carries a secret or a key's hash. (E09, [doc 23](docs/industrialisation/23-e09-admin-portal-inventory.md), section 3, item 9) ([#208](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/208))
+- **The reviewer queue and its decision routes now answer in production, for
+  reviewers.** `GET /v1/dev/review-queue` is served with developer tools on or off,
+  for the staff page `/admin` (the owner's decision, 24 December 2026), so a reviewer in
+  production can read every customer's waiting approvals and open challenges, and
+  decide them from the page through `POST /v1/approvals/:approvalId/decision` and
+  `PATCH /v1/challenges/:challengeId/status` (always served; now listed with the
+  staff page's routes). Role checks unchanged: reviewers only, a customer gets 403
+  and nobody signed in 401. (E09, [doc 23](docs/industrialisation/23-e09-admin-portal-inventory.md), section 3, item 5) ([#213](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/213))
 - **Production needs a database.** With `NODE_ENV=production` the API refuses to
   start unless `EUNOMIA_DATABASE_URL` (the PostgreSQL address) is set, so approvals,
   traces and the policy audit log are never kept only in files on one server's disk.
@@ -100,6 +114,15 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   [`docs/upgrading.md`](docs/upgrading.md) gathers the upgrade notes in the order to
   follow them ([doc 22](docs/industrialisation/22-e12-packaging-inventory.md), section 4, item 10)
   ([#212](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/212)).
+- A staff page, `/admin`, served in production as well as in development. A signed-in
+  reviewer reads the Policy Studio, the Settings panel and the partner and key list
+  there (read only), and, where developer tools are on, the Installation panel. A
+  customer, or anyone not signed in, sees a plain "Staff only" section and no data.
+  With web sign-in off the page asks for the staff token. Unit tests:
+  `apps/web/app/admin/model/admin-access.test.ts` and
+  `apps/web/app/admin/components/StaffOnlyNotice.test.ts`; browser tests:
+  `staff-role-matrix.spec.ts`, `dev-tools-off/staff-panels-off.spec.ts` and
+  `accessibility.spec.ts`. (E09, [doc 23](docs/industrialisation/23-e09-admin-portal-inventory.md), section 3, item 9) ([#208](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/208))
 - Organisation sign-in (OIDC) for the API, and for the web app through its own
   server: sign in and out, automatic token renewal and a "sign in again" prompt
   ([#30](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/30),
@@ -132,6 +155,22 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   and last-used times, and the customers each partner may act for. Never a key's
   secret or its hash
   ([#202](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/202)).
+- A reviewer queue for reviewers, on the staff page `/admin`, served in production
+  too (`GET /v1/dev/review-queue`): the approvals waiting for a decision (still
+  pending and not expired) and the challenges not yet closed, oldest first, each
+  field with its meaning. A reviewer approves or rejects a request, or moves a
+  challenge to "in review" or "closed", from the panel, after confirming; the page
+  sends it through two new web pass-throughs to the API's existing decision
+  routes, which keep their own reviewer-only checks (`approval.decide`,
+  `challenge.setStatus`). No new permission or rule. After deciding, the panel
+  says what actually happened: ran, rejected, expired, approved but could not
+  run, or already decided by someone else (the approval decision's answer now
+  carries `outcome`; exactly one call is credited with a decision, even two sent
+  at once by the same reviewer, and only that one tells the customer's live
+  feed); when no answer comes it says the result is unknown and how to check. A
+  challenge status change without a note keeps the reviewer note already
+  written; a blank note is refused, so a note cannot be cleared
+  ([#213](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/213)).
 - Traces and evaluation results record which version of the answer checks ran
   ([#68](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/68)).
 - For operators: a graceful stop on `SIGTERM` (the signal a platform sends before
@@ -184,6 +223,13 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   `description`; no field, type or route changed.
 
 ### Changed
+
+- The chat page's developer view no longer draws the Installation panel, the Policy
+  Studio, the Settings panel or the partner and key list: it links to `/admin`
+  instead. Its telemetry (turn progress, live events, trace export, Langfuse links)
+  and the customer record stay. The Policy Studio's R9 line now counts 22 routes
+  that exist only while developer tools are on, and names the staff page's three
+  routes that are served with developer tools on or off. (E09, [doc 23](docs/industrialisation/23-e09-admin-portal-inventory.md), section 3, item 9) ([#208](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/208))
 
 - Eunomia is now proprietary to iCode.net Limited (owner decision, 20 Dec 2026):
   a `LICENSE` file in `eunomia/` (all rights reserved; use needs a written

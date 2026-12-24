@@ -6,7 +6,12 @@
  * the state it was read in, so two reviewers cannot both decide it.
  */
 import type { Pool } from "pg";
-import type { ApprovalRecord, ApprovalRepository, ApprovalStatus } from "./store.js";
+import type {
+  ApprovalRecord,
+  ApprovalRepository,
+  ApprovalStatus,
+  PendingApprovalList,
+} from "./store.js";
 import { runMigration } from "../shared/postgres-migrate.js";
 
 export const APPROVALS_SCHEMA = `
@@ -24,7 +29,7 @@ create unique index if not exists approvals_one_pending
   on approvals (customer_id, idempotency_key) where status = 'pending';
 `;
 
-export class PostgresApprovalRepository implements ApprovalRepository {
+export class PostgresApprovalRepository implements ApprovalRepository, PendingApprovalList {
   private migrated: Promise<void> | null = null;
 
   public constructor(private readonly pool: Pool) {}
@@ -45,6 +50,17 @@ export class PostgresApprovalRepository implements ApprovalRepository {
       [customerId, idempotencyKey, nowIso],
     );
     return result.rows[0]?.record ?? null;
+  }
+
+  /** The reviewer queue (doc 23, item 5): live pending requests, oldest first. Read only. */
+  public async listPending(nowIso: string, limit: number) {
+    await this.ready();
+    const result = await this.pool.query<{ record: ApprovalRecord }>(
+      `select record from approvals where status = 'pending' and expires_at > $1
+         order by created_at, approval_id limit $2`,
+      [nowIso, limit],
+    );
+    return result.rows.map((row) => row.record);
   }
 
   public async insert(record: ApprovalRecord) {

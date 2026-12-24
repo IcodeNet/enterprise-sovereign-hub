@@ -7,10 +7,6 @@ import type { TurnProgressCard } from "../model/turn-progress";
 import type { GoalsFeature } from "../model/goals-feature";
 import type { RealtimeEvent, StreamStatus } from "../model/types";
 import { CustomerRecordView } from "./CustomerRecordView";
-import { InstallationPanel } from "./InstallationPanel";
-import { PolicyStudio } from "./PolicyStudio";
-import { PartnersPanel } from "./PartnersPanel";
-import { SettingsPanel } from "./SettingsPanel";
 import { TurnProgressCardView } from "./TurnProgressCardView";
 
 type Props = {
@@ -161,10 +157,22 @@ export function ObservabilityPane({
               Open Langfuse
             </a>
           ) : null}
-          <InstallationPanel token={token} />
-          <PolicyStudio token={token} />
-          <SettingsPanel token={token} />
-          <PartnersPanel token={token} />
+          {/*
+           * The staff panels (Installation, Policy Studio, Settings, partners and keys,
+           * and the reviewer queue) moved to the staff page, /admin, which production serves too (E09, doc 23,
+           * section 3, item 9). The customer record stays: it is the record of the
+           * person signed in to this chat, read again after each turn.
+           */}
+          <a
+            className="eu-button"
+            data-size="small"
+            href="/admin"
+            target="_blank"
+            rel="noreferrer"
+            data-testid="open-staff-page"
+          >
+            Staff panels (opens /admin in a new tab)
+          </a>
           <CustomerRecordView
             token={token}
             refreshKey={recordRefreshKey}

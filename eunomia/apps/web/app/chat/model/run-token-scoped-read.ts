@@ -52,3 +52,22 @@ export function runTokenScopedRead<T>({
     cancelled = true;
   };
 }
+
+/**
+ * The effect's dependency list: the read runs again whenever one of these
+ * changes. `refresh` is any number the caller bumps to read again while the
+ * panel stays open (the reviewer queue does after each decision); leaving it
+ * out would keep a decided entry on the screen. Tested in
+ * run-token-scoped-read.test.ts.
+ */
+export function tokenScopedReadDependencies(input: {
+  route: string;
+  token: string;
+  enabled: boolean;
+  errorMessage: (status: number) => string;
+  fallbackError: string;
+  refresh: number;
+}): readonly unknown[] {
+  const { route, token, enabled, errorMessage, fallbackError, refresh } = input;
+  return [route, token, enabled, errorMessage, fallbackError, refresh];
+}

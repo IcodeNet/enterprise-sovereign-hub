@@ -61,7 +61,7 @@ test("a customer is refused 403, a reviewer gets today's rules, with every rule 
     );
     assert.ok(view.r8PlatformKeys.routes.every((row) => row.scope === "runtime"));
     assert.equal(view.r9DevTools.enabled, true);
-    assert.ok(view.r9DevTools.developerRoutes.includes(POLICY_STUDIO_ROUTE));
+    assert.ok(view.r9DevTools.staffPageRoutes.includes(POLICY_STUDIO_ROUTE));
     // Each rule set's fingerprint (doc 14, item 2), made from the tables in this answer.
     assert.deepEqual(Object.keys(view.ruleSetFingerprints), ["R1", "R2", "R3", "R5", "R7", "R8"]);
     assert.deepEqual(
@@ -71,13 +71,28 @@ test("a customer is refused 403, a reviewer gets today's rules, with every rule 
   });
 });
 
-test("with developer tools off the route is not served: 404 to a reviewer and a customer", async () => {
+test("with developer tools off the route is still served for the staff page (/admin): a reviewer reads it, a customer is refused 403, nobody signed in 401", async () => {
   await withRouteTableApp(
     async (app) => {
-      for (const headers of [REVIEWER, CUSTOMER]) {
-        const response = await app.inject({ method: "GET", url: "/v1/dev/policy", headers });
-        assert.equal(response.statusCode, 404);
-      }
+      const reviewer = await app.inject({
+        method: "GET",
+        url: "/v1/dev/policy",
+        headers: REVIEWER,
+      });
+      assert.equal(reviewer.statusCode, 200);
+      const view = reviewer.json() as PolicyStudioView;
+      // R9 says the switch is off, and that the staff page's routes do not depend on it.
+      assert.equal(view.r9DevTools.enabled, false);
+      assert.ok(view.r9DevTools.staffPageRoutes.includes(POLICY_STUDIO_ROUTE));
+
+      const customer = await app.inject({
+        method: "GET",
+        url: "/v1/dev/policy",
+        headers: CUSTOMER,
+      });
+      assert.equal(customer.statusCode, 403);
+      assert.deepEqual(customer.json(), { error: "reviewer role required" });
+      assert.equal((await app.inject({ method: "GET", url: "/v1/dev/policy" })).statusCode, 401);
     },
     { devTools: false },
   );
@@ -173,13 +188,24 @@ test("today's values (doc 14, section 1), pinned so a changed table shows up her
   assert.deepEqual(view.r8PlatformKeys.scopes, ["runtime", "config"]);
   assert.equal(view.r8PlatformKeys.limitPerMinute, 600);
   assert.equal(view.r8PlatformKeys.limitFrom, "default");
-  // 20 "developer tool" routes, the 2 signed-in routes served only while the
-  // switch is on (traces, realtime stream), this one (doc 14, R9), the
-  // Settings panel (doc 23, section 3, item 3) and the partner and key list
-  // (item 4), all three reviewers only.
-  assert.equal(view.r9DevTools.developerRoutes.length, 25);
-  assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/dev/settings"));
-  assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/dev/partners"));
+  // 20 "developer tool" routes and the 2 signed-in routes served only while the
+  // switch is on (traces, realtime stream). Since the staff page /admin (doc 23,
+  // section 3, item 9), this one, the Settings panel (item 3) and the partner and
+  // key list (item 4), all three reviewers only, are served with developer tools on or off;
+  // so, since 24 December 2026 (the owner's decision), are the reviewer queue (item 5) and the
+  // two decision routes its buttons call, also reviewers only.
+  assert.equal(view.r9DevTools.developerRoutes.length, 22);
+  assert.deepEqual(view.r9DevTools.staffPageRoutes, [
+    "GET /v1/dev/policy",
+    "GET /v1/dev/settings",
+    "GET /v1/dev/partners",
+    "GET /v1/dev/review-queue",
+    "POST /v1/approvals/:approvalId/decision",
+    "PATCH /v1/challenges/:challengeId/status",
+  ]);
+  for (const route of view.r9DevTools.staffPageRoutes) {
+    assert.equal(view.r9DevTools.developerRoutes.includes(route), false, route);
+  }
   assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/traces/:traceId"));
   assert.ok(view.r9DevTools.developerRoutes.includes("GET /v1/realtime/stream"));
 });

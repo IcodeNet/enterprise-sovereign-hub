@@ -32,6 +32,11 @@ import { KEY_SCOPES, type KeyScope } from "../platform/keys.js";
 import { devToolsEnabled } from "../shared/dev-tools.js";
 import { SETTINGS_PANEL_ROUTE } from "../admin/settings-view.js";
 import { PARTNERS_PANEL_ROUTE } from "../admin/partners-view.js";
+import {
+  APPROVAL_DECISION_ROUTE,
+  CHALLENGE_STATUS_ROUTE,
+  REVIEW_QUEUE_ROUTE,
+} from "../admin/review-queue-view.js";
 import { OFFER_TTL_MS, RETRY_WINDOW_MS, STALE_SENDING_MS } from "../writes/service.js";
 import { ruleSetFingerprints, type RuleSetFingerprints } from "./rule-set-versions.js";
 
@@ -102,7 +107,7 @@ export interface PolicyStudioView {
     limitFrom: "setting" | "default";
   };
   r9DevTools: {
-    /** True while this route is served; kept so the answer says it in words. */
+    /** Whether developer tools are on in this server (the switch as the server was built with it). */
     enabled: boolean;
     /** EUNOMIA_DEV_TOOLS when it is "on" or "off"; null when unset or any other value (ignored). */
     setting: "on" | "off" | null;
@@ -110,6 +115,8 @@ export interface PolicyStudioView {
     /** What the environment alone would decide (devToolsEnabled). */
     fromEnvironment: boolean;
     developerRoutes: string[];
+    /** Reviewer-only routes of the staff page `/admin`, served whether the switch is on or off. */
+    staffPageRoutes: string[];
   };
   /**
    * A short fingerprint of each rule set's table above (doc 14, section 5,
@@ -220,13 +227,20 @@ export function policyStudioView(
       setting: setting === "on" || setting === "off" ? setting : null,
       nodeEnvIsProduction: env.NODE_ENV === "production",
       fromEnvironment: devToolsEnabled(env),
-      developerRoutes: [
-        ...Object.entries(ANY_SIGNED_IN_ROUTES)
-          .filter(([, entry]) => entry.kind === "developer tool" || entry.devToolsOnly === true)
-          .map(([route]) => route),
+      developerRoutes: Object.entries(ANY_SIGNED_IN_ROUTES)
+        .filter(([, entry]) => entry.kind === "developer tool" || entry.devToolsOnly === true)
+        .map(([route]) => route),
+      // Served with the switch on or off: the reviewer-only routes behind the staff page /admin
+      // (E09, doc 23, section 3, item 9). Listed so R9 says which routes the switch leaves alone.
+      // The reviewer queue and the two decision routes its buttons call joined them on
+      // 24 December 2026 (the owner's decision; item 5).
+      staffPageRoutes: [
         POLICY_STUDIO_ROUTE,
         SETTINGS_PANEL_ROUTE,
         PARTNERS_PANEL_ROUTE,
+        REVIEW_QUEUE_ROUTE,
+        APPROVAL_DECISION_ROUTE,
+        CHALLENGE_STATUS_ROUTE,
       ],
     },
   };

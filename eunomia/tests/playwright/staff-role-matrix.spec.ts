@@ -4,14 +4,15 @@
  *
  * The API's own role matrix (apps/api/src/auth/route-role-matrix.test.ts)
  * checks every route against every role without a browser. This file checks
- * the same rules where a person meets them: in the chat page, with developer
- * tools on, signed in once as the demo customer and once as the demo reviewer
- * (the two roles in apps/api/src/auth/identity.ts). It checks:
- *  - what each role sees in the staff panels: the Policy Studio, the
- *    Settings panel and the partner and key list (reviewers only; a customer
- *    is told each is for reviewers and sees none of its contents), the
- *    Installation panel
- *    and the Scenario Player (anyone signed in, as developer tools);
+ * the same rules where a person meets them, with developer tools on, signed
+ * in once as the demo customer and once as the demo reviewer (the two roles
+ * in apps/api/src/auth/identity.ts). It checks:
+ *  - what each role sees on the staff page, /admin (doc 23, section 3, item
+ *    9): a reviewer sees the Policy Studio, the Settings panel, the partner
+ *    and key list and, as developer tools are on, the Installation panel; a
+ *    customer, or nobody signed in, sees "Staff only" and none of them;
+ *  - that the chat page's developer view no longer draws those panels, but
+ *    links to /admin, and still has the Scenario Player;
  *  - that a customer cannot take a reviewer-only action by calling the
  *    routes from the page itself, and that nothing changes when refused;
  *  - that a reviewer can take each of those actions from the same page, so
@@ -29,6 +30,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { DEFAULT_DEMO_BEARER_TOKEN } from "../../apps/api/src/auth/demo-tokens.js";
 import { ACTION_ROLES } from "../../apps/api/src/auth/permissions.js";
 import { apiUrl } from "./e2e-servers.js";
+import { openStaffPage } from "./page-ready.js";
 
 /** The demo sign-in tokens (demo-tokens.ts): a customer and a reviewer. */
 const CUSTOMER_TOKEN = DEFAULT_DEMO_BEARER_TOKEN;
@@ -64,17 +66,6 @@ async function callFromPage(
     }
     return { status: response.status, body: parsed };
   }, call);
-}
-
-/** Signs in through the page's own profile and token picker (developer tools). */
-async function signInAs(page: Page, token: string): Promise<void> {
-  const access = page.getByTestId("demo-access-control");
-  const input = page.getByLabel("Bearer token");
-  if (!(await input.isVisible())) {
-    await access.locator("summary").click();
-  }
-  await input.fill(token);
-  await input.blur();
 }
 
 async function sendTurn(page: Page, message: string): Promise<void> {
@@ -120,11 +111,12 @@ test("every reviewer-only action in the role rules has a call in this test", () 
   expect(Object.keys(REVIEWER_ACTION_CALLS).sort()).toEqual([...REVIEWER_ACTIONS].sort());
 });
 
-test("a reviewer reads today's rules in the Policy Studio, with every reviewer-only action listed, the Settings panel and the partner list", async ({
+test("a reviewer reads today's rules in the Policy Studio, with every reviewer-only action listed, the Settings panel, the partner list and the Installation panel on /admin", async ({
   page,
 }) => {
-  await page.goto("/chat");
-  await signInAs(page, REVIEWER_TOKEN);
+  await openStaffPage(page, REVIEWER_TOKEN);
+  await expect(page.getByTestId("admin-page")).toHaveAttribute("data-access", "staff");
+  await expect(page.getByTestId("admin-staff-only")).toHaveCount(0);
 
   await openPanel(page, "policy-studio");
   const studio = page.getByTestId("policy-studio");
@@ -137,6 +129,9 @@ test("a reviewer reads today's rules in the Policy Studio, with every reviewer-o
     );
   }
   await expect(studio.getByTestId("policy-r9")).toContainText(/^On:/);
+  await expect(studio.getByTestId("policy-r9")).toContainText(
+    "The staff page's 6 reviewer-only routes are served with developer tools on or off.",
+  );
 
   // The Settings panel: the settings in force, each with its label, read only.
   await openPanel(page, "settings-panel");
@@ -158,39 +153,65 @@ test("a reviewer reads today's rules in the Policy Studio, with every reviewer-o
     "No partners: this server has no public API",
   );
 
-  // The developer panels any signed-in person may use are there for a reviewer too.
+  // The reviewer queue (doc 23, item 5; on /admin since 24 December 2026). The two
+  // lists are tested with records in the API's and web app's unit tests.
+  await openPanel(page, "review-queue-panel");
+  const queue = page.getByTestId("review-queue-panel");
+  await expect(queue.getByTestId("review-queue-values")).toBeVisible();
+  await expect(queue.getByRole("alert")).toHaveCount(0);
+
+  // Developer tools are on in this project, so the Installation panel is there too.
+  await expect(page.getByTestId("admin-developer-panels")).toBeVisible();
   await openPanel(page, "installation-panel");
   await expect(page.getByTestId("installation-folders")).toBeVisible();
-  await expect(page.getByTestId("scenario-player-button")).toBeVisible();
 });
 
-test("a customer is told the Policy Studio, the Settings panel and the partner list are for reviewers, and sees none of them", async ({
+test("a customer, or nobody signed in, sees 'Staff only' on /admin and no staff panel", async ({
+  page,
+}) => {
+  // Nobody signed in (sign-in is off on the test servers, so no token given yet).
+  await openStaffPage(page);
+  await expect(page.getByTestId("admin-page")).toHaveAttribute("data-access", "needs-token");
+  await expect(page.getByRole("heading", { name: "Staff only" })).toBeVisible();
+
+  // A token that is not accepted.
+  await page.getByLabel("Staff token").fill("not-a-real-token");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByTestId("admin-message")).toContainText("That token was not accepted");
+
+  // The demo customer.
+  await page.getByLabel("Staff token").fill(CUSTOMER_TOKEN);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByTestId("admin-page")).toHaveAttribute("data-access", "not-staff");
+  await expect(page.getByTestId("admin-message")).toContainText("this page is for staff only");
+  for (const testId of [
+    "policy-studio",
+    "settings-panel",
+    "partners-panel",
+    "review-queue-panel",
+    "installation-panel",
+    "admin-developer-panels",
+  ]) {
+    await expect(page.getByTestId(testId), testId).toHaveCount(0);
+  }
+});
+
+test("the chat page's developer view links to /admin instead of drawing the staff panels", async ({
   page,
 }) => {
   await page.goto("/chat");
-
-  await openPanel(page, "policy-studio");
-  const studio = page.getByTestId("policy-studio");
-  await expect(studio.getByRole("alert")).toContainText("The Policy Studio is for reviewers");
-  await expect(studio.getByTestId("policy-studio-rules")).toHaveCount(0);
-
-  // The Settings panel likewise: told it is for reviewers, and no setting is shown.
-  await openPanel(page, "settings-panel");
-  const settings = page.getByTestId("settings-panel");
-  await expect(settings.getByRole("alert")).toContainText("The Settings panel is for reviewers");
-  await expect(settings.getByTestId("settings-panel-values")).toHaveCount(0);
-
-  // And the partner and key list: told it is for reviewers, and no partner is shown.
-  await openPanel(page, "partners-panel");
-  const partners = page.getByTestId("partners-panel");
-  await expect(partners.getByRole("alert")).toContainText(
-    "The partner and key list is for reviewers",
-  );
-  await expect(partners.getByTestId("partners-panel-values")).toHaveCount(0);
-
-  // The panels any signed-in person may use while developer tools are on.
-  await openPanel(page, "installation-panel");
-  await expect(page.getByTestId("installation-folders")).toBeVisible();
+  await expect(page.getByTestId("open-staff-page")).toHaveAttribute("href", "/admin");
+  for (const testId of [
+    "policy-studio",
+    "settings-panel",
+    "partners-panel",
+    "review-queue-panel",
+    "installation-panel",
+  ]) {
+    await expect(page.getByTestId(testId), testId).toHaveCount(0);
+  }
+  // Telemetry and the developer tools any signed-in person may use stay in the chat.
+  await expect(page.getByTestId("observability-pane")).toBeVisible();
   await expect(page.getByTestId("scenario-player-button")).toBeVisible();
 });
 
@@ -235,6 +256,9 @@ test("a customer cannot take a reviewer-only action from the page; a reviewer ca
     `${apiUrl}/v1/dev/settings`,
     "/api/dev/partners",
     `${apiUrl}/v1/dev/partners`,
+    // The reviewer queue (doc 23, item 5) reuses `approval.decide`; its refusal is the same.
+    "/api/dev/review-queue",
+    `${apiUrl}/v1/dev/review-queue`,
   ]) {
     expect(await callFromPage(page, { url, token: CUSTOMER_TOKEN }), url).toEqual({
       status: 403,
@@ -257,7 +281,13 @@ test("a customer cannot take a reviewer-only action from the page; a reviewer ca
     const result = await callFromPage(page, { ...call, token: REVIEWER_TOKEN });
     expect(result.status, `${action} as the reviewer: ${JSON.stringify(result.body)}`).toBe(200);
   }
-  for (const url of ["/api/dev/policy", "/api/dev/settings", `${apiUrl}/v1/dev/settings`]) {
+  for (const url of [
+    "/api/dev/policy",
+    "/api/dev/settings",
+    `${apiUrl}/v1/dev/settings`,
+    "/api/dev/partners",
+    `${apiUrl}/v1/dev/partners`,
+  ]) {
     expect((await callFromPage(page, { url, token: REVIEWER_TOKEN })).status, url).toBe(200);
   }
 
