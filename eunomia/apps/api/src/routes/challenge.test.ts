@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { buildApp } from "../server.js";
 import { withTempDir } from "../shared/test-temp-dir.js";
@@ -154,13 +155,22 @@ test("customer cannot fetch another customer's challenge", async () => {
     assert.equal(create.statusCode, 201);
     const challengeId = (create.json() as { challengeId: string }).challengeId;
 
-    const forbidden = await app.inject({
+    const theirs = await app.inject({
       method: "GET",
       url: `/v1/challenges/${challengeId}`,
       headers: { authorization: "Bearer demo-customer-002" },
     });
+    const missing = await app.inject({
+      method: "GET",
+      url: `/v1/challenges/${randomUUID()}`,
+      headers: { authorization: "Bearer demo-customer-002" },
+    });
 
-    assert.equal(forbidden.statusCode, 403);
+    // 404 ("not found"), not 403 ("forbidden"): another customer's challenge
+    // answers exactly like one that does not exist, so its id is not confirmed.
+    assert.equal(theirs.statusCode, 404);
+    assert.equal(theirs.body, missing.body);
+    assert.deepEqual(theirs.json(), { error: "challenge not found" });
   });
 });
 

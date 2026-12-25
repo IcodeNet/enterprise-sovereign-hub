@@ -137,7 +137,7 @@ export function statusAfterApproval(
     case "pending":
       return "awaiting_approval";
     default:
-      // The record could not be read (403/404), so the card claims no outcome.
+      // The record could not be read (404, or 403 as a fallback), so the card claims no outcome.
       return "unknown";
   }
 }

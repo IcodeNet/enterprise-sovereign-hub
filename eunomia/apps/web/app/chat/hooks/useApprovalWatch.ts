@@ -7,7 +7,8 @@ import { approvalSettled, type ApprovalView } from "../model/approval-outcome";
  * `decisionNudge` changes (a reviewer decision arrived on the live stream), so
  * the outcome shows within moments rather than at the next poll. Calls `onResolved` when
  * it is no longer pending (with the record, so the chat can show the outcome),
- * or when the server says we cannot see it (403/404, no record).
+ * or when the server says we cannot see it (404, no record; the API now answers 404 for
+ * another customer's record too, and 403 is kept only as a safe fallback).
  * Network errors are ignored: this is a best-effort nudge, not a source of truth.
  */
 export function useApprovalWatch(
