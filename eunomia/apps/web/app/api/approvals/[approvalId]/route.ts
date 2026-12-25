@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { FORWARDED_CACHE_CONTROL } from "../../_lib/forward";
 import { withUpstreamAuth, type UpstreamAuth } from "../../_lib/upstream-auth";
 
 const UPSTREAM_APPROVAL_ROUTE_PREFIX = "/v1/approvals/";
@@ -82,7 +83,8 @@ async function getApproval(
     );
 
     const payload = await upstream.text();
-    const responseHeaders = new Headers();
+    // One person's approval: no browser or shared cache may keep it (issue #246).
+    const responseHeaders = new Headers({ "cache-control": FORWARDED_CACHE_CONTROL });
     const upstreamContentType = upstream.headers.get("content-type");
     if (upstreamContentType) {
       responseHeaders.set("content-type", upstreamContentType);

@@ -75,7 +75,7 @@ The developer tools' files (question sets, labels, failure kinds, experiments, r
 | Live stream slots ([`realtime/live-stream.ts`](../../apps/api/src/realtime/live-stream.ts), lines 100 to 125) | How many streams each customer has open | Customer id | None found |
 | Memory stores used without a database or in tests (idempotent replies, rate limits, partner conversations, keys, grants, breakers) | As their tables | As their tables | As their tables; memory is one process, so one installation |
 | Installation data loaded once (domain pack, FAQ corpus in [`knowledge/corpus-faq.ts`](../../apps/api/src/knowledge/corpus-faq.ts), the installation's sample customer records) | Rules, wording, knowledge and sample data for the installation | Installation | Not customer-owned; shared by everyone on the installation by design |
-| Web app ([`apps/web`](../../apps/web)) | Sessions are encrypted cookies held by the browser; nothing on the server ([doc 23](23-e09-admin-portal-inventory.md), section 1.6). Answers passed back from the API are sent `private, no-store`, so no shared cache keeps them ([`apps/web/app/api/_lib/forward.ts`](../../apps/web/app/api/_lib/forward.ts), line 117) | Browser | None found |
+| Web app ([`apps/web`](../../apps/web)) | Sessions are encrypted cookies held by the browser; nothing on the server ([doc 23](23-e09-admin-portal-inventory.md), section 1.6). Every answer passed back from the API is sent `private, no-store` (only the person's own browser may hold it, and nothing may keep a copy), so no shared cache keeps it: the shared pass-through and the five routes that build their own answers, the live stream included (it adds `no-transform`), all set it ([`apps/web/app/api/_lib/forward.ts`](../../apps/web/app/api/_lib/forward.ts), `FORWARDED_CACHE_CONTROL`, line 120; issue [#246](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/246)) | Browser | None found |
 
 ### 1.5 Tools, telemetry and logs
 
@@ -89,8 +89,8 @@ The developer tools' files (question sets, labels, failure kinds, experiments, r
 
 | Test file | What it proves |
 |---|---|
-| [`shared/tenant-isolation.test.ts`](../../apps/api/src/shared/tenant-isolation.test.ts) (PR #28) | A second signed-in customer cannot read or act on the first's trace, conversation, challenge, approval, write, goal or feedback, on files and PostgreSQL |
-| [`shared/tenant-isolation-streams-partner.test.ts`](../../apps/api/src/shared/tenant-isolation-streams-partner.test.ts) (issue #29) | The live stream carries only the customer's own events; a partner conversation cannot be taken over or have its trace read by naming another customer |
+| [`shared/tenant-isolation.test.ts`](../../apps/api/src/shared/tenant-isolation.test.ts) ([PR #28](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/28), "E08: tenant isolation test") | A second signed-in customer cannot read or act on the first's trace, conversation, challenge, approval, write, goal or feedback, on files and PostgreSQL |
+| [`shared/tenant-isolation-streams-partner.test.ts`](../../apps/api/src/shared/tenant-isolation-streams-partner.test.ts) ([issue #29](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/29), "Tenant isolation tests for the realtime stream and the partner API") | The live stream carries only the customer's own events; a partner conversation cannot be taken over or have its trace read by naming another customer |
 | [`shared/tenant-isolation-partner-keys.test.ts`](../../apps/api/src/shared/tenant-isolation-partner-keys.test.ts) (issues #34, #49, #47) | One partner's key cannot reach another's conversations or writes; grants deny by default and are per partner; key rotation keeps the partner |
 | [`writes/public-writes.test.ts`](../../apps/api/src/writes/public-writes.test.ts) | Partner writes reach only their partner |
 

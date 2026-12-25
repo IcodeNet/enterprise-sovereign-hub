@@ -113,3 +113,36 @@ test("challenges adapter returns upstream unavailable when upstream times out", 
   assert.equal(payload.error, "Challenges upstream unavailable.");
   assert.equal(payload.upstreamUnavailable, true);
 });
+
+test("challenges adapter answers are marked private, no-store, whatever the API says (issue #246)", async () => {
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ items: [] }), {
+      status: 200,
+      headers: { "content-type": "application/json", "cache-control": "public, max-age=60" },
+    })) as typeof fetch;
+
+  const getResponse = await GET(
+    new Request("http://localhost:3000/api/challenges", {
+      method: "GET",
+      headers: { authorization: "Bearer demo-customer-001" },
+    }),
+  );
+  assert.equal(getResponse.status, 200);
+  assert.equal(getResponse.headers.get("cache-control"), "private, no-store");
+
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ error: "Not allowed." }), {
+      status: 403,
+      headers: { "content-type": "application/json" },
+    })) as typeof fetch;
+
+  const postResponse = await POST(
+    new Request("http://localhost:3000/api/challenges", {
+      method: "POST",
+      headers: { authorization: "Bearer demo-customer-001", "content-type": "application/json" },
+      body: JSON.stringify({ traceId: "t-1" }),
+    }),
+  );
+  assert.equal(postResponse.status, 403);
+  assert.equal(postResponse.headers.get("cache-control"), "private, no-store");
+});

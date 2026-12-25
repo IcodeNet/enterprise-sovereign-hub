@@ -49,7 +49,7 @@ test("each event reaches the browser while the API's stream is still open", asyn
   const response = await GET(call());
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
-  assert.equal(response.headers.get("cache-control"), "no-cache, no-transform");
+  assert.equal(response.headers.get("cache-control"), "private, no-store, no-transform");
   assert.equal(response.headers.get("x-accel-buffering"), "no");
   assert.equal(response.headers.get("connection"), "keep-alive");
   assert.equal(response.headers.get("content-encoding"), null);
@@ -166,4 +166,22 @@ test("the connect timeout does not cut an open stream", async () => {
   const chunk = await response.body!.getReader().read();
   assert.equal(new TextDecoder().decode(chunk.value), "data: late\n\n");
   await response.body!.cancel().catch(() => undefined);
+});
+
+/** Issue #246: the events are one person's, so no browser or shared cache may keep them, whatever the API says. */
+test("every passed-back answer is marked private, no-store, no-transform (200 and a refusal)", async () => {
+  for (const status of [200, 403]) {
+    globalThis.fetch = (async () =>
+      new Response(status === 200 ? "event: connected\ndata: one\n\n" : '{"error":"nope"}', {
+        status,
+        headers: {
+          "content-type": status === 200 ? "text/event-stream" : "application/json",
+          "cache-control": "public, max-age=60",
+        },
+      })) as typeof fetch;
+    const response = await GET(call({ headers: { authorization: "Bearer demo-customer-001" } }));
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "private, no-store, no-transform");
+    await response.body?.cancel();
+  }
 });
