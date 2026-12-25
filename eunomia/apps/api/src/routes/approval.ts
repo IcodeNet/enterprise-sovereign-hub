@@ -240,12 +240,12 @@ export function registerApprovalRoutes(
       }
 
       const record = await approvalService.get(params.data.approvalId);
-      if (record === null) {
+      // Another customer's approval answers exactly like a missing one (404,
+      // "not found"), never 403 ("forbidden"), so a caller cannot tell that
+      // a record with that id exists (doc 24, G7). A reviewer still sees
+      // every customer's (canSeeRecord).
+      if (record === null || !canSeeRecord(request.user, record.customerId)) {
         return reply.status(404).send({ error: "approval not found" });
-      }
-
-      if (!canSeeRecord(request.user, record.customerId)) {
-        return reply.status(403).send({ error: "forbidden" });
       }
 
       return reply.send(publicApprovalView(record));
