@@ -276,7 +276,12 @@ question such as "When is my bin collected?" gets `outcome: policy_denied` on
 it, with a polite refusal. To try council questions, start the server with
 `export EUNOMIA_INSTALLATION=brookfield` before `pnpm dev:api`: Brookfield is a
 fictional district council installation that answers bins, council tax and
-planning questions from its own FAQ.
+planning questions from its own FAQ. Give it a database of its own: a database
+belongs to the first installation that starts on it, and another installation's
+server refuses to start there (with a message saying so). For example, run
+`create database eunomia_brookfield;` on the same PostgreSQL in any PostgreSQL
+client, then end `EUNOMIA_DATABASE_URL` with `/eunomia_brookfield` instead of
+`/eunomia` ([`docs/upgrading.md`](upgrading.md), section 7).
 
 ## 6. The common errors and what to do
 
