@@ -112,9 +112,10 @@ export const CHECKED_AS_HEADER = "x-eunomia-checked-as";
 /**
  * Set on every answer passed back from the API: each one is for the person
  * behind the call (the staff check above all, issue #243, item 2), so no
- * browser or shared cache may keep it or hand it to someone else. The three
- * routes that build their own answers (challenges, approvals/:approvalId and
- * traces/:traceId) set it too (issue #246).
+ * browser or shared cache may keep it or hand it to someone else. The five
+ * routes that build their own answers (challenges, approvals/:approvalId,
+ * traces/:traceId, chat and realtime/stream) set it too (issue #246); the
+ * stream adds "no-transform" so proxies pass each event on unchanged.
  */
 export const FORWARDED_CACHE_CONTROL = "private, no-store";
 

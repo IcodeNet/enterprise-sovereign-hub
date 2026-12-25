@@ -127,6 +127,7 @@ test("challenges adapter answers are marked private, no-store, whatever the API 
       headers: { authorization: "Bearer demo-customer-001" },
     }),
   );
+  assert.equal(getResponse.status, 200);
   assert.equal(getResponse.headers.get("cache-control"), "private, no-store");
 
   globalThis.fetch = (async () =>

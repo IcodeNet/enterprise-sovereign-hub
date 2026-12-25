@@ -298,15 +298,21 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Fixed
 
-- **Web server: no-cache header on the three routes that build their own answers**
+- **Web server: no-cache header on the five routes that build their own answers**
   ([#246](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/246)).
-  `/api/challenges` (GET and POST), `/api/approvals/:approvalId` and
-  `/api/traces/:traceId` now set `Cache-Control: private, no-store` on every answer
+  `/api/challenges` (GET and POST), `/api/approvals/:approvalId`,
+  `/api/traces/:traceId`, `/api/chat` (the chat reply) and `/api/realtime/stream`
+  (the customer's live event stream) now set `Cache-Control: private, no-store` (the
+  header that tells browsers and shared caches not to keep a copy) on every answer
   they pass back from the API, as the routes that use the shared pass-through already
-  did, because each holds one person's data. The web server's own 400 (bad request),
+  did, because each holds one person's data. The stream sends
+  `private, no-store, no-transform` instead of `no-cache, no-transform`; `no-transform`
+  stops proxies changing or holding back the events. So every answer the web server
+  passes back from the API now carries it. The web server's own 400 (bad request),
   413 (request too large) and 502 (API unreachable) answers hold no personal data and
-  are unchanged. Doc 23's quotes of the first 409 wording are marked "(since reworded)",
-  and the first 409 here and in doc 23 now says what it means.
+  are unchanged. Doc 23's quotes of the first wording of the 409 (conflict: the page
+  was opened by someone else) message are marked "(since reworded)", and the first
+  409 here and in doc 23 now says what it means.
 - **Staff page and approvals: follow-ups from the reviews of [#235](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/235),
   [#237](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/237) and [#238](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/238)**
   ([#239](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/239),
@@ -314,18 +320,19 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   a session check that ran out of time is cancelled and its late answer is dropped, as
   is any session read overtaken by a newer one, so neither can overwrite newer state. A
   decision stopped before sending because the session changed now shows its message
-  above the staff panels, like the 409 (conflict: the page was opened by someone else) message, and now ends with the same two-case
-  wording as the 409 messages ([#243](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/243),
-  item 1). With sign-in on, the staff check's
-  answer names who it checked (the `x-eunomia-checked-as` header, set by the web
+  above the staff panels, like the 409 message, and now ends with the same two-case
+  wording as the 409 messages
+  ([#243](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/243), item 1).
+  With sign-in on, the staff check's answer names who it checked (the
+  `x-eunomia-checked-as` header, set by the web
   server's `/api/dev/policy` pass-through only), and the page keeps the answer under
   that person; the API is unchanged. Every answer the web server passes back from the
   API, the staff check included, now carries `Cache-Control: private, no-store` (the
   header that tells browsers and shared caches not to keep a copy), so no browser or
-  shared cache keeps it (#243, item 2; the three routes that build their own answers
-  were added under #246 above). The 409 messages now say what to do whether or
-  not the new person is a reviewer, and the message for a browser that cannot prepare
-  the request is plainer. Two tests that could fail at random now use fixed times and
+  shared cache keeps it (#243, item 2; the five routes that build their own answers,
+  the chat reply and the live stream among them, were added under #246 above). The
+  409 messages now say what to do whether or not the new person is a reviewer, and
+  the message for a browser that cannot prepare the request is plainer. Two tests that could fail at random now use fixed times and
   compare counts. The upgrade notes say to reload open chat and staff pages, and that a
   reload does not bring back a waiting approval's outcome; the runbook and doc 23 are
   reworded.
