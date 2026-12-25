@@ -1,5 +1,11 @@
 import { ApiPresenceHolder } from "./shared/postgres-api-presence.js";
 import {
+  claimDatabaseAtStart,
+  type ClaimAtStartOptions,
+  InstallationCheckStoppedError,
+  InstallationMismatchError,
+} from "./shared/installation-record.js";
+import {
   FileHandoffChannel,
   memoryHandoffChannel,
   type HandoffChannel,
@@ -154,7 +160,11 @@ import {
   type RateLimitScope,
 } from "./shared/rate-limit.js";
 import { maintenanceResponse, readMaintenance } from "./shared/maintenance.js";
-import { closeConnectionsWhileStopping, stopGracefullyOnSignals } from "./shared/graceful-stop.js";
+import {
+  closeConnectionsWhileStopping,
+  type GracefulStopOptions,
+  stopGracefullyOnSignals,
+} from "./shared/graceful-stop.js";
 import { watchPoolErrors } from "./shared/pg-pool-errors.js";
 import { readiness } from "./shared/readiness.js";
 
@@ -1405,26 +1415,106 @@ function validateStrictOutcomes(
   return Array.from(new Set(outcomes));
 }
 
-async function main() {
-  const app = buildApp();
-  // Close on SIGTERM (a platform's stop) or SIGINT (Ctrl+C), so the onClose steps run.
-  stopGracefullyOnSignals({
-    close: () => app.close(),
-    exit: (code) => process.exit(code),
+/** What the start needs from the built server: closing it, listening and its log. */
+export interface StartableApp {
+  close(): Promise<unknown>;
+  listen(options: { port: number; host: string }): Promise<unknown>;
+  log: GracefulStopOptions["log"];
+}
+
+/**
+ * The parts the API's start is made of. Run as a program, server.ts passes the real ones
+ * (`defaultStartDependencies`); server-start.test.ts passes stand-ins to prove the order.
+ */
+export interface StartDependencies {
+  env: NodeJS.ProcessEnv;
+  /** The database check of shared/installation-record.ts. */
+  claim: (options: ClaimAtStartOptions) => Promise<void>;
+  /** Builds the server; its stores create and upgrade their tables. */
+  build: () => StartableApp;
+  stopOnSignals: (options: GracefulStopOptions) => void;
+  signals: GracefulStopOptions["signals"];
+  exit: (code: number) => void;
+  /** Where a refused start's message goes (standard error in the server). */
+  reportFatal: (error: unknown) => void;
+  log: ClaimAtStartOptions["log"];
+}
+
+export function defaultStartDependencies(): StartDependencies {
+  return {
+    env: process.env,
+    claim: claimDatabaseAtStart,
+    build: buildApp,
+    stopOnSignals: stopGracefullyOnSignals,
     signals: process,
+    exit: (code) => process.exit(code),
+    reportFatal: (error) =>
+      console.error(
+        error instanceof InstallationMismatchError || error instanceof InstallationCheckStoppedError
+          ? error.message
+          : error,
+      ),
+    log: startUpLog,
+  };
+}
+
+/**
+ * The API's start, in order. A database belongs to one installation (E03, doc 24 gap G8): with
+ * EUNOMIA_DATABASE_URL set, the check runs first, before `build`, whose stores create and
+ * upgrade their tables, so another installation's database is never changed. If the check
+ * refuses (another installation's database, or a problem waiting cannot fix), the server is
+ * never built: the message is reported and the process exits with code 1. Without a database
+ * address (file mode) there is nothing to check.
+ */
+export async function startServer(deps: StartDependencies = defaultStartDependencies()) {
+  const databaseUrl = (deps.env.EUNOMIA_DATABASE_URL ?? "").trim();
+  if (databaseUrl) {
+    try {
+      await deps.claim({ databaseUrl, env: deps.env, log: deps.log });
+    } catch (error) {
+      deps.reportFatal(error);
+      deps.exit(1);
+      return;
+    }
+  }
+  const app = deps.build();
+  // Close on SIGTERM (a platform's stop) or SIGINT (Ctrl+C), so the onClose steps run.
+  deps.stopOnSignals({
+    close: () => app.close(),
+    exit: deps.exit,
+    signals: deps.signals,
     log: app.log,
   });
 
-  const port = Number(process.env.PORT ?? DEFAULT_API_PORT);
+  const port = Number(deps.env.PORT ?? DEFAULT_API_PORT);
   await app.listen({ port, host: "0.0.0.0" });
-  app.log.info(`Eunomia API listening on :${port}`);
+  app.log.info({}, `Eunomia API listening on :${port}`);
+}
+
+/**
+ * The log for the steps before buildApp makes the server's own: one JSON line each, in the
+ * server log's shape (level 30 is "info", 40 "warn"), so a log collector reads them alike.
+ */
+const startUpLog = {
+  info: (fields: object, msg: string) => writeStartUpLine(30, fields, msg),
+  warn: (fields: object, msg: string) => writeStartUpLine(40, fields, msg),
+};
+
+function writeStartUpLine(level: number, fields: object, msg: string): void {
+  const plain = Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [
+      key,
+      value instanceof Error ? { type: value.name, message: value.message } : value,
+    ]),
+  );
+  console.log(JSON.stringify({ level, time: Date.now(), pid: process.pid, ...plain, msg }));
 }
 
 const isEntrypoint = process.argv[1]
   ? import.meta.url === pathToFileURL(process.argv[1]).href
   : false;
 if (isEntrypoint) {
-  main().catch((err) => {
+  startServer().catch((err) => {
     console.error(err);
     process.exit(1);
   });

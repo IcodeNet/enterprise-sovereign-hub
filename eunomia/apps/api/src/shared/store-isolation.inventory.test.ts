@@ -211,6 +211,11 @@ const TABLES: Record<string, Coverage> = {
     status: "shared",
     why: "which outside service is switched off for a while; operational, not customer data, shared on purpose",
   },
+  installation_record: {
+    owner: "none (one row: the installation the database belongs to)",
+    status: "shared",
+    why: "which installation this database belongs to (doc 24, G8); written once at start-up and read only to refuse another installation's server, not customer data",
+  },
   inbound_replay_keys: {
     owner: "key text includes channel and customer id",
     status: "gap",

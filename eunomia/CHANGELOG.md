@@ -28,6 +28,17 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   An installation that ran without `EUNOMIA_DATABASE_URL` kept approvals, traces and the
   policy audit log in files under `apps/api/data/`; the new version does not import
   those files into the database.
+- **A database now belongs to one installation.** On its first start against a
+  database, the API records its installation id in the new table
+  `installation_record`, and a server with another id then refuses to start on that
+  database. The id is the new setting `EUNOMIA_INSTALLATION_ID` when set, otherwise
+  `EUNOMIA_INSTALLATION` (default `eunomia`). An existing database is recorded on its
+  first start after the upgrade, with no step of its own. If you ran two installations,
+  or switched `EUNOMIA_INSTALLATION`, on one database, the second one now stops at
+  start-up: give it its own database. Set `EUNOMIA_INSTALLATION_ID` before the first
+  start if you want an id other than the installation's name; changing it later needs
+  the step in [`docs/upgrading.md`](docs/upgrading.md), section 7. (E03, gap G8 of
+  [doc 24](docs/industrialisation/24-e03-tenant-isolation-inventory.md))
 - **The staff panels' routes are now served in production.** `GET /v1/dev/policy`,
   `GET /v1/dev/settings` and `GET /v1/dev/partners` used to exist only while
   developer tools were on; they are now served with developer tools on or off, for
@@ -115,6 +126,23 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   [#62](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/62)).
 
 ### Added
+
+- The installation record (E03, multi-tenancy and data isolation; section 4, item 4 of
+  [doc 24](docs/industrialisation/24-e03-tenant-isolation-inventory.md), first part).
+  `apps/api/src/shared/installation-record.ts` runs before the API builds its stores:
+  it records the installation on a database with none, carries on when the record
+  matches, and stops with a plain message naming `EUNOMIA_DATABASE_URL`,
+  `EUNOMIA_INSTALLATION` and `EUNOMIA_INSTALLATION_ID` when it does not. A database that
+  cannot be reached is retried (half a second, doubling up to 30 seconds) and nothing is
+  served until the check passes. A problem that waiting cannot fix stops the start at
+  once with exit code 1 and a message that never shows the address or password: an
+  address that cannot be read, a refused log-in (PostgreSQL error class 28) or a missing
+  permission (PostgreSQL error 42501). The start order is now `startServer` in
+  `server.ts`: a refused check means the server is never built. Tested offline
+  (`installation-record.test.ts`, `server-start.test.ts`) and on PostgreSQL
+  (`installation-record-postgres.test.ts`, which also starts the real server on another
+  installation's database). Not yet: file mode, the operator
+  commands, and refusing a second tenant in file mode (no tenant exists yet).
 
 - A test that lists every place the API keeps data and how each is kept separate
   between owners (E03, multi-tenancy and data isolation; the owner is the customer,
