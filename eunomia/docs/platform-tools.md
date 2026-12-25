@@ -229,6 +229,14 @@ EUNOMIA_INSTALLATION=brookfield \
 EUNOMIA_TOOLS_LOCAL_HOSTS=records.brookfield.example=127.0.0.1:8790 pnpm dev
 ```
 
+With `EUNOMIA_DATABASE_URL` set (for example from the [partner quick-start](partner-quick-start.md),
+section 2), give Brookfield a database of its own: a database belongs to the
+first installation that starts on it, and another installation's server
+refuses to start there with a message saying so. For example, run
+`create database eunomia_brookfield;` on the same PostgreSQL in any
+PostgreSQL client and end `EUNOMIA_DATABASE_URL` with `/eunomia_brookfield`
+([`upgrading.md`](upgrading.md), section 7).
+
 Tested end to end (`platform/platform-records.test.ts`): Alex (band C) gets
 "You have £842.50 left to pay on your council tax this year (band C). Your
 next instalment of £168.50 is due on 1 December 2026."; Jamie, who owes
@@ -477,6 +485,14 @@ pnpm --filter @eunomia/api records:tidewell              # 127.0.0.1:8791
 EUNOMIA_INSTALLATION=tidewell \
 EUNOMIA_TOOLS_LOCAL_HOSTS=platform.tidewell.example=127.0.0.1:8791 pnpm dev
 ```
+
+With `EUNOMIA_DATABASE_URL` set (for example from the [partner quick-start](partner-quick-start.md),
+section 2), give Tidewell a database of its own: a database belongs to the
+first installation that starts on it, and another installation's server
+refuses to start there with a message saying so. For example, run
+`create database eunomia_tidewell;` on the same PostgreSQL in any
+PostgreSQL client and end `EUNOMIA_DATABASE_URL` with `/eunomia_tidewell`
+([`upgrading.md`](upgrading.md), section 7).
 
 ### A council's write: a missed bin (2026-11-28)
 
