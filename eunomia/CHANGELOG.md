@@ -134,8 +134,14 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   matches, and stops with a plain message naming `EUNOMIA_DATABASE_URL`,
   `EUNOMIA_INSTALLATION` and `EUNOMIA_INSTALLATION_ID` when it does not. A database that
   cannot be reached is retried (half a second, doubling up to 30 seconds) and nothing is
-  served until the check passes. Tested offline (`installation-record.test.ts`) and on
-  PostgreSQL (`installation-record-postgres.test.ts`). Not yet: file mode, the operator
+  served until the check passes. A problem that waiting cannot fix stops the start at
+  once with exit code 1 and a message that never shows the address or password: an
+  address that cannot be read, a refused log-in (PostgreSQL error class 28) or a missing
+  permission (PostgreSQL error 42501). The start order is now `startServer` in
+  `server.ts`: a refused check means the server is never built. Tested offline
+  (`installation-record.test.ts`, `server-start.test.ts`) and on PostgreSQL
+  (`installation-record-postgres.test.ts`, which also starts the real server on another
+  installation's database). Not yet: file mode, the operator
   commands, and refusing a second tenant in file mode (no tenant exists yet).
 
 - A test that lists every place the API keeps data and how each is kept separate

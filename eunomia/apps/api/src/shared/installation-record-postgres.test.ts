@@ -4,11 +4,15 @@
  * different id is refused, and a database from before this change (its tables
  * there, no record) is recorded on its first start after the upgrade. Each
  * test has a schema of its own (a named group of tables), so it never meets
- * another test's record. Runs only with EUNOMIA_DATABASE_URL set (CI sets it);
+ * another test's record. The last test starts the real server (src/server.ts) in a
+ * process of its own and checks that it exits before creating any table. Runs
+ * only with EUNOMIA_DATABASE_URL set (CI sets it);
  * the offline half is installation-record.test.ts.
  */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import pg from "pg";
 import {
@@ -117,6 +121,47 @@ test(
       );
       assert.equal(recorded.length, 1);
       assert.equal(refused.length, 1);
+    });
+  },
+);
+
+test(
+  "database mode: the real server, started on another installation's database, exits with code 1 and changes nothing",
+  needsDatabase,
+  async () => {
+    await withSchema(async (url, pool) => {
+      await claimDatabase(pool, as("tidewell"));
+      const apiDir = fileURLToPath(new URL("../..", import.meta.url));
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        EUNOMIA_DATABASE_URL: url,
+        EUNOMIA_INSTALLATION: "brookfield",
+        PORT: "0",
+      };
+      delete env.EUNOMIA_INSTALLATION_ID;
+      // The server's own start, as `pnpm dev` runs it, in a process of its own.
+      const child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
+        cwd: apiDir,
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let output = "";
+      child.stdout.on("data", (chunk) => (output += String(chunk)));
+      child.stderr.on("data", (chunk) => (output += String(chunk)));
+      const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
+      const code = await new Promise<number | null>((resolve) => child.on("exit", resolve));
+      clearTimeout(timer);
+      assert.equal(code, 1, `expected exit code 1; output:\n${output}`);
+      assert.match(output, /This database belongs to another installation/);
+      assert.match(output, /recorded for installation "tidewell"/);
+      const tables = await pool.query<{ table_name: string }>(
+        "select table_name from information_schema.tables where table_schema = current_schema() order by 1",
+      );
+      assert.deepEqual(
+        tables.rows.map((row) => row.table_name),
+        ["installation_record"],
+        "no store created its tables",
+      );
     });
   },
 );
