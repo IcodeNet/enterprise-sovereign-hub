@@ -40,7 +40,7 @@
   ],
   "inputs": {
     "count": 253,
-    "combinedSha256": "c9be6b2919555106aea400338af71639ed835dddbb8b42e168884a51e4e974c6",
+    "combinedSha256": "d4e7b50b6c67fdb904cf77174a4679aa98e4c6463db094686dd19c5be61f08a2",
     "hashing": "SHA-256 (a 64-character fingerprint that changes if any character of the file changes) of each file's text, with Windows line endings (CRLF) read as Unix ones (LF)",
     "files": [
       {
@@ -517,12 +517,12 @@
       {
         "path": "apps/api/src/routes/approval.ts",
         "kind": "code",
-        "sha256": "aba6e7fa29c1b015ff334e2c9a8720af53345759aed5e26ba8d0a95a1a97718e"
+        "sha256": "a75a3bfa6000fe5737c13ba7f0ef0ff0ae088c8f78c4f9224ba43bdfd092abde"
       },
       {
         "path": "apps/api/src/routes/challenge.ts",
         "kind": "code",
-        "sha256": "2c74a7e8b2a7f4d051b93ad0faca19c6cc4e37c1187acac88e2d9a6864e153aa"
+        "sha256": "098aa74dce911cbcff59661b3beb1007907f9592a103ad321b3013dfd1d61de0"
       },
       {
         "path": "apps/api/src/routes/chat-support.ts",

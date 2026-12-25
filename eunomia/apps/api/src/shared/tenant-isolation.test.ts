@@ -27,6 +27,7 @@ process.env.EUNOMIA_PRIMARY_CLASSIFIER = "rule"; // offline rules, no paid model
 const databaseUrl = process.env.EUNOMIA_DATABASE_URL;
 const OWNER = "demo-customer-001"; // sign-in token of the customer who creates the records
 const OTHER = "demo-customer-002"; // sign-in token of a different customer
+const REVIEWER = "demo-reviewer-001"; // sign-in token of a reviewer, who sees every customer's
 /** A conversation id is made by the web app, once per conversation. */
 const CONVERSATION_ID = "6f1c2a4e-1d1b-4c55-9b7e-2f5b8f1a0c22";
 const GOAL = {
@@ -115,9 +116,23 @@ async function checkIsolation(h: Harness): Promise<void> {
   // acc-2001 is the demo notice-savings account the write request was offered for.
   const press = { accountId: "acc-2001" };
   assert.equal((await as(OTHER, "POST", `/v1/writes/${writeId}/confirm`, press)).statusCode, 404);
-  // A challenge and an approval are found, then refused (403 forbidden).
-  assert.equal((await as(OTHER, "GET", `/v1/challenges/${challengeId}`)).statusCode, 403);
-  assert.equal((await as(OTHER, "GET", `/v1/approvals/${approvalId}`)).statusCode, 403);
+  // A challenge and an approval read as missing too (404 "not found", never
+  // 403 "forbidden", which would confirm the id exists): the same status and
+  // the same body as an id that was never made (doc 24, G7).
+  for (const [kind, id] of [
+    ["challenges", challengeId],
+    ["approvals", approvalId],
+  ] as const) {
+    const theirs = await as(OTHER, "GET", `/v1/${kind}/${id}`);
+    const missing = await as(OTHER, "GET", `/v1/${kind}/${randomUUID()}`);
+    assert.equal(theirs.statusCode, 404, `${kind}: another customer's answers 404`);
+    assert.equal(missing.statusCode, 404, `${kind}: a missing id answers 404`);
+    assert.equal(theirs.body, missing.body, `${kind}: same body as a missing id`);
+  }
+  // A reviewer still sees every customer's (reviewing them is their job).
+  for (const url of [`/v1/challenges/${challengeId}`, `/v1/approvals/${approvalId}`]) {
+    assert.equal((await as(REVIEWER, "GET", url)).statusCode, 200, `reviewer reads ${url}`);
+  }
   // Deciding an approval or a challenge is for reviewers only, never for a customer.
   const decision = { decision: "approved" };
   assert.equal(

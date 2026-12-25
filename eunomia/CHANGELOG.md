@@ -275,6 +275,12 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Changed
 
+- Another customer's approval or challenge now reads as missing: `GET /v1/approvals/:approvalId`
+  and `GET /v1/challenges/:challengeId` answer 404 ("not found") with the same body as an
+  id that does not exist, instead of 403 ("forbidden", which told the caller the record
+  exists). The customer's own records and a reviewer's access are unchanged. (E03,
+  [doc 24](docs/industrialisation/24-e03-tenant-isolation-inventory.md), gap G7, section 4, item 3)
+
 - The chat page's developer view no longer draws the Installation panel, the Policy
   Studio, the Settings panel or the partner and key list: it links to `/admin`
   instead. Its telemetry (turn progress, live events, trace export, Langfuse links)
