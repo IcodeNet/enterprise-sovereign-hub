@@ -261,3 +261,23 @@ test("chat adapter waits longer than the API's 20 s turn deadline by default", a
     mock.timers.reset();
   }
 });
+
+/** Issue #246: the reply is one person's, so it is never kept by a browser or shared cache, whatever the API says. */
+test("chat adapter marks every passed-back reply private, no-store (200 and a refusal)", async () => {
+  for (const status of [200, 403]) {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ reply: "ok" }), {
+        status,
+        headers: { "content-type": "application/json", "cache-control": "public, max-age=60" },
+      })) as typeof fetch;
+    const response = await POST(
+      new Request("http://localhost:3000/api/chat", {
+        method: "POST",
+        headers: { authorization: "Bearer demo-customer-001", "content-type": "application/json" },
+        body: JSON.stringify({ message: "hi" }),
+      }),
+    );
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+  }
+});

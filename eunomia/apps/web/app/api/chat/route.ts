@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { FORWARDED_CACHE_CONTROL } from "../_lib/forward";
 import { withUpstreamAuth, type UpstreamAuth } from "../_lib/upstream-auth";
 
 const UPSTREAM_CHAT_ROUTE = "/v1/chat";
@@ -121,7 +122,8 @@ async function postChat(
     );
 
     const payload = await upstream.text();
-    const responseHeaders = new Headers();
+    // The reply is one person's: no browser or shared cache may keep it (issue #246).
+    const responseHeaders = new Headers({ "cache-control": FORWARDED_CACHE_CONTROL });
     const upstreamContentType = upstream.headers.get("content-type");
     const upstreamTraceId = upstream.headers.get("x-trace-id");
 
