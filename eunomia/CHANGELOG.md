@@ -343,6 +343,15 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Fixed
 
+- **The isolation inventory test missed two kinds of new table.** A `create table`
+  whose name had a written-out part before a variable (`tenant_${name}`) was neither
+  read nor refused, and `create table <name> as select ...` (a table made from a
+  query) was not found; both are now caught, the first by failing the test. A table
+  or file named like something every JavaScript object inherits, such as
+  `constructor`, was taken as already listed; only the list's own entries count now.
+  Two self-checks prove both on sample text. Nothing the API does changes (E03,
+  [doc 24](docs/industrialisation/24-e03-tenant-isolation-inventory.md), section 4,
+  item 2) ([#253](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/253)).
 - **Web server: no-cache header on the five routes that build their own answers**
   ([#246](https://github.com/IcodeNet/enterprise-sovereign-hub/issues/246)).
   `/api/challenges` (GET and POST), `/api/approvals/:approvalId`,

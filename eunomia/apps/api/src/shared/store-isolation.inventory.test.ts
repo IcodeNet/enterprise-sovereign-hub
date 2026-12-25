@@ -21,11 +21,13 @@
  * - Tables: every store creates its tables at start-up with a
  *   `create table [if not exists] <name> (` statement in its own source file
  *   (run through shared/postgres-migrate.ts). This test finds every such
- *   statement, including `create temporary table`, `create unlogged table` and
- *   a name with a schema in front (a schema is a named group of tables), such as
+ *   statement, including `create temporary table`, `create unlogged table`,
+ *   `create table <name> as select ...` (a table made from a query) and a name
+ *   with a schema in front (a schema is a named group of tables), such as
  *   `public.x`, which is then listed with its schema. A `create table` whose name
- *   is built from a variable (`${...}` in a template string) cannot be read, so
- *   the test fails on it rather than miss it.
+ *   is built from a variable (`${...}` in a template string, anywhere in the
+ *   name, as in `tenant_${name}`) cannot be read, so the test fails on it rather
+ *   than miss it. The first self-check below proves both on sample text.
  * - Files: the default file paths `"./data/<name>"` and `"data/<name>"`
  *   declared in any source file (server.ts, spend/spend-config.ts,
  *   policy-audit/default-paths.ts and so on), used when EUNOMIA_DATABASE_URL is
@@ -324,28 +326,45 @@ const TABLE_KIND = String.raw`create\s+(?:(?:global|local)\s+)?(?:(?:temp|tempor
 /**
  * Table names in a `create table` statement: optional `temporary` or
  * `unlogged`, optional `if not exists`, then the name (with its schema, if one
- * is given) and its opening bracket. Requiring the bracket keeps out comments
+ * is given) and either its opening bracket or `as` (a table made from a query,
+ * `create table x as select ...`). Requiring one of the two keeps out comments
  * that only mention "create table if not exists".
  */
-const CREATE_TABLE = new RegExp(String.raw`\b${TABLE_KIND}((?:${NAME}\.)?${NAME})\s*\(`, "gi");
-/** A `create table` whose name is built from a variable, which cannot be read. */
-const CREATE_TABLE_FROM_VARIABLE = new RegExp(
-  String.raw`\b${TABLE_KIND}(?:${NAME}\.)?"?\$\{`,
+const CREATE_TABLE = new RegExp(
+  String.raw`\b${TABLE_KIND}((?:${NAME}\.)?${NAME})(?:\s*\(|\s+as\b)`,
   "gi",
 );
+/**
+ * A `create table` whose name is built from a variable, which cannot be read:
+ * `${` anywhere in the name, with or without a schema, quotes or a written-out
+ * part before it (`${name}`, `tenant_${name}`, `public."t_${name}"`,
+ * `${schema}.t`).
+ */
+const CREATE_TABLE_FROM_VARIABLE = new RegExp(String.raw`\b${TABLE_KIND}[a-z0-9_."]*\$\{`, "gi");
+
+/**
+ * The tables one source text creates, and every `create table` in it whose name
+ * comes from a variable. Kept apart from the file reading so the self-checks
+ * below can run it on sample text.
+ */
+function scanTables(text: string): { names: string[]; unreadable: string[] } {
+  return {
+    names: [...text.matchAll(CREATE_TABLE)].map((m) => m[1].replaceAll('"', "").toLowerCase()),
+    unreadable: [...text.matchAll(CREATE_TABLE_FROM_VARIABLE)].map((m) => m[0]),
+  };
+}
 
 /** Every table created in the API's source, with the files that create it. */
 function tablesInSource(): Map<string, string[]> {
   const tables = new Map<string, string[]>();
   const unreadable: string[] = [];
   for (const file of sourceFiles()) {
-    const text = readFileSync(join(API, file), "utf8");
-    for (const match of text.matchAll(CREATE_TABLE)) {
-      const name = match[1].replaceAll('"', "").toLowerCase();
+    const found = scanTables(readFileSync(join(API, file), "utf8"));
+    for (const name of found.names) {
       tables.set(name, [...(tables.get(name) ?? []), file]);
     }
-    for (const match of text.matchAll(CREATE_TABLE_FROM_VARIABLE)) {
-      unreadable.push(`${file}: ${JSON.stringify(match[0])}`);
+    for (const statement of found.unreadable) {
+      unreadable.push(`${file}: ${JSON.stringify(statement)}`);
     }
   }
   assert.ok(
@@ -388,13 +407,22 @@ function gapIdsInDoc24(): Set<string> {
   return new Set([...doc.matchAll(/^\|\s*(G\d+)\s*\|/gm)].map((m) => m[1]));
 }
 
+/**
+ * Names found in the source that the inventory does not list. `Object.hasOwn`
+ * checks the inventory's own entries only: `name in listed` would also accept
+ * names every object inherits, such as `constructor` or `toString`.
+ */
+function unlisted(inSource: Set<string>, listed: Record<string, Coverage>): string[] {
+  return [...inSource].filter((name) => !Object.hasOwn(listed, name)).sort();
+}
+
 /** Compares what the source has with what is listed, naming every difference. */
 function assertSameNames(
   kind: string,
   inSource: Set<string>,
   listed: Record<string, Coverage>,
 ): void {
-  const missing = [...inSource].filter((name) => !(name in listed)).sort();
+  const missing = unlisted(inSource, listed);
   const gone = Object.keys(listed)
     .filter((name) => !inSource.has(name))
     .sort();
@@ -413,6 +441,40 @@ function assertSameNames(
   }
   assert.deepEqual(problems, []);
 }
+
+test("the table scanner reads written-out names and refuses names built from a variable", () => {
+  const sample = [
+    "create table if not exists plain_rows (id int)",
+    'CREATE UNLOGGED TABLE "Quoted" (id int)',
+    "create temporary table public.with_schema(id int)",
+    "create table copied_rows as select * from plain_rows",
+    "-- a comment that only says create table if not exists",
+    "CREATE TABLE ${name} (id int)",
+    "CREATE TABLE tenant_${name} (id int)",
+    'create table public."t_${name}" (id int)',
+    "create table ${schema}.rows (id int)",
+    "create table tenant_${name} as select 1",
+  ].join("\n");
+  const { names, unreadable } = scanTables(sample);
+  assert.deepEqual(names, ["plain_rows", "quoted", "public.with_schema", "copied_rows"]);
+  assert.deepEqual(unreadable, [
+    "CREATE TABLE ${",
+    "CREATE TABLE tenant_${",
+    'create table public."t_${',
+    "create table ${",
+    "create table tenant_${",
+  ]);
+});
+
+test("a name every object inherits, such as constructor, is not taken as listed", () => {
+  const listed: Record<string, Coverage> = {
+    listed_rows: { owner: "customer_id", status: "shared", why: "a sample entry" },
+  };
+  assert.deepEqual(
+    unlisted(new Set(["listed_rows", "constructor", "toString", "new_rows"]), listed),
+    ["constructor", "new_rows", "toString"],
+  );
+});
 
 test("every PostgreSQL table the API creates is listed with its isolation test or gap", () => {
   const tables = tablesInSource();
