@@ -124,7 +124,8 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
   or removed without a line saying which test proves one owner cannot reach another's
   records, or which gap in
   [doc 24](docs/industrialisation/24-e03-tenant-isolation-inventory.md) (section 3)
-  it falls under. Nothing the API does changes (doc 24, section 4, item 2).
+  it falls under. Nothing the API does changes (doc 24, section 4, item 2)
+  ([#249](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/249)).
 - An upgrade check and an upgrade guide: `pnpm upgrade:check` starts an older version
   (default the E00 baseline of 9 December 2026: the commit recorded by E00, the audit
   and baseline workstream, in
