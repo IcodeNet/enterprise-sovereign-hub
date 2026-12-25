@@ -15,19 +15,28 @@
  * yet, so the tests named here prove customer against customer and partner
  * against partner, as doc 24 section 1.6 says.
  *
- * It needs no database. It reads the API's own source:
+ * It needs no database. It reads the API's own source, every non-test file
+ * under apps/api (TypeScript, JavaScript and SQL; `node_modules` and build
+ * output left out):
  * - Tables: every store creates its tables at start-up with a
  *   `create table [if not exists] <name> (` statement in its own source file
  *   (run through shared/postgres-migrate.ts). This test finds every such
- *   statement in the non-test files under src/.
- * - Files: the default file paths `"./data/<name>"` in server.ts, used when
- *   EUNOMIA_DATABASE_URL is not set.
+ *   statement, including `create temporary table`, `create unlogged table` and
+ *   a name with a schema in front (a schema is a named group of tables), such as
+ *   `public.x`, which is then listed with its schema. A `create table` whose name
+ *   is built from a variable (`${...}` in a template string) cannot be read, so
+ *   the test fails on it rather than miss it.
+ * - Files: the default file paths `"./data/<name>"` and `"data/<name>"`
+ *   declared in any source file (server.ts, spend/spend-config.ts,
+ *   policy-audit/default-paths.ts and so on), used when EUNOMIA_DATABASE_URL is
+ *   not set. A path built in pieces (for example `join("data", name)`) is not
+ *   found; none exists today.
  *
  * It fails when a table or file appears that is not listed below, when a listed
- * one no longer exists, when a named test is not in its test file, and when a
- * gap id is not in doc 24's gap table. A new store therefore has to come with a
- * line here: either the test that proves its isolation, or the gap it falls
- * under, said openly.
+ * one no longer exists, when a named test is not declared in its test file (as
+ * `test("<title>"` or `it("<title>"`), and when a gap id is not in doc 24's gap
+ * table. A new store therefore has to come with a line here: either the test
+ * that proves its isolation, or the gap it falls under, said openly.
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -36,6 +45,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const SRC = fileURLToPath(new URL("../", import.meta.url));
+/** The API package (apps/api), whose source is scanned. */
+const API = fileURLToPath(new URL("../../", import.meta.url));
 const DOC_24 = fileURLToPath(
   new URL(
     "../../../../docs/industrialisation/24-e03-tenant-isolation-inventory.md",
@@ -56,11 +67,16 @@ interface IsolationTest {
  *   that covers it, and `why` says in plain words what is missing.
  * - `shared`: not anyone's data (an operational switch shared by the whole
  *   installation on purpose), so there is nothing to isolate; `why` says so.
+ * - `not served`: owned data that no API route reads, so no caller can reach
+ *   another owner's share through the API; no isolation test proves anything
+ *   about it. `why` says who does read it. Once a route reads it, it needs a
+ *   test or a gap.
  */
 type Coverage =
   | { owner: string; status: "tested"; tests: IsolationTest[] }
   | { owner: string; status: "gap"; gap: string; why: string }
-  | { owner: string; status: "shared"; why: string };
+  | { owner: string; status: "shared"; why: string }
+  | { owner: string; status: "not served"; why: string };
 
 // The tests the entries below point to, each by its file and exact title.
 const CUSTOMER_FILES: IsolationTest = {
@@ -100,11 +116,11 @@ const TABLES: Record<string, Coverage> = {
     status: "tested",
     tests: [CUSTOMER_DB, PARTNER_CONVERSATION_TAKEOVER],
   },
-  // Each check's verdict, a child of its trace: read only with its trace.
+  // Each check's pass or fail for a trace: written with its trace, never read.
   trace_checks: {
     owner: "customer_id (through its trace)",
-    status: "tested",
-    tests: [CUSTOMER_DB],
+    status: "not served",
+    why: "no API route reads it; it is written with each trace and read only by operators' own database queries",
   },
   conversations: { owner: "customer_id", status: "tested", tests: [CUSTOMER_DB] },
   conversation_turns: {
@@ -205,17 +221,21 @@ const TABLES: Record<string, Coverage> = {
 
 /**
  * Every file the API keeps without a database, by its default name under
- * ./data/ in server.ts (doc 24, section 1.3). The file-mode test gives the
- * server its own temporary approvals, challenges, traces, policy audit,
- * conversations and writes files (writes/test-savings-platform.ts); the others
- * fall back to their defaults there and are not checked across owners.
+ * data/, wherever it is declared (doc 24, section 1.3). The file-mode test
+ * gives the server its own temporary approvals, challenges, traces, policy
+ * audit, conversations and writes files (writes/test-savings-platform.ts); the
+ * others fall back to their defaults there and are not checked across owners.
  */
 const FILES: Record<string, Coverage> = {
   "approvals.json": { owner: "customer_id", status: "tested", tests: [CUSTOMER_FILES] },
   "challenges.json": { owner: "customer_id", status: "tested", tests: [CUSTOMER_FILES] },
   "traces.json": { owner: "customer_id", status: "tested", tests: [CUSTOMER_FILES] },
   "conversations.json": { owner: "customer_id", status: "tested", tests: [CUSTOMER_FILES] },
-  "writes.json": { owner: "customer_id and partner_id", status: "tested", tests: [CUSTOMER_FILES] },
+  "writes.json": {
+    owner: "customer_id (partner_id is proven in database mode only)",
+    status: "tested",
+    tests: [CUSTOMER_FILES],
+  },
   "feedback.json": {
     owner: "customer_id",
     status: "gap",
@@ -240,6 +260,29 @@ const FILES: Record<string, Coverage> = {
     gap: "G10",
     why: "as the policy_audit table",
   },
+  // Declared in policy-audit/default-paths.ts and policy-audit/database-audit.ts.
+  // An anchor holds only the head of the one audit chain (how many entries and
+  // the newest hash), kept beside the log so a rewritten or shortened log can be
+  // spotted. No customer data, but it belongs to the chain and splits with it.
+  "policy-audit.anchor.jsonl": {
+    owner: "none (the head of the installation's one audit chain)",
+    status: "gap",
+    gap: "G10",
+    why: "checks the one chain for the whole installation; it would split with the chain if each tenant had its own",
+  },
+  "policy-audit-db.anchor.jsonl": {
+    owner: "none (the head of the installation's one audit chain, database mode)",
+    status: "gap",
+    gap: "G10",
+    why: "as policy-audit.anchor.jsonl, for the chain kept in the policy_audit table",
+  },
+  // Declared in spend/spend-config.ts: the spend ledger without a database.
+  "spend-ledger.json": {
+    owner: "principal_id (a hash of the sign-in token id) for turns; none for the month",
+    status: "gap",
+    gap: "G12",
+    why: "as spend_turns and spend_months: no test that one person's paid-model turns do not count against another's, and one monthly ceiling for everyone",
+  },
   "maintenance.json": {
     owner: "none",
     status: "shared",
@@ -247,44 +290,91 @@ const FILES: Record<string, Coverage> = {
   },
 };
 
-/** Every non-test TypeScript file under src/, as paths relative to src/. */
-function sourceFiles(dir = SRC): string[] {
+/** Folders under apps/api that are not its own source. */
+const NOT_SOURCE = new Set(["node_modules", "dist", "build", "coverage", "data", ".turbo"]);
+/** Source file kinds that could create a table or name a data file. */
+const SOURCE_FILE = /\.(?:ts|mts|cts|js|mjs|cjs|sql)$/;
+/** Test files, which may create scratch tables and files of their own. */
+const TEST_FILE = /\.test\.[a-z]+$/;
+
+/** Every non-test source file under apps/api, as paths relative to apps/api. */
+function sourceFiles(dir = API): string[] {
   const found: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) found.push(...sourceFiles(path));
-    else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) {
-      found.push(relative(SRC, path));
+    if (entry.isDirectory()) {
+      if (!NOT_SOURCE.has(entry.name)) found.push(...sourceFiles(path));
+    } else if (SOURCE_FILE.test(entry.name) && !TEST_FILE.test(entry.name)) {
+      found.push(relative(API, path));
     }
   }
   return found;
 }
 
+/** A table name, with or without double quotes, kept in lower case. */
+const NAME = String.raw`"?[a-z_][a-z0-9_]*"?`;
+/** The words that may come between `create` and `table`. */
+const TABLE_KIND = String.raw`create\s+(?:(?:global|local)\s+)?(?:(?:temp|temporary|unlogged)\s+)?table\s+(?:if\s+not\s+exists\s+)?`;
+
 /**
- * Table names in a `create table` statement: optional `unlogged`, optional
- * `if not exists`, then the name and its opening bracket. Requiring the bracket
- * keeps out comments that only mention "create table if not exists".
+ * Table names in a `create table` statement: optional `temporary` or
+ * `unlogged`, optional `if not exists`, then the name (with its schema, if one
+ * is given) and its opening bracket. Requiring the bracket keeps out comments
+ * that only mention "create table if not exists".
  */
-const CREATE_TABLE =
-  /\bcreate\s+(?:unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?"?([a-z_][a-z0-9_]*)"?\s*\(/gi;
+const CREATE_TABLE = new RegExp(String.raw`\b${TABLE_KIND}((?:${NAME}\.)?${NAME})\s*\(`, "gi");
+/** A `create table` whose name is built from a variable, which cannot be read. */
+const CREATE_TABLE_FROM_VARIABLE = new RegExp(
+  String.raw`\b${TABLE_KIND}(?:${NAME}\.)?"?\$\{`,
+  "gi",
+);
 
 /** Every table created in the API's source, with the files that create it. */
 function tablesInSource(): Map<string, string[]> {
   const tables = new Map<string, string[]>();
+  const unreadable: string[] = [];
   for (const file of sourceFiles()) {
-    const text = readFileSync(join(SRC, file), "utf8");
+    const text = readFileSync(join(API, file), "utf8");
     for (const match of text.matchAll(CREATE_TABLE)) {
-      const name = match[1].toLowerCase();
+      const name = match[1].replaceAll('"', "").toLowerCase();
       tables.set(name, [...(tables.get(name) ?? []), file]);
     }
+    for (const match of text.matchAll(CREATE_TABLE_FROM_VARIABLE)) {
+      unreadable.push(`${file}: ${JSON.stringify(match[0])}`);
+    }
   }
+  assert.ok(
+    unreadable.length === 0,
+    "a create table statement takes its name from a variable, so this test cannot " +
+      `tell which table it is; write the name out in full: ${unreadable.join("; ")}`,
+  );
   return tables;
 }
 
-/** Default file names under ./data/ in server.ts. */
-function dataFilesInServer(): Set<string> {
-  const server = readFileSync(join(SRC, "server.ts"), "utf8");
-  return new Set([...server.matchAll(/["'`]\.\/data\/([^"'`]+)["'`]/g)].map((m) => m[1]));
+/**
+ * A default data file path, `"./data/<name>"` or `"data/<name>"`, in any kind
+ * of quotes. The quote before it keeps out longer paths such as "x/data/y".
+ */
+const DATA_FILE = /["'`](?:\.\/)?data\/([^"'`\s]+)["'`]/g;
+
+/** Default file names under data/, from every source file. */
+function dataFilesInSource(): Set<string> {
+  const files = new Set<string>();
+  for (const file of sourceFiles()) {
+    if (file.endsWith(".sql")) continue;
+    for (const match of readFileSync(join(API, file), "utf8").matchAll(DATA_FILE)) {
+      files.add(match[1]);
+    }
+  }
+  return files;
+}
+
+/** Whether a test file declares a test with exactly this title. */
+function declaresTest(text: string, title: string): boolean {
+  const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+  return new RegExp(
+    String.raw`\b(?:test|it)(?:\.(?:only|skip|todo))?\(\s*(["'\x60])${escaped}\1`,
+  ).test(text);
 }
 
 /** Gap ids in doc 24's gap table (section 3), e.g. "G13". */
@@ -330,8 +420,11 @@ test("every PostgreSQL table the API creates is listed with its isolation test o
 });
 
 test("every file the API keeps without a database is listed with its isolation test or gap", () => {
-  const files = dataFilesInServer();
-  assert.ok(files.size >= 5, `only ${files.size} data files found in server.ts`);
+  const files = dataFilesInSource();
+  assert.ok(
+    files.size >= 5,
+    `only ${files.size} data files found; has the pattern stopped matching?`,
+  );
   assertSameNames("Data files", files, FILES);
 });
 
@@ -344,8 +437,8 @@ test("every named isolation test exists, and every gap id is in doc 24", () => {
       assert.ok(coverage.tests.length > 0, `${name}: tested, but no test named`);
       for (const { file, title } of coverage.tests) {
         const text = readFileSync(join(SRC, file), "utf8");
-        // The title as written in a test(...) call, in double quotes.
-        if (!text.includes(JSON.stringify(title))) {
+        // The title as the first argument of a test(...) or it(...) call.
+        if (!declaresTest(text, title)) {
           problems.push(`${name}: no test titled ${JSON.stringify(title)} in ${file}`);
         }
       }
