@@ -41,6 +41,7 @@ Then start the new servers. The first one to start makes the database changes on
 All of this happens by itself on the first start (of a server, or of the `platform-key` tool) on the new version:
 
 - **New tables and columns** are added. Nothing is dropped or renamed.
+- **The database is recorded as this installation's.** Before anything else, the server writes its installation id into the new one-row table `installation_record` (section 7). A database from before this change has no record, so the first start after the upgrade writes one; nothing else is needed for an installation that keeps its name. From then on a server with another id refuses to start on this database.
 - **Customer grants.** The `partner_customers` table (which customers each partner may act for) is made, and every partner is granted every customer it already has a conversation with: `legacy`, and any partner already named. Customers that are new after the upgrade need `platform-key grant-customer`. ("Upgrading." in [Customers a partner may act for](public-api.md#customers-a-partner-may-act-for).)
 - **Write cards get a partner.** The `platform_writes` table gets a `partner_id` column once. A write already there takes the partner of the conversation whose turn showed its card, where that link exists; every other existing write has no partner and only the customer's own web chat can still use it ("Upgrading (#47)").
 
@@ -92,3 +93,19 @@ It needs git, pnpm, network access to the package registry (for the older instal
 ## 6. If it goes wrong
 
 Follow the [rollback runbook](runbooks/rollback.md). It puts the previous release back on the tables the newer one left behind, which works because migrations only add; never run a hand-written `drop`, `rename` or `delete` to make the database "match" the older release. Its section 4 names the two one-off data fills above (grants, and the writes' partner) and what rolling back across them means.
+
+## 7. The installation a database belongs to
+
+Each PostgreSQL database belongs to one installation (E03, gap G8 of [doc 24](industrialisation/24-e03-tenant-isolation-inventory.md)). On its first start against a database, the API records its **installation id** in the table `installation_record` (one row: the id and when it was recorded). On every later start it compares: the same id carries on; another id stops the start with a message that names both ids and the settings, before the server changes or serves anything, so two installations given the same `EUNOMIA_DATABASE_URL` by mistake cannot read each other's data.
+
+- **The id** is `EUNOMIA_INSTALLATION_ID` when set (1 to 100 letters, digits, `.`, `-`, `_` or `:`), otherwise the installation's name, `EUNOMIA_INSTALLATION` (default `eunomia`). Every copy of one installation must have the same id. Set `EUNOMIA_INSTALLATION_ID` when two copies of one installation must not share a database (a test copy and the live one), and set it **before** the first start on a new database: once a database is recorded, setting it to another value is refused like any other installation.
+- **A database that cannot be reached** does not stop the start: the API waits and tries again (from half a second, doubling up to 30 seconds), logging each try, and starts listening once the check passes.
+- **Not checked:** file mode (no database), and the operator commands (`platform-key`, `erase-customer`, the policy audit commands), which do not start a server.
+- **Handing a database to another installation on purpose** (for example renaming an installation, or setting `EUNOMIA_INSTALLATION_ID` on a database already recorded under the name): stop every API server on it, make sure the new installation really is meant to have all of this data, back the database up, then change the record with your PostgreSQL client and start the servers with the new id:
+
+  ```sql
+  update installation_record set installation_id = '<the new id>', recorded_at = now() where id = 1;
+  ```
+
+  Deleting the row instead makes the next server to start record its own id, whichever it is; prefer the `update`.
+

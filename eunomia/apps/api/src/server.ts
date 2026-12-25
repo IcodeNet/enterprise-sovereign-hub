@@ -1,4 +1,5 @@
 import { ApiPresenceHolder } from "./shared/postgres-api-presence.js";
+import { claimDatabaseAtStart } from "./shared/installation-record.js";
 import {
   FileHandoffChannel,
   memoryHandoffChannel,
@@ -1406,6 +1407,11 @@ function validateStrictOutcomes(
 }
 
 async function main() {
+  // A database belongs to one installation (E03, doc 24 gap G8). Checked before buildApp, whose
+  // stores create and upgrade their tables, so another installation's database is never changed:
+  // record this installation on a database that has none, or stop if it is recorded for another.
+  const databaseUrl = (process.env.EUNOMIA_DATABASE_URL ?? "").trim();
+  if (databaseUrl) await claimDatabaseAtStart({ databaseUrl, log: startUpLog });
   const app = buildApp();
   // Close on SIGTERM (a platform's stop) or SIGINT (Ctrl+C), so the onClose steps run.
   stopGracefullyOnSignals({
@@ -1418,6 +1424,25 @@ async function main() {
   const port = Number(process.env.PORT ?? DEFAULT_API_PORT);
   await app.listen({ port, host: "0.0.0.0" });
   app.log.info(`Eunomia API listening on :${port}`);
+}
+
+/**
+ * The log for the steps before buildApp makes the server's own: one JSON line each, in the
+ * server log's shape (level 30 is "info", 40 "warn"), so a log collector reads them alike.
+ */
+const startUpLog = {
+  info: (fields: object, msg: string) => writeStartUpLine(30, fields, msg),
+  warn: (fields: object, msg: string) => writeStartUpLine(40, fields, msg),
+};
+
+function writeStartUpLine(level: number, fields: object, msg: string): void {
+  const plain = Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [
+      key,
+      value instanceof Error ? { type: value.name, message: value.message } : value,
+    ]),
+  );
+  console.log(JSON.stringify({ level, time: Date.now(), pid: process.pid, ...plain, msg }));
 }
 
 const isEntrypoint = process.argv[1]
