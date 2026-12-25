@@ -116,6 +116,17 @@ Everything that has landed since the first version of Eunomia (`0.1.0`), from
 
 ### Added
 
+- A test that lists every place the API keeps data and how each is kept separate
+  between owners (E03, multi-tenancy and data isolation; the owner is the customer,
+  the partner, or both). `apps/api/src/shared/store-isolation.inventory.test.ts` reads
+  every `create table` statement in the API's source (TypeScript, JavaScript and SQL)
+  and every default file under `data/` wherever it is declared (`server.ts`, the
+  spend ledger and the policy audit log's anchor files), with no database, and fails when a table or file is added
+  or removed without a line saying which test proves one owner cannot reach another's
+  records, or which gap in
+  [doc 24](docs/industrialisation/24-e03-tenant-isolation-inventory.md) (section 3)
+  it falls under. Nothing the API does changes (doc 24, section 4, item 2)
+  ([#249](https://github.com/IcodeNet/enterprise-sovereign-hub/pull/249)).
 - An upgrade check and an upgrade guide: `pnpm upgrade:check` starts an older version
   (default the E00 baseline of 9 December 2026: the commit recorded by E00, the audit
   and baseline workstream, in
