@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { resolveApiBaseUrl, resolveUpstreamTimeoutMs } from "../../_lib/forward";
+import {
+  FORWARDED_CACHE_CONTROL,
+  resolveApiBaseUrl,
+  resolveUpstreamTimeoutMs,
+} from "../../_lib/forward";
 import { withUpstreamAuth, type UpstreamAuth } from "../../_lib/upstream-auth";
 
 /**
@@ -69,9 +73,11 @@ async function stream(
       const retryAfter = upstream.headers.get("retry-after");
       if (retryAfter) responseHeaders.set("retry-after", retryAfter);
     }
-    // "no-transform" stops proxies compressing or re-chunking the events;
-    // "x-accel-buffering: no" tells nginx-style proxies not to hold them back.
-    responseHeaders.set("cache-control", "no-cache, no-transform");
+    // The events are one person's, so no browser or shared cache may keep
+    // them ("private, no-store", issue #246). "no-transform" stops proxies
+    // compressing or re-chunking the events; "x-accel-buffering: no" tells
+    // nginx-style proxies not to hold them back.
+    responseHeaders.set("cache-control", `${FORWARDED_CACHE_CONTROL}, no-transform`);
     responseHeaders.set("x-accel-buffering", "no");
 
     const noBody = upstream.status === 204 || upstream.status === 304;

@@ -115,3 +115,23 @@ test("trace adapter URL-encodes trace ids", async () => {
   assert.equal(response.status, 200);
   assert.ok(seenUrl.endsWith("/v1/traces/a%2Fb%3Fc"));
 });
+
+test("trace adapter answers are marked private, no-store, whatever the API says (issue #246)", async () => {
+  for (const status of [200, 404]) {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ trace: { traceId: "trace-123" } }), {
+        status,
+        headers: { "content-type": "application/json", "cache-control": "public, max-age=60" },
+      })) as typeof fetch;
+
+    const response = await GET(
+      new Request("http://localhost:3000/api/traces/trace-123", {
+        method: "GET",
+        headers: { authorization: "Bearer demo-customer-001" },
+      }),
+      { params: Promise.resolve({ traceId: "trace-123" }) },
+    );
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "private, no-store", String(status));
+  }
+});

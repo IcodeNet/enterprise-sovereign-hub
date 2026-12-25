@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { FORWARDED_CACHE_CONTROL } from "../_lib/forward";
 import { withUpstreamAuth, type UpstreamAuth } from "../_lib/upstream-auth";
 
 const UPSTREAM_CHALLENGES_ROUTE = "/v1/challenges";
@@ -73,7 +74,8 @@ async function readBoundedRequestBody(request: Request, maxBytes: number): Promi
 }
 
 function copyResponse(upstream: Response, payload: string): Response {
-  const responseHeaders = new Headers();
+  // One person's challenges: no browser or shared cache may keep them (issue #246).
+  const responseHeaders = new Headers({ "cache-control": FORWARDED_CACHE_CONTROL });
   const upstreamContentType = upstream.headers.get("content-type");
   if (upstreamContentType) {
     responseHeaders.set("content-type", upstreamContentType);
