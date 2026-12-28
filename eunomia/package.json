@@ -47,8 +47,8 @@
     "@playwright/test": "^1.66.1",
     "@secretlint/secretlint-rule-preset-recommend": "13.1.0",
     "autocannon": "9.0.0",
-    "oxfmt": "^0.83.0",
-    "oxlint": "^1.98.0",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
     "pg-connection-string": "2.14.1",
     "secretlint": "14.1.0"
   },
