@@ -14,7 +14,7 @@
     "test": "node --import tsx --test \"app/**/*.test.ts\""
   },
   "dependencies": {
-    "@assistant-ui/react": "^0.15.44",
+    "@assistant-ui/react": "^0.16.0",
     "@eunomia/design-tokens": "workspace:*",
     "next": "^16.5.3",
     "openid-client": "6.9.1",
